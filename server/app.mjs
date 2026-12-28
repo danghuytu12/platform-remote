@@ -4,8 +4,11 @@ import { extname, join } from 'node:path';
 import { ChatError } from './chatlog.mjs';
 import { cleanEvents } from './events.mjs';
 import { isLocalPeer } from './net.mjs';
+import { problemWith } from './password.mjs';
 
 const COOKIE = '__Host-dkm';
+const SHARP_MS = 1500;
+const CURSOR_MS = 60;        // chờ hình mới chừng này rồi mới báo riêng chỗ con trỏ
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const FILES = new Set(['/index.html', '/app.js', '/chat.js', '/sw.js', '/style.css', '/mu.png', '/app.webmanifest',
@@ -25,6 +28,8 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
   const frames = new Map();   // display -> { seq, jpeg }
   const waiters = new Set();  // { display, after, done }
   const wanted = new Map();   // display -> lần cuối có người xem
+  const sharp = new Map();    // display -> lần cuối có người cần hình nét
+  let cursor = null;          // { display, at } chỗ con trỏ, để điện thoại vẽ chuột và cho hình đi theo
   const history = [];         // ứng dụng đã dùng, chỉ giữ trong bộ nhớ
   let lastSeen = 0;
   let clientShown = false;
@@ -35,15 +40,24 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
   let soundSeq = 0;
   let heard = 0;             // lần cuối có người nghe, 0 là đang tắt
 
+  let lightNow = '';
   const syncWatch = () => {
     const now = Date.now();
-    for (const w of waiters) wanted.set(w.display, now);
-    for (const [d, t] of wanted) if (now - t > idleMs) { wanted.delete(d); frames.delete(d); }
-    send({ t: 'watch', displays: [...wanted.keys()] });
+    for (const w of waiters) { wanted.set(w.display, now); if (!w.light) sharp.set(w.display, now); }
+    for (const [d, t] of wanted) if (now - t > idleMs) { wanted.delete(d); frames.delete(d); sharp.delete(d); }
+    // Mạng yếu thì gửi hình nhẹ. Còn ai cần hình nét thì vẫn gửi hình nét.
+    const light = [...wanted.keys()].filter((d) => now - (sharp.get(d) ?? 0) > SHARP_MS);
+    send({ t: 'watch', displays: [...wanted.keys()], ...(light.length && { light }) });
+    lightNow = light.join();
   };
-  const tick = setInterval(() => {
+  /** Chỉ báo ngay khi thật sự phải đổi độ nét. */
+  const syncLight = (display) => { if ((Date.now() - (sharp.get(display) ?? 0) > SHARP_MS) !== lightNow.split(',').includes(String(display))) syncWatch(); };
+  const syncViewing = () => {
     const viewing = Date.now() - lastSeen < idleMs || waiters.size > 0;
     if (viewing !== clientShown) onClients(clientShown = viewing);
+  };
+  const tick = setInterval(() => {
+    syncViewing();
     if (wanted.size) syncWatch(); // nhắc lại, để luồng hình bị ngắt tự mở lại
     if (heard && !listeners.size && Date.now() - heard > idleMs) { heard = 0; sounds.length = 0; send({ t: 'sound', on: false }); }
     else if (heard) send({ t: 'sound', on: true });
@@ -63,6 +77,11 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
   }
 
   function onMac(msg) {
+    if (msg.t === 'cursor') {
+      cursor = { display: msg.display, at: `${Number(msg.x).toFixed(4)} ${Number(msg.y).toFixed(4)}` };
+      for (const w of waiters) w.nudge?.();
+      return;
+    }
     if (msg.t !== 'status') return;
     if (msg.perms.screen !== mac?.perms.screen || msg.perms.control !== mac?.perms.control) {
       console.error(new Date().toISOString(), `Quyền: xem màn hình ${msg.perms.screen ? 'có' : 'chưa'}, điều khiển ${msg.perms.control ? 'có' : 'chưa'}`);
@@ -84,11 +103,13 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     terminal: () => mac?.front?.terminal === true,
     async shot(display, waitMs = 6000) {
       if (!mac?.perms.screen || mac.locked || !mac.displays.some((d) => d.id === display)) return null;
+      const blurry = lightNow.split(',').includes(String(display));
       wanted.set(display, Date.now());
+      sharp.set(display, Date.now());
       const have = frames.get(display);
-      if (have) return have.jpeg;
+      if (have && !blurry) return have.jpeg;
       const frame = await new Promise((resolve) => {
-        const w = { display, done(f) { clearTimeout(timer); waiters.delete(w); resolve(f); } };
+        const w = { display, light: false, done(f) { clearTimeout(timer); waiters.delete(w); resolve(f); } };
         const timer = setTimeout(() => w.done(null), waitMs);
         waiters.add(w);
         syncWatch();
@@ -147,30 +168,42 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
   }
 
+  /** Chỗ con trỏ trên màn này: "x y", away nếu nó ở màn khác, rỗng nếu chưa biết. */
+  const cursorOn = (display) => (!cursor ? '' : cursor.display === display ? cursor.at : 'away');
+
   function serveFrame(req, res, url) {
     const display = Number(url.searchParams.get('display'));
     const after = Number(url.searchParams.get('after') ?? 0);
     if (!Number.isInteger(display) || display < 0 || !Number.isFinite(after)) return reply(res, 400, { error: 'bad_request' });
     if (!mac?.displays.some((d) => d.id === display)) return reply(res, 404, { error: 'no_display' });
+    syncViewing(); // vừa có người xem thì báo ngay, để chuột hiện ra cùng lúc với hình
+    const light = url.searchParams.get('light') === '1';
+    const known = url.searchParams.get('at'); // chỗ con trỏ điện thoại đang vẽ
+    const withCursor = () => (cursor ? { 'X-Cursor': cursorOn(display) } : {});
     const fresh = !wanted.has(display);
     wanted.set(display, Date.now());
-    if (fresh) syncWatch();
+    if (!light) sharp.set(display, Date.now());
+    if (fresh) syncWatch(); else syncLight(display);
     const write = (f) => {
-      res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/jpeg', 'Content-Length': f.jpeg.length, 'X-Seq': f.seq });
+      res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/jpeg', 'Content-Length': f.jpeg.length, 'X-Seq': f.seq, ...withCursor() });
       res.end(f.jpeg);
     };
     const have = frames.get(display);
     if (have && have.seq > after) return write(have);
-    const w = { display, done(frame) {
+    let soon;
+    // Con trỏ đổi chỗ thì thường có hình mới tới ngay sau. Không có thì trả riêng chỗ con trỏ.
+    const w = { display, light, nudge() { if (known !== null && known !== cursorOn(display)) soon ??= setTimeout(() => w.done(null), CURSOR_MS); }, done(frame) {
       clearTimeout(timer);
+      clearTimeout(soon);
       waiters.delete(w);
       wanted.set(display, Date.now());
       if (res.destroyed) return;
-      if (frame) write(frame); else reply(res, 204);
+      if (frame) write(frame); else reply(res, 204, undefined, withCursor());
     } };
     const timer = setTimeout(() => w.done(null), frameWaitMs);
     waiters.add(w);
-    res.on('close', () => { clearTimeout(timer); waiters.delete(w); });
+    w.nudge();
+    res.on('close', () => { clearTimeout(timer); clearTimeout(soon); waiters.delete(w); });
   }
 
   /** Tiếng máy đang phát: PCM 16 bit, 48 kHz, hai kênh. after = -1 là nghe từ lúc này trở đi. */
@@ -197,10 +230,20 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     res.on('close', () => { clearTimeout(timer); listeners.delete(go); });
   }
 
+  /**
+   * Dời chuột mà không bấm, bằng những thao tác phần chạy trên máy đã có sẵn, nên không phải cài lại phần đó. Cuộn 0 dòng ở một chỗ là đưa chuột
+   * tới đó. Bản Mac bỏ qua nếu lần trước cũng gửi đúng chỗ này, dù người ở máy đã di chuột đi, nên ghé qua một chỗ sát bên trước.
+   */
+  function pointAt({ display, x, y }) {
+    if (held) return send({ t: 'drag', display, x, y }); // đang kéo thả thì kéo sang luôn
+    for (const to of [x < 0.5 ? x + 0.01 : x - 0.01, x]) send({ t: 'scroll', display, x: to, y, dx: 0, dy: 0 });
+  }
+
   function input(events) {
     for (const e of events) {
       if (e.t === 'typing') { if (e.on) typing.touch(); else typing.end(); continue; }
       if (e.t === 'text') typing.touch();
+      if (e.t === 'point') { pointAt(e); continue; }
       send(e);
       // Mất mạng giữa lúc kéo thả thì tự nhả chuột.
       if (e.t === 'grab') held = true; else if (['up', 'down', 'tap', 'press'].includes(e.t)) held = false;
@@ -232,28 +275,53 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     // Trang web khác không gửi lệnh thay điện thoại được.
     if (req.method === 'POST' && req.headers.origin !== `https://${req.headers.host}`) return reply(res, 403, { error: 'bad_origin' });
 
+    const token = tokenOf(req);
     if (req.method === 'POST' && path === '/api/pair') {
       const body = await readJson(req);
       if (typeof body?.password === 'string') {
         const { ok, wait } = await password.check(body.password);
         if (!ok) return reply(res, wait ? 429 : 403, { error: wait ? 'wait' : 'bad_password', wait });
-        return reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(auth.addDevice(body.name)) });
+        return reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(auth.welcome(body.name, token)) });
       }
-      const token = auth.pair(body?.code ?? '', body?.name);
-      return token ? reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(token) }) : reply(res, 403, { error: 'bad_code' });
+      const got = auth.pair(body?.code ?? '', body?.name, token);
+      return got ? reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(got) }) : reply(res, 403, { error: 'bad_code' });
     }
 
-    if (req.method === 'GET' && path === '/api/login') return reply(res, 200, { password: password.isSet });
+    if (req.method === 'GET' && path === '/api/login') return reply(res, 200, { password: password.isSet, ...(auth.isLocked(token) && { locked: true }) });
 
-    const token = tokenOf(req);
-    if (!auth.verify(token)) return reply(res, 401, { error: 'not_paired' });
+    const entry = auth.enter(token);
+    if (entry !== 'ok') return reply(res, 401, { error: entry ?? 'not_paired' });
     lastSeen = Date.now();
 
     if (req.method === 'GET' && path === '/api/frame') return serveFrame(req, res, url);
     if (req.method === 'GET' && path === '/api/sound') return serveSound(res, url);
     if (req.method === 'GET' && path === '/api/status') {
-      return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound) }, machine: await machineStats(), now: Date.now() },
+      return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound), guard: true }, ask: auth.asks(token), machine: await machineStats(), now: Date.now() },
         { 'Set-Cookie': cookieFor(token) });
+    }
+    if (req.method === 'POST' && path === '/api/password') {
+      const body = await readJson(req);
+      if (typeof body?.old !== 'string' || typeof body?.new !== 'string') return reply(res, 400, { error: 'bad_password' });
+      if (!password.isSet) return reply(res, 200, { ok: false, say: 'Máy này chưa có mật khẩu. Lần đầu phải đặt tại máy.' });
+      const problem = problemWith(body.new);
+      if (problem) return reply(res, 200, { ok: false, say: problem });
+      const { ok, wait } = await password.check(body.old);
+      if (!ok) return reply(res, 200, { ok: false, say: wait ? `Sai nhiều lần quá. Thử lại sau ${wait} giây.` : 'Mật khẩu đang dùng không đúng.' });
+      await password.change(body.new);
+      auth.keepOnly(token);
+      push?.keepOnly(auth.idOf(token));
+      return reply(res, 200, { ok: true, say: 'Đã đổi mật khẩu. Các điện thoại khác phải đăng nhập lại.' });
+    }
+    if (path === '/api/devices') {
+      if (req.method === 'POST') {
+        const body = await readJson(req);
+        if (typeof body?.ask === 'boolean') {
+          if (body.ask && !password.isSet) return reply(res, 200, { ok: false, say: 'Máy này chưa có mật khẩu. Đặt mật khẩu tại máy trước rồi bật lại.' });
+          auth.setAsk(token, body.ask);
+        } else if (typeof body?.remove === 'string' && auth.remove(body.remove, token)) push?.removeOf(body.remove);
+        else return reply(res, 400, { error: 'bad_device' });
+      }
+      return reply(res, 200, { ok: true, list: auth.list(token) });
     }
     if (req.method === 'GET' && path === '/api/switches') return reply(res, 200, await commands.state());
     if (req.method === 'POST' && ['/api/command', '/api/answer', '/api/stop', '/api/run', '/api/app', '/api/switch'].includes(path)) {
@@ -262,6 +330,10 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     }
     if (chats && /^\/api\/chats?(\/|$)/.test(path)) return serveChat(req, res, url);
     if (req.method === 'POST' && path === '/api/upload') return reply(res, 200, await transfer.receive(req, url.searchParams.get('name')));
+    if (req.method === 'GET' && path === '/api/folder') {
+      const out = await transfer.browse(url.searchParams.get('path') ?? '');
+      return out ? reply(res, 200, out) : reply(res, 404, { error: 'no_folder' });
+    }
     if (req.method === 'GET' && path === '/api/files') return reply(res, 200, await transfer.recent());
     if (req.method === 'GET' && path === '/api/file') {
       if (!await transfer.download(url.searchParams.get('id'), res, HEADERS)) reply(res, 404, { error: 'no_file' });
@@ -281,7 +353,7 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     if (req.method === 'POST' && path === '/api/push') {
       const body = await readJson(req);
       if (typeof body?.off === 'string') { push.remove(body.off); return reply(res, 200, { ok: true }); }
-      if (!push.add(body?.sub)) return reply(res, 400, { error: 'bad_sub' });
+      if (!push.add(body?.sub, auth.idOf(token))) return reply(res, 400, { error: 'bad_sub' });
       const got = body.hello !== true || await push.send('Đã bật thông báo', 'Máy Mac sẽ báo khi làm xong việc hoặc cần bạn đồng ý.', [{ endpoint: body.sub.endpoint, ...body.sub.keys }]) > 0;
       if (!got) push.remove(body.sub.endpoint);
       return reply(res, 200, { ok: got });

@@ -4,6 +4,7 @@
 //   tools kill <pid>      buộc tắt
 //   tools hide <pid>      ẩn ứng dụng, không tắt (mã 3: chưa ẩn được)
 //   tools dark [on|off]   xem hoặc đổi giao diện tối
+//   tools cursor          báo chỗ con trỏ mỗi khi nó đổi: "màn x y", x và y từ 0 tới 1. Chạy tới khi đầu vào đóng
 import AppKit
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -55,11 +56,29 @@ func dark() -> Int32 {
     return 0
 }
 
+func cursor() -> Never {
+    setlinebuf(stdout)
+    DispatchQueue.global().async { while readLine() != nil {}; exit(0) }
+    var before: CGPoint?
+    while true {
+        if let p = CGEvent(source: nil)?.location, p != before {
+            before = p
+            var id = CGDirectDisplayID(), n: UInt32 = 0
+            if CGGetDisplaysWithPoint(p, 1, &id, &n) == .success, n > 0 {
+                let b = CGDisplayBounds(id)
+                print(id, (p.x - b.minX) / b.width, (p.y - b.minY) / b.height)
+            }
+        }
+        usleep(40_000)
+    }
+}
+
 switch args.first {
 case "apps": print(String(data: try! JSONSerialization.data(withJSONObject: apps()), encoding: .utf8)!)
 case "quit": exit(close(force: false))
 case "kill": exit(close(force: true))
 case "hide": exit(hide())
 case "dark": exit(dark())
+case "cursor": cursor()
 default: exit(2)
 }

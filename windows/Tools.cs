@@ -40,6 +40,8 @@ namespace DieuKhien
                     case "volume 0": return Volume(null);
                     case "volume 1": return Volume(int.Parse(a[1]));
                     case "mute 1": var none = Guid.Empty; Speaker().SetMute(a[1] == "on", ref none); return 0;
+                    case "wifi 0": Out(Wifi.Describe()); return 0;
+                    case "wifi 1": return Wifi.Set(a[1] == "on");
                     case "screen 1": return Screen(a[1] == "on");
                     case "clip 1": return Clip(a[1] == "set");
                     case "notify 1": return Notify(a[1]);
@@ -83,8 +85,48 @@ namespace DieuKhien
 
         static string IdOf(string exe, string otherwise) { return exe == "" ? otherwise : Path.GetFileName(exe).ToLowerInvariant(); }
 
+        const string BOOK = @"Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist\";
+
+        /// <summary>Windows tự ghi mỗi ứng dụng đã mở mấy lần và lần cuối khi nào. Trả về [số lần, số ngày] theo mã trong Start, theo file chương trình và theo tên lối tắt.</summary>
+        static Dictionary<string, int[]> Usage()
+        {
+            var found = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+            foreach (var part in new[] { "{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}", "{F4E57C4B-2036-45F0-A9AB-443BCFE33D9F}" })
+                using (var k = Registry.CurrentUser.OpenSubKey(BOOK + part + @"\Count"))
+                {
+                    if (k == null) continue;
+                    foreach (var value in k.GetValueNames())
+                    {
+                        int runs, days;
+                        if (!Pure.Used(k.GetValue(value) as byte[], DateTime.UtcNow, out runs, out days)) continue;
+                        var name = Pure.Rot13(value);
+                        Note(found, name, runs, days);
+                        if (name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) Note(found, "lnk:" + name.Substring(name.LastIndexOf('\\') + 1, name.Length - name.LastIndexOf('\\') - 5), runs, days);
+                        else if (name.StartsWith("{")) Note(found, Whole(name), runs, days);
+                    }
+                }
+            return found;
+        }
+
+        static void Note(Dictionary<string, int[]> found, string key, int runs, int days)
+        {
+            int[] old;
+            found[key] = found.TryGetValue(key, out old) ? new[] { Math.Max(old[0], runs), Math.Min(old[1], days) } : new[] { runs, days };
+        }
+
+        /// <summary>{mã thư mục}\phần còn lại thành đường dẫn đầy đủ.</summary>
+        static string Whole(string name)
+        {
+            var end = name.IndexOf('}');
+            Guid id;
+            IntPtr p;
+            if (end < 0 || !Guid.TryParse(name.Substring(0, end + 1), out id) || Native.SHGetKnownFolderPath(id, 0, IntPtr.Zero, out p) != 0) return name;
+            try { return Marshal.PtrToStringUni(p) + name.Substring(end + 1); } finally { Marshal.FreeCoTaskMem(p); }
+        }
+
         static int Apps()
         {
+            var usage = Usage();
             var open = Win.All().GroupBy(w => w.Key).Select(g => g.First()).ToList();
             var known = new HashSet<string>();
             var list = new List<object>();
@@ -95,6 +137,8 @@ namespace DieuKhien
                 var row = new Dictionary<string, object> { { "name", a.Name }, { "path", a.Path }, { "id", IdOf(a.Target, a.Path) } };
                 var w = open.FirstOrDefault(o => !known.Contains(o.Key) && Matches(a, o)); // một cửa sổ chỉ tính cho một ứng dụng
                 if (w != null) { row["pid"] = w.Pid; known.Add(w.Key); }
+                var used = new[] { a.Path.Substring(FOLDER.Length), a.Target, "lnk:" + a.Name }.Where(k => k != "" && usage.ContainsKey(k)).Select(k => usage[k]).ToList();
+                if (used.Count > 0) { row["runs"] = used.Max(u => u[0]); row["days"] = used.Min(u => u[1]); }
                 list.Add(row);
             }
             foreach (var w in open.Where(w => !known.Contains(w.Key) && w.Name != ""))
@@ -204,18 +248,6 @@ namespace DieuKhien
 
         // --- Âm thanh ---
 
-        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class DeviceEnumerator { }
-
-        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IDeviceEnumerator
-        {
-            void EnumAudioEndpoints(int flow, int state, out IntPtr devices);
-            void GetDefaultAudioEndpoint(int flow, int role, out IDevice device);
-        }
-
-        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IDevice { void Activate(ref Guid id, int context, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
-
         // Thứ tự các hàm phải đúng như Windows quy định, kể cả những hàm không dùng tới.
         [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IVolume
@@ -235,15 +267,7 @@ namespace DieuKhien
             void GetMute([MarshalAs(UnmanagedType.Bool)] out bool on);
         }
 
-        static IVolume Speaker()
-        {
-            IDevice d;
-            ((IDeviceEnumerator)new DeviceEnumerator()).GetDefaultAudioEndpoint(0, 1, out d);
-            var id = typeof(IVolume).GUID;
-            object o;
-            d.Activate(ref id, 23, IntPtr.Zero, out o);
-            return (IVolume)o;
-        }
+        static IVolume Speaker() { return Speakers.Open<IVolume>(Speakers.Default()); }
 
         static int Volume(int? value)
         {

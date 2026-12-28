@@ -20,13 +20,15 @@ const IFACE = `<node><interface name="${NAME}">
 <method name="GetClip"><arg type="s" direction="out"/></method>
 <method name="Menu"><arg type="s" direction="in"/></method>
 <signal name="Chosen"><arg type="s"/></signal>
+<signal name="Pointer"><arg type="i"/><arg type="d"/><arg type="d"/></signal>
 </interface></node>`;
 
 const TERMINAL = /terminal|ptyxis|kgx|console|konsole|tilix|kitty|alacritty|ghostty|wezterm|xterm/i;
 /** Gõ vào đây là chạy được lệnh, nên Claude phải hỏi trước. */
 const TYPES_COMMANDS = new RegExp(`${TERMINAL.source}|^(code|cursor|codium)`, 'i');
 const KEYS = { return: 'Return', escape: 'Escape', tab: 'Tab', delete: 'BackSpace', space: 'space', left: 'Left', right: 'Right', up: 'Up', down: 'Down',
-  pageup: 'Page_Up', pagedown: 'Page_Down' };
+  pageup: 'Page_Up', pagedown: 'Page_Down', home: 'Home', end: 'End', forwarddelete: 'Delete',
+  ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i + 1}`, `F${i + 1}`])) };
 const MODS = { cmd: 'Control_L', ctrl: 'Control_L', shift: 'Shift_L', alt: 'Alt_L' };
 
 const wait = (ms) => new Promise((r) => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => { r(); return GLib.SOURCE_REMOVE; }));
@@ -42,6 +44,7 @@ class Bridge {
     this.work = Promise.resolve(); // mọi thao tác xếp hàng, để chữ không chạy lộn thứ tự
     this.last = { t: 0, x: 0, y: 0 };
     this.dragging = false;
+    this.held = []; // phím đang giữ kèm lúc bấm chuột
     this.changed = 0;
     // Vừa mở file hay trang web theo lệnh thì đưa cửa sổ đó lên trên. Bình thường Ubuntu chỉ hiện thông báo "đã sẵn sàng".
     this.raiseUntil = 0;
@@ -121,7 +124,44 @@ class Bridge {
     this.pointer.notify_scroll_continuous(now(), -e.dx / 2.5, -e.dy / 2.5, Clutter.ScrollSource.FINGER, Clutter.ScrollFinishFlags.NONE);
   }
 
-  release() { if (this.dragging) { this.dragging = false; this.button('left', false); } }
+  release() {
+    if (this.dragging) { this.dragging = false; this.button('left', false); }
+    for (const k of this.held.splice(0).reverse()) this.keyboard.notify_keyval(now(), Clutter[`KEY_${k}`], Clutter.KeyState.RELEASED);
+  }
+
+  /** Giữ Ctrl, Shift, Alt trong lúc bấm chuột. release() sẽ nhả ra. */
+  async hold(mods = []) {
+    this.held = [...new Set(mods.map((m) => MODS[m]))];
+    for (const k of this.held) this.keyboard.notify_keyval(now(), Clutter[`KEY_${k}`], Clutter.KeyState.PRESSED);
+    if (this.held.length) await wait(15);
+  }
+
+  /** Báo chỗ con trỏ để hình trên điện thoại đi theo. Thưa thôi, nhưng chỗ dừng cuối cùng luôn được báo. */
+  tellPointer() {
+    this.telling ??= GLib.timeout_add(GLib.PRIORITY_DEFAULT, 70, () => {
+      this.telling = null;
+      this.sayPointer(global.get_pointer());
+      return GLib.SOURCE_REMOVE;
+    });
+  }
+  sayPointer([x, y]) {
+    const n = global.display.get_n_monitors();
+    for (let i = 0; i < n; i++) {
+      const g = global.display.get_monitor_geometry(i);
+      if (x >= g.x && y >= g.y && x < g.x + g.width && y < g.y + g.height) { this.onPointer?.(i, (x - g.x) / g.width, (y - g.y) / g.height); break; }
+    }
+  }
+  /** Điện thoại đang xem thì báo cả khi người ngồi ở máy tự di chuột. */
+  follow(on) {
+    if (on === Boolean(this.following)) return;
+    if (!on) { GLib.source_remove(this.following); this.following = null; return; }
+    let before = '';
+    this.following = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
+      const at = global.get_pointer();
+      if (`${at[0]} ${at[1]}` !== before) { before = `${at[0]} ${at[1]}`; this.sayPointer(at); }
+      return GLib.SOURCE_CONTINUE;
+    });
+  }
 
   async press(names) {
     const vals = names.map((n) => (typeof n === 'number' ? n : Clutter[`KEY_${n}`]));
@@ -138,6 +178,7 @@ class Bridge {
         const p = this.move(e);
         await wait(15);
         // Ubuntu tự nhận bấm đúp khi có hai lần bấm gần nhau. Điện thoại đã gửi lần đầu rồi thì chỉ bấm thêm một lần.
+        await this.hold(e.mods);
         const near = now() - this.last.t < 900_000 && Math.hypot(p.x - this.last.x, p.y - this.last.y) < 8;
         for (let i = near ? e.count : 1; i <= e.count; i++) {
           this.button(e.button, true);
@@ -145,10 +186,11 @@ class Bridge {
           this.button(e.button, false);
           await wait(12);
         }
+        this.release();
         this.last = { t: now(), ...p };
         break;
       }
-      case 'down': this.release(); this.move(e); await wait(15); this.button('left', true); this.dragging = true; await wait(15); break;
+      case 'down': this.release(); this.move(e); await this.hold(e.mods); await wait(15); this.button('left', true); this.dragging = true; await wait(15); break;
       case 'drag': if (this.dragging) { this.move(e); await wait(8); } break;
       case 'up': this.release(); break;
       case 'scroll':
@@ -156,23 +198,42 @@ class Bridge {
         this.wheel(e);
         break;
       // Bàn di: tính từ chỗ con trỏ đang đứng. GNOME tự giữ con trỏ trong các màn hình.
-      case 'move': this.pointer.notify_relative_motion(now(), e.dx, e.dy); await wait(4); break;
+      case 'move': this.pointer.notify_relative_motion(now(), e.dx, e.dy); this.tellPointer(); await wait(4); break;
       case 'wheel': this.wheel(e); break;
-      case 'grab': this.release(); this.button('left', true); this.dragging = true; await wait(15); break;
+      case 'grab': this.release(); await this.hold(e.mods); this.tellPointer(); this.button('left', true); this.dragging = true; await wait(15); break;
       case 'press':
         this.release();
+        await this.hold(e.mods);
+        this.tellPointer();
         this.button(e.button, true); // điện thoại gửi từng lần bấm, Ubuntu tự nhận ra bấm đúp
         await wait(12);
         this.button(e.button, false);
         await wait(12);
+        this.release();
         break;
       case 'key': await this.key(e); break;
       case 'text': await this.text(e.s); break;
       case 'app': this.App('open', String(e.pid)); break;
+      case 'carry': { // đưa cửa sổ đang dùng sang màn hình khác
+        const w = global.display.focus_window;
+        if (w && !w.skip_taskbar && e.monitor < global.display.get_n_monitors() && w.get_monitor() !== e.monitor) w.move_to_monitor(e.monitor);
+        break;
+      }
+      case 'unlock': await this.unlock(e.s); break;
       case 'lock': Main.screenShield?.lock(true); break;
       case 'wake': this.pointer.notify_relative_motion(now(), 1, 0); this.pointer.notify_relative_motion(now(), -1, 0); break;
       default:
     }
+  }
+
+  /** Gõ mật khẩu máy vào màn hình khóa. Máy không khóa thì thôi, để mật khẩu không rơi vào ứng dụng nào. */
+  async unlock(s) {
+    if (!Main.sessionMode.isLocked) return;
+    await this.press(['Escape']); // bỏ phần gõ dở lần trước
+    await wait(700);
+    if (!Main.sessionMode.isLocked) return;
+    await this.text(s);
+    await this.press(['Return']);
   }
 
   /**
@@ -243,6 +304,8 @@ class Bridge {
     Main.inputMethod.disconnect(this.watch);
     this.raise.forEach((id) => global.display.disconnect(id));
     this.release();
+    this.follow(false);
+    if (this.telling) GLib.source_remove(this.telling);
     if (this.restore) GLib.source_remove(this.restore.timer);
   }
 }
@@ -252,6 +315,7 @@ export default class DieuKhien extends Extension {
     this.bridge = new Bridge();
     this.bridge.Menu = (json) => this.menu(JSON.parse(json));
     this.object = Gio.DBusExportedObject.wrapJSObject(IFACE, this.bridge);
+    this.bridge.onPointer = (i, x, y) => this.object?.emit_signal('Pointer', new GLib.Variant('(idd)', [i, x, y]));
     this.object.export(Gio.DBus.session, '/local/dieukhien/Shell');
     this.name = Gio.bus_own_name_on_connection(Gio.DBus.session, NAME, Gio.BusNameOwnerFlags.NONE, null, null);
     this.button = new PanelMenu.Button(0, 'Điều khiển từ iPhone');
@@ -262,6 +326,7 @@ export default class DieuKhien extends Extension {
   }
 
   menu({ url, viewing }) {
+    this.bridge.follow(Boolean(viewing));
     const { menu } = this.button;
     menu.removeAll();
     menu.addAction(viewing ? 'iPhone đang xem máy này' : 'Đang chờ iPhone', () => {}).setSensitive(false);

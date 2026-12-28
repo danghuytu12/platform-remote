@@ -99,3 +99,31 @@ test('nút lệnh: lưu, đọc lại, từ chối dữ liệu hỏng', () => {
   assert.deepEqual(s.list, [{ name: 'Làm việc', text: 'mở Chrome' }]);
   for (const bad of [null, [{ name: '', text: 'x' }], Array(21).fill({ name: 'a', text: 'b' })]) assert.equal(s.save(bad), false);
 });
+
+test('duyệt thư mục: thấy đúng nội dung, không ra ngoài thư mục nhà, không lộ chỗ chứa bí mật', async () => {
+  const home = tmp(); const t = new Transfer({ home });
+  for (const d of ['Tài liệu/Báo cáo', 'Library', '.ssh']) mkdirSync(join(home, d), { recursive: true });
+  for (const f of ['Tài liệu/a.txt', 'Tài liệu/khóa.pem', 'Tài liệu/.an', '.ssh/id']) writeFileSync(join(home, f), 'x');
+  symlinkSync('/etc', join(home, 'Tài liệu/ngoai'));
+  const top = await t.browse('');
+  assert.deepEqual([top.path, top.folders, top.files], ['', ['Tài liệu'], []]);
+  const docs = await t.browse('Tài liệu');
+  assert.deepEqual([docs.path, docs.folders, docs.files.map((f) => f.name)], ['Tài liệu', ['Báo cáo'], ['a.txt']]);
+  for (const bad of ['..', '/etc', '.ssh', 'Library', 'Tài liệu/ngoai', 'không có', '\0']) assert.equal(await t.browse(bad), null, bad);
+});
+
+test('nói "chụp màn hình" và "gõ ..."', async () => {
+  const home = tmp(); mkdirSync(join(home, 'Pictures')); const t = new Transfer({ home });
+  const typed = []; let locked = false;
+  const c = new Commands({ tools: 't', lock: () => true, run: async () => ({ code: 0, stdout: '[]' }), keepShot: (j) => t.keepShot(j),
+    screen: { list: () => [{ id: 1 }, { id: 2 }], shot: async (d) => (locked ? null : Buffer.from(`hình ${d}`)), input: (e) => !locked && typed.push(e) > 0 } });
+  const say = (text) => c.handle('/api/command', { text });
+  const r = await say('Chụp màn hình.');
+  assert.equal(r.files.length, 2);
+  assert.deepEqual(readdirSync(join(home, 'Pictures')).map((f) => readFileSync(join(home, 'Pictures', f), 'utf8')).sort(), ['hình 1', 'hình 2']);
+  assert.equal((await say('gõ Chào bạn.')).ok, true);
+  assert.deepEqual(typed, [[{ t: 'text', s: 'Chào bạn.' }]]);
+  locked = true;
+  assert.equal((await say('chụp màn hình')).ok, false);
+  assert.equal((await say('gõ abc')).ok, false);
+});

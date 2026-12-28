@@ -9,31 +9,52 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Android có máy chủ riêng viết bằng Java (`android/core`), chỉ dùng chung giao diện `public/`.
 - Sửa `public/` hay `server/` thì phải gói lại mọi máy: `npm run goi-ubuntu`, `goi-windows`, `goi-android`, và cập nhật bản Mac.
 
+## Mã nằm ở đâu
+
+- Đây là bản công khai, có bản gộp cho mọi loại máy và cả bản Ubuntu cũ viết bằng Python (các file `.py` ở thư mục gốc).
+- Mã được sửa ở một repo riêng rồi chép sang đây, không tự cập nhật. Địa chỉ Tailscale trong hướng dẫn đã che.
+
 ## Đã có
 
-- Mac, Ubuntu, Windows: xem, chạm, gõ, bàn di, ra lệnh bằng lời, gửi file, chat Claude Code.
-- Mac, Ubuntu: nghe tiếng máy, dùng chung một chat với VS Code (`server/bridge.mjs`, `server/cau-noi`).
+- Mac, Ubuntu, Windows làm được như nhau: xem, chạm, gõ, bàn di, nghe tiếng, ra lệnh bằng lời, gửi file, chat Claude Code.
+- Cũng cho cả ba: giữ Ctrl/Shift/Alt khi bấm, chuyển cửa sổ sang màn kia, tự giảm độ nét khi mạng yếu, duyệt thư mục, đổi mật khẩu.
+- Đang phóng to mà di hình thì có bản đồ nhỏ ở góc trên trái (cả bốn loại máy, vẽ trong `public/app.js`).
+- Hình chiếm phần lớn iPhone. Bàn di, Ra lệnh, thông tin nằm trong ngăn kéo nhỏ, cỡ do `--tray` (mã ở mục Ngăn kéo trong `public/app.js`).
+- Chuột của máy vẽ thành mũi tên to, đỏ trên điện thoại. Đổi màn thì chuột sang theo (Mac, Ubuntu, Windows). Vì sao làm vậy: `kb/decisions/2026-12-28-chuot-to-do.md`.
+- Mở trang ra là chạm được ngay vào hình như điện thoại cảm ứng (cả bốn loại máy). Tắt Điều khiển thì chỉ xem, và nhớ là tắt. Vì sao: `kb/decisions/2026-12-28-cham-nhu-dien-thoai.md`.
+- Mở trang thì ngăn kéo cất sẵn, bàn di chỉ hiện khi bấm nút. Đang xem thì iPhone không tự tắt màn hình, 15 phút không chạm thì thôi giữ.
+- Hỏi lại mật khẩu khi rời trang quá 5 phút (tắt sẵn), danh sách điện thoại đã đăng nhập (cả ba máy). Xem `kb/decisions/2026-12-28-hoi-lai-mat-khau.md`.
+- Kéo thả bằng nút **Kéo thả**, hoặc chạm rồi kéo ngay.
+- Đọc bằng giọng nói ở ô ra lệnh và khung chat Claude (cả ba máy). Chung một bộ nghe trong `public/app.js`.
+- Dùng chung một chat với VS Code: `server/bridge.mjs`, gọi qua `server/cau-noi` (Mac, Ubuntu) hoặc `cau-noi.exe` (Windows).
+- Chat mới từ điện thoại tự mở tab trong VS Code rồi gửi vào đó, khi máy đã bật dùng chung. Không mở được thì Claude chạy riêng và điện thoại báo.
+- Chat mới từ điện thoại chọn sẵn Opus 5.6, Rất cao, Toàn quyền (nếu máy đã cho phép trong VS Code), tự chạy tiếp. Đặt ở `FIRST` trong `server/chats.mjs`.
+- Nút Khóa máy và ô mật khẩu mở khóa nằm ngay trên khung hình. Mở khóa từ iPhone có ở cả ba.
+- Windows mở khóa qua một dịch vụ riêng chạy quyền hệ thống (`windows/MoKhoa.cs`), bộ cài hỏi trước khi bật. Xem `kb/decisions/2026-12-28-mo-khoa-windows.md`.
 - Android: xem, chạm, gõ chữ, phím Quay lại, Màn chính, Gần đây.
-- Bốn bộ cài đều gói được. `npm test` đạt hết trên Node 22 và 24.
+- Bốn bộ cài đều gói được. `npm test` đạt hết.
 
 ## Chưa thử trên máy thật
 
-- iPhone thật với giao diện mới; bàn di và nghe tiếng trên Mac; bản mới trên Ubuntu.
-- Toàn bộ phần Windows và Android: viết mới, chưa chạy trên máy thật lần nào.
-- Dùng chung chat với VS Code thật: mới thử bằng Claude thật và một chương trình đóng vai VS Code.
+- Chuột to màu đỏ, đổi màn kéo chuột theo, chạm như điện thoại cảm ứng: đã thử với máy giả hai màn hình, chưa thử từ iPhone thật.
+- iPhone tự điền mật khẩu bằng Face ID khi trang hỏi lại, và giữ iPhone sáng: mới thử trong trình duyệt trên máy tính.
+- Micro ở khung chat Claude trên iPhone thật: mới thử bằng bộ nghe giả.
+- iPhone thật với giao diện mới; bản mới trên Ubuntu.
+- Trên Mac: bàn di, nghe tiếng, mở khóa, chuyển cửa sổ, bấm kèm phím giữ.
+- Toàn bộ phần Windows (gồm dịch vụ mở khóa, mới chỉ biên dịch được) và Android: viết mới, chưa chạy trên máy thật lần nào.
+- Chat mới mở tab trong VS Code: đã thử với VS Code thật trên Mac (gọi thẳng phần máy chủ, chưa bấm từ iPhone). Chưa thử trên Ubuntu, Windows, và lúc VS Code đang tắt hẳn.
 
 ## Đang chờ người dùng
 
-- Bản Mac đang cài vẫn là bản cũ. Cài bản mới bằng `npm run cai-dat` khi ngồi tại máy, vì macOS sẽ hỏi lại hai quyền.
+- Bản đang chạy trên máy Mac đã đủ hai quyền. Mã có thêm phần tự mở lại sau khi bật quyền, chưa cài: cài lại thì phải bật quyền lần nữa.
 - Máy Ubuntu có thể vẫn dùng bản cũ (platform-remote). Cách chuyển ở mục "Thêm máy Ubuntu" trong `HUONG-DAN.md`.
-- Mã đã đẩy lên GitHub `danghuytu12/platform-remote`, nhánh `gop-bon-may`. Nhánh `main` vẫn là bản Ubuntu cũ, chưa gộp vào. Repo đang công khai.
-- Lịch sử lưu ngầm của thư mục này không đẩy lên. Địa chỉ Tailscale trong hướng dẫn được che ở bản trên GitHub.
 
 ## Chưa có
 
-- Windows: nghe tiếng, bật tắt Wi-Fi, dùng chung chat với VS Code, hộp khóa cho lệnh (nên lệnh nào cũng hỏi trước).
-- Android: bàn di, nghe tiếng, ra lệnh, chat Claude, gửi file.
-- Từ bản cũ chưa mang sang: giữ Ctrl/Shift/Alt khi bấm chuột, đưa cửa sổ sang màn kia, tự giảm độ nét khi mạng yếu.
+- Windows: lấy chat từ VS Code về mà tab ở đó không báo lỗi (Windows không có tín hiệu cho thoát êm). Dùng chung qua cầu nối thì không gặp.
+- Windows: hộp khóa cho lệnh (nên lệnh nào cũng hỏi trước).
+- Android: bàn di, nghe tiếng, ra lệnh, chat Claude, gửi file, hỏi lại mật khẩu, danh sách điện thoại.
+- Từ bản Ubuntu cũ chưa mang sang: hỏi mật khẩu máy trước khi cho chat Claude lúc máy khóa.
 
 ## Cần nhớ
 

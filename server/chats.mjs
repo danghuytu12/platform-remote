@@ -6,13 +6,12 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync, readFileSync } from 'node:fs';
 import { access, mkdir, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
-import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, extname, join, relative, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import { door } from './bridge.mjs';
+import { enter, hasDoor } from './bridge.mjs';
 import { ChatError, ID, Logs, MAX_TEXT, SAID, clean, detail, lastPart, step } from './chatlog.mjs';
 import { AFTER_START, GO_ON, Keeper } from './keep.mjs';
 import { safeName } from './transfer.mjs';
@@ -21,6 +20,7 @@ import { eachLine } from './wire.mjs';
 const CLOSED = 20;               // số chat đã đóng còn hiện trong danh sách
 const IDLE = 600;                // giây rảnh thì thả tiến trình; nhắn tiếp thì mở lại
 const MAX_RUNNING = 10;
+const TAB_WAIT = 20_000;          // mili giây chờ VS Code mở xong một tab chat mới
 const MAX_PICTURES = 4;
 const MAX_FILES = 10;
 const MAX_FILE = 25 * 1024 * 1024;
@@ -36,6 +36,12 @@ const EFFORTS = { low: 'Thấp', medium: 'Vừa', high: 'Cao', xhigh: 'Rất cao
 // Dùng tới khi Claude Code tự báo danh sách thật của tài khoản.
 const MODELS = [['default', 'Mặc định'], ['opus', 'Opus'], ['fable', 'Fable'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']]
   .map(([value, name]) => ({ value, name, levels: Object.keys(EFFORTS), old: false }));
+/**
+ * Chat mới từ điện thoại chọn sẵn những thứ này (người dùng yêu cầu, xem kb/intent/2026-12-28-mac-dinh-chat-claude.md). Phải dùng tên model đầy đủ:
+ * tên tắt "opus" là 5.6 ở bản Claude Code 2.1.358 nhưng là 5.5 ở bản 2.1.337, và VS Code với bản chạy riêng trên cùng một máy có thể khác nhau.
+ */
+const FIRST = { model: 'claude-opus-5-6', effort: 'xhigh', mode: 'bypassPermissions', auto: true };
+const FIRST_NAME = 'Opus 5.6';
 const PASSING = ['', 'server_error', 'overloaded', 'unknown']; // lỗi thử lại thì có thể qua
 const REFUSED = "The user doesn't want to proceed with this tool use. The tool use was rejected.";
 const secs = () => Date.now() / 1000;
@@ -49,6 +55,11 @@ const settingsFile = () => ({
 /** Chế độ không hỏi gì chỉ có khi người dùng đã tự bật nó trong VS Code. */
 export function maySkip(file = settingsFile()) {
   try { return /^\s*"claudeCode\.allowDangerouslySkipPermissions"\s*:\s*true/m.test(readFileSync(file, 'utf8')); } catch { return false; }
+}
+
+/** VS Code có chạy Claude qua cầu nối không. Không thì điện thoại không gửi được vào tab ở đó. */
+export function usesBridge(file = settingsFile()) {
+  try { return /^\s*"claudeCode\.claudeProcessWrapper"\s*:\s*"[^"\n]*cau-noi/m.test(readFileSync(file, 'utf8')); } catch { return false; }
 }
 
 export function claudePath() {
@@ -128,12 +139,16 @@ export class Runner {
 
   halt() { this.#stopped = true; this.#control('interrupt'); }
 
-  async set({ mode, model, effort }) {
-    const sent = [];
-    if (mode) sent.push(this.#control('set_permission_mode', { mode }));
-    if (model) sent.push(this.#control('set_model', { model }));
-    const last = effort && this.#control('apply_flag_settings', { settings: { effortLevel: effort === 'default' ? null : effort } });
-    if (last) sent.push(last);
+  /** Gửi lựa chọn đi mà không chờ trả lời. Claude vừa mở có khi hơn mười giây sau mới đọc, nhưng vẫn đọc theo đúng thứ tự gửi. */
+  choose({ mode, model, effort }) {
+    return { mode: mode && this.#control('set_permission_mode', { mode }), model: model && this.#control('set_model', { model }),
+      effort: effort && this.#control('apply_flag_settings', { settings: { effortLevel: effort === 'default' ? null : effort } }) };
+  }
+
+  async set(how) {
+    const asked = this.choose(how);
+    const sent = Object.values(asked).filter(Boolean);
+    const last = asked.effort;
     await this.until(() => this.ended || !sent.some((i) => this.#calls.has(i)), 4000);
     if (last && this.#calls.delete(last)) throw new ChatError('Chat này mở ở VS Code từ trước khi có phần đổi effort. Đóng rồi mở lại chat ở đó là đổi được.');
   }
@@ -286,7 +301,7 @@ export class Runner {
     if (r.subtype !== 'success') {
       if (['set_permission_mode', 'set_model', 'apply_flag_settings'].includes(call.subtype)) this.notice = `Không đổi được: ${String(r.error ?? '').slice(0, 300)}`;
     } else if (call.subtype === 'initialize') {
-      this.models = (got.models ?? []).map((m) => ({ value: m.value, name: m.displayName, levels: m.supportedEffortLevels ?? [], old: Boolean(m.overflow) }));
+      this.models = (got.models ?? []).map((m) => ({ value: m.value, name: m.displayName, real: m.resolvedModel ?? '', levels: m.supportedEffortLevels ?? [], old: Boolean(m.overflow) }));
       this.commands = (got.commands ?? []).filter((c) => !c.name.startsWith('__')).map((c) => ({ name: c.name, say: String(c.description ?? '').slice(0, 120) }));
       this.onInfo(this);
     } else if (call.subtype === 'set_permission_mode') this.mode = got.mode || call.mode;
@@ -326,10 +341,10 @@ export class Runner {
 }
 
 /** Mở một tiến trình `claude` cho điện thoại. */
-function launch({ program, chat, cwd, resume, mode, model, effort, inbox, path }) {
+function launch({ program, chat, cwd, resume, mode, model, effort, inbox, path, skip }) {
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-prompt-tool', 'stdio',
     '--permission-mode', mode || 'default', resume ? '--resume' : '--session-id', chat];
-  if (maySkip()) args.push('--allow-dangerously-skip-permissions');
+  if (skip) args.push('--allow-dangerously-skip-permissions');
   if (model && model !== 'default') args.push('--model', model);
   if (effort && effort !== 'default') args.push('--effort', effort);
   if (inbox && existsSync(inbox)) args.push('--add-dir', inbox); // tệp người dùng vừa gửi thì đọc được, khỏi hỏi
@@ -343,16 +358,16 @@ function launch({ program, chat, cwd, resume, mode, model, effort, inbox, path }
 
 /** Nối vào tiến trình `claude` do VS Code chạy, qua cầu nối. */
 const far = (pid) => new Promise((resolve, reject) => {
-  const s = createConnection(door(pid));
+  const s = enter(pid);
   s.setTimeout(2000, () => s.destroy(new Error('chờ lâu')));
   s.once('error', reject);
   s.once('connect', () => { s.setTimeout(0); s.off('error', reject); resolve({ pid, in: s, out: s, kill: () => s.destroy(), onEnd: (f) => s.on('close', () => f(0)) }); });
 });
 
 export class Chats {
-  all = new Map(); models = []; commands = new Map(); #logs; #program; #keep; #inbox; #path; #lock = Promise.resolve(); #notify; #lastSeen; #timer; #quitting = false; #checking = false; #run;
-  constructor({ dir, logs = new Logs(), program = claudePath(), path = async () => process.env.PATH, notify = () => {}, lastSeen = () => 0, run = promisify(execFile) }) {
-    this.#logs = logs; this.#program = program; this.#path = path; this.#notify = notify; this.#lastSeen = lastSeen; this.#run = run;
+  all = new Map(); models = []; commands = new Map(); #logs; #program; #keep; #inbox; #path; #lock = Promise.resolve(); #notify; #lastSeen; #timer; #quitting = false; #checking = false; #run; #bridged; #tabWait; #skip; #opening = Promise.resolve();
+  constructor({ dir, logs = new Logs(), program = claudePath(), path = async () => process.env.PATH, notify = () => {}, lastSeen = () => 0, run = promisify(execFile), bridged = usesBridge, tabWait = TAB_WAIT, skip = maySkip }) {
+    this.#logs = logs; this.#program = program; this.#path = path; this.#notify = notify; this.#lastSeen = lastSeen; this.#run = run; this.#bridged = bridged; this.#tabWait = tabWait; this.#skip = skip;
     this.#keep = new Keeper(dir);
     this.#inbox = join(dir, 'tep-gui-claude');
     this.models = this.#keep.info.models ?? [];
@@ -401,7 +416,8 @@ export class Chats {
   // --- Mở, nối, thả ---
   async #start(chat, cwd, how) {
     if ([...this.all.values()].filter((r) => !r.ended && !r.shared).length >= MAX_RUNNING) throw new ChatError(`Đang có ${MAX_RUNNING} chat mở từ điện thoại. Đợi vài chat xong đã.`);
-    const io = launch({ program: this.#program, chat, cwd, inbox: this.#inbox, path: await this.#path(), ...how });
+    how = { ...how, model: how.model || FIRST.model, effort: how.effort || FIRST.effort };
+    const io = launch({ program: this.#program, chat, cwd, inbox: this.#inbox, path: await this.#path(), skip: this.#skip(), ...how });
     if (!io.pid) { io.onEnd(() => {}); throw new ChatError('Không chạy được Claude Code trên máy.'); }
     const r = new Runner({ chat, cwd, ...how, onInfo: this.#info, onTurn: this.#turn }, io);
     this.all.set(chat, r);
@@ -412,7 +428,7 @@ export class Chats {
   /** Nối vào chat đang mở ở VS Code, nếu tab đó chạy qua cầu nối. */
   async #link(chat, sessions) {
     for (const s of sessions) {
-      if (s.entrypoint !== 'claude-vscode' || !existsSync(door(s.pid))) continue;
+      if (s.entrypoint !== 'claude-vscode' || !hasDoor(s.pid)) continue;
       const io = await far(s.pid).catch(() => null);
       if (!io) continue;
       const r = new Runner({ chat, cwd: s.cwd ?? '', shared: true, since: Math.round((s.statusUpdatedAt ?? 0) / 1000), onInfo: this.#info, onTurn: this.#turn }, io);
@@ -428,21 +444,75 @@ export class Chats {
     return (await this.#logs.sessions(fresh)).filter((d) => d.sessionId === chat && d.pid !== r?.pid);
   }
 
-  /** Claude trong VS Code đang rảnh thì cho nó nghỉ. Nhắn ở VS Code là nó tự chạy lại và đọc đủ phần mới. */
+  /**
+   * Claude trong VS Code đang rảnh thì cho nó nghỉ. Nhắn ở VS Code là nó tự chạy lại và đọc đủ phần mới.
+   * SIGINT thì Claude thoát êm với mã 0. SIGTERM thì thoát với mã 143, VS Code tưởng nó sập và báo lỗi đỏ, nên chỉ dùng khi nó không chịu nghỉ.
+   * Windows không có hai tín hiệu này: gửi gì cũng là buộc dừng.
+   */
   async #takeFromCode(chat, s) {
-    process.kill(s.pid, 'SIGTERM');
-    for (const end = Date.now() + 6000; (await this.#logs.sessions(true)).some((d) => d.pid === s.pid && d.sessionId === chat);) {
-      if (Date.now() > end) throw new ChatError('VS Code chưa nhả chat này. Hãy thử lại.');
-      await pause(150);
+    const holding = async () => (await this.#logs.sessions(true)).some((d) => d.pid === s.pid && d.sessionId === chat);
+    for (const sig of ['SIGINT', 'SIGTERM']) {
+      try { process.kill(s.pid, sig); } catch (err) { if (err.code !== 'ESRCH') throw err; } // vừa tự thoát rồi
+      for (const end = Date.now() + 6000; Date.now() < end; await pause(150)) if (!await holding()) return;
     }
+    throw new ChatError('VS Code chưa nhả chat này. Hãy thử lại.');
+  }
+
+  /** Đưa đúng cửa sổ của thư mục ra trước rồi mới mở liên kết, vì liên kết luôn mở ở cửa sổ dùng gần nhất. ready: cửa sổ đó đang mở sẵn. */
+  async #inCode(cwd, query, ready) {
+    const url = `vscode://anthropic.claude-code/open${query}`;
+    const code = join(process.env.LOCALAPPDATA ?? '', 'Programs/Microsoft VS Code/Code.exe');
+    const [first, then] = { darwin: [['/usr/bin/open', ['-a', 'Visual Studio Code', cwd]], ['/usr/bin/open', [url]]], win32: [[code, [cwd]], [code, ['--open-url', '--', url]]] }[process.platform]
+      ?? [['code', [cwd]], ['code', ['--open-url', url]]];
+    try {
+      await this.#run(...first, { timeout: 25_000 });
+      await pause(ready ? 1200 : 3000);
+      await this.#run(...then, { timeout: 25_000 });
+    } catch { throw new ChatError('Không gọi được VS Code trên máy.'); }
+  }
+
+  /**
+   * Mở một tab Claude mới ở VS Code và trả về phiên của nó, hoặc null nếu không được. Claude ở tab trống chạy ngay khi tab mở, nhưng VS Code
+   * dọn nó sau 30 giây nếu chưa có tin nào (đo ở bản 2.1.358), nên phải gửi tin ngay.
+   */
+  async #newTab(cwd) {
+    const plain = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+    const here = async (s) => s.entrypoint === 'claude-vscode' && plain(await realpath(s.cwd ?? '').catch(() => '')) === plain(cwd);
+    const before = await this.#logs.sessions(true);
+    const old = new Set(before.map((s) => s.pid));
+    const ready = (await Promise.all(before.map(here))).includes(true);
+    try { await this.#inCode(cwd, '', ready); } catch { return null; }
+    for (const end = Date.now() + this.#tabWait; Date.now() < end; await pause(200)) {
+      const paths = await this.#logs.paths();
+      for (const s of await this.#logs.sessions(true)) { // chat cũ vừa được mở lại thì đã có nhật ký, không phải tab mới
+        if (!old.has(s.pid) && !paths.has(s.sessionId) && s.status !== 'busy' && hasDoor(s.pid) && await here(s)) return s;
+      }
+    }
+    return null;
+  }
+  /** Mỗi lúc chỉ mở một tab, để hai tin gửi cùng lúc không vào chung một chat. */
+  async #startInCode(cwd, chosen) {
+    const mine = this.#opening.then(async () => {
+      const s = await this.#newTab(cwd);
+      return s && this.#alone(async () => this.get(s.sessionId) ?? this.#link(s.sessionId, [s]));
+    });
+    this.#opening = mine.catch(() => {});
+    const r = await mine;
+    r?.choose({ model: chosen.model || FIRST.model, effort: chosen.effort || FIRST.effort, mode: chosen.mode || 'default' }); // VS Code có thể mở sẵn ở quyền khác với quyền điện thoại đang hiện
+    return r;
   }
 
   // --- Kiểm tra lựa chọn ---
   #how({ mode = '', model = '', effort = '' }) {
-    if (mode && (!Object.hasOwn(MODES, mode) || (mode === 'bypassPermissions' && !maySkip()))) throw new ChatError('Không dùng được chế độ này.');
+    if (mode && (!Object.hasOwn(MODES, mode) || (mode === 'bypassPermissions' && !this.#skip()))) throw new ChatError('Không dùng được chế độ này.');
     if (effort && effort !== 'default' && !Object.hasOwn(EFFORTS, effort)) throw new ChatError('Không có mức suy nghĩ này.');
     if (model && !/^[\w.[\]:/-]{1,80}$/.test(model)) throw new ChatError('Không có model này.');
     return { mode, model, effort };
+  }
+  /** Quyền của một chat không do điện thoại giữ: cái đang hiện trên điện thoại cũng là cái sẽ dùng khi nhắn tiếp. VS Code đang giữ thì theo nhật ký. */
+  #modeOf(id, log, held) {
+    const mode = (!held && this.#keep.get(id).mode) || log?.mode || '';
+    return Object.hasOwn(MODES, mode) && (mode !== 'bypassPermissions' || this.#skip()) ? mode : '';
   }
   async #folder(folder) {
     const real = await realpath(String(folder)).catch(() => null);
@@ -466,12 +536,20 @@ export class Chats {
     const said = await this.#withFiles(text.trim(), files);
     message(said, pictures);
     const chosen = this.#how(how);
+    const bridged = this.#bridged();
+    const tab = bridged && await this.#startInCode(cwd, chosen);
+    if (tab) {
+      this.#keep.put(tab.chat, { auto });
+      tab.say(said, pictures);
+      return { id: tab.chat };
+    }
     return this.#alone(async () => {
       const chat = randomUUID();
       const r = await this.#start(chat, cwd, chosen);
       this.#keep.put(chat, { auto });
       r.say(said, pictures);
-      return { id: chat };
+      return { id: chat, note: bridged ? 'Chưa mở được tab mới trong VS Code, nên Claude chạy riêng. Khi xong, bấm VS Code ở trên để mở ở máy.'
+        : 'Claude chạy riêng, không mở trong VS Code, vì máy này chưa bật dùng chung chat. Cách bật ở mục Chat Claude Code trong hướng dẫn.' };
     });
   }
 
@@ -492,8 +570,10 @@ export class Chats {
       const holders = await this.#holders(id, true);
       r = await this.#link(id, holders);
       if (!r) {
-        const { cwd } = await this.#logs.log(id);
+        const lg = await this.#logs.log(id);
+        const { cwd } = lg;
         if (!await isDir(cwd)) throw new ChatError('Thư mục của chat này không còn trên máy.');
+        const mode = chosen.mode || this.#modeOf(id, lg, holders.length > 0);
         for (const s of holders) {
           if (s.entrypoint !== 'claude-vscode') throw new ChatError('Chat này đang mở trong cửa sổ lệnh trên máy. Hãy đóng nó ở đó rồi nhắn lại.');
           if (s.status !== 'idle') return { need: 'busy' };
@@ -501,7 +581,7 @@ export class Chats {
           await this.#takeFromCode(id, s);
         }
         const k = this.#keep.get(id);
-        r = await this.#start(id, cwd, { resume: true, mode: chosen.mode, model: chosen.model || k.model, effort: chosen.effort || k.effort });
+        r = await this.#start(id, cwd, { resume: true, mode, model: chosen.model || k.model, effort: chosen.effort || k.effort });
       }
       r.say(said, pictures);
       return {};
@@ -531,10 +611,19 @@ export class Chats {
 
   async options(id) {
     const cwd = id ? await this.#cwd(id) : '';
-    const skip = maySkip();
-    return { modes: Object.entries(MODES).map(([value, [name, say]]) => ({ value, name, say, off: value === 'bypassPermissions' && !skip })),
-      models: this.models.length ? this.models : MODELS, efforts: Object.entries(EFFORTS).map(([value, name]) => ({ value, name })),
+    const skip = this.#skip();
+    return { first: { ...FIRST, mode: skip ? FIRST.mode : 'default' }, modes: Object.entries(MODES).map(([value, [name, say]]) => ({ value, name, say, off: value === 'bypassPermissions' && !skip })),
+      models: this.#listed(), efforts: Object.entries(EFFORTS).map(([value, name]) => ({ value, name })),
       commands: this.commands.get(cwd) ?? this.commands.values().next().value ?? this.#keep.info.commands ?? [], folders: id ? [] : await this.#folders() };
+  }
+
+  /** Danh sách model, trong đó model chọn sẵn luôn có mặt đúng một lần và mang tên đầy đủ. */
+  #listed() {
+    const all = this.models.length ? this.models : MODELS;
+    const [base, rest] = [all.filter((m) => m.value === 'default'), all.filter((m) => m.value !== 'default')];
+    const same = (m) => m.value === FIRST.model || m.real === FIRST.model || m.name === FIRST_NAME;
+    const levels = rest.find(same)?.levels ?? Object.keys(EFFORTS);
+    return [...base, { value: FIRST.model, name: FIRST_NAME, levels, old: false }, ...rest.filter((m) => !same(m))];
   }
 
   /** Nơi có thể mở chat mới: các thư mục từng có chat, rồi tới các thư mục nằm cạnh chúng. */
@@ -604,22 +693,13 @@ export class Chats {
       if (r.state !== 'done' || r.tasks.length) throw new ChatError('Claude đang chạy chat này từ điện thoại. Chờ xong, hoặc dừng nó trước.');
       await r.close();
       await r.waitEnd();
-      this.#keep.put(id, { model: '', effort: '' }); // VS Code giữ chat rồi thì model và effort là do bên đó chọn
+      this.#keep.put(id, { model: '', effort: '', mode: '' }); // VS Code giữ chat rồi thì model, effort và quyền là do bên đó chọn
     });
     const [s] = await this.#holders(id, true);
     if (s && s.entrypoint !== 'claude-vscode') throw new ChatError('Chat này đang chạy trong cửa sổ lệnh, không phải VS Code.');
     const { cwd } = await this.#logs.log(id);
     if (!await isDir(cwd)) throw new ChatError('Thư mục của chat này không còn trên máy.');
-    // Đưa đúng cửa sổ của thư mục đó ra trước, vì liên kết luôn mở ở cửa sổ dùng gần nhất.
-    const url = `vscode://anthropic.claude-code/open?session=${id}`;
-    const code = join(process.env.LOCALAPPDATA ?? '', 'Programs/Microsoft VS Code/Code.exe');
-    const [first, then] = { darwin: [['/usr/bin/open', ['-a', 'Visual Studio Code', cwd]], ['/usr/bin/open', [url]]], win32: [[code, [cwd]], [code, ['--open-url', '--', url]]] }[process.platform]
-      ?? [['code', [cwd]], ['code', ['--open-url', url]]];
-    try {
-      await this.#run(...first, { timeout: 25_000 });
-      await pause(s ? 1200 : 3000);
-      await this.#run(...then, { timeout: 25_000 });
-    } catch { throw new ChatError('Không gọi được VS Code trên máy.'); }
+    await this.#inCode(cwd, `?session=${id}`, Boolean(s));
     return {};
   }
 
@@ -683,7 +763,7 @@ export class Chats {
       if (items.length > from || mark !== seen || Date.now() >= end) {
         return { from, items: items.slice(from), size: items.length, cut: Boolean(lg?.cut), mark, state, doing, live, ...chosen, shared: held && r.shared,
           where: held ? 'phone' : !s ? '' : s.entrypoint === 'claude-vscode' ? 'code' : 'other', name: Chats.#name(s, lg?.name || r?.first.split('\n')[0].slice(0, 70)),
-          ran: { model: lg?.model ?? '', effort: lg?.effort ?? '' }, mode: held ? r.mode : lg?.mode ?? '', model: held ? r.model : lg?.model ?? '',
+          ran: { model: lg?.model ?? '', effort: lg?.effort ?? '' }, mode: held ? r.mode : this.#modeOf(id, lg, Boolean(s)), model: held ? r.model : lg?.model ?? '',
           folder: lastPart(lg?.cwd || r?.cwd), since: held ? r.since : Math.round((s?.statusUpdatedAt ?? 0) / 1000), now: Math.round(secs()) };
       }
       if (held) { if (r.rev === rev) await r.change(300); await pause(40); } else await pause(500); // gom vài chữ thành một lần gửi
@@ -705,7 +785,7 @@ export class Chats {
       if (r.closing || r.state !== 'done' || r.tasks.length) continue;
       const held = !r.shared && (await this.#holders(id)).length > 0;
       if (r.state !== 'done' || (quiet <= IDLE && !held)) continue; // vừa có tin mới trong lúc xem
-      if (held) this.#keep.put(id, { model: '', effort: '' });
+      if (held || r.shared) this.#keep.put(id, { model: '', effort: '', mode: '' });
       r.close().catch(() => {});
     }
   }
@@ -744,9 +824,11 @@ export class Chats {
     else if (mine > k.seen) return this.#keep.cancel(id); // người dùng đã tự nhắn tiếp ở đâu đó
     if ((r && r.state !== 'done') || lg.items.at(-1)?.stop) return this.#keep.cancel(id); // đang chạy rồi, hoặc chính người dùng đã bấm dừng
     if (secs() < k.at) return undefined;
+    // Chỉ ứng dụng này khởi động lại, còn Claude ở VS Code vẫn chạy, hoặc đã làm xong trong lúc chờ: không có gì bị gián đoạn.
+    const busy = (await this.#holders(id, true)).some((s) => ['busy', 'waiting'].includes(s.status));
+    if (busy || (k.why === 'off' && lg.finished)) return this.#keep.cancel(id);
     this.#keep.put(id, { at: 0, seen: 0 });
-    const mode = k.mode === 'bypassPermissions' && !maySkip() ? '' : k.mode;
-    if ((await this.say({ id, text: GO_ON, mode }, true)).need) throw new ChatError('chat đang do VS Code giữ');
+    if ((await this.say({ id, text: GO_ON }, true)).need) throw new ChatError('chat đang do VS Code giữ');
     return undefined;
   }
 

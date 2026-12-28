@@ -5,7 +5,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { hasClaude, openBrain } from './brain.mjs';
-import { cleanEvents } from './events.mjs';
+import { PLAIN_KEYS, cleanEvents } from './events.mjs';
 import { look, workProfile } from './look.mjs';
 import { OS, UBUNTU, WINDOWS, mac, stopTree, ubuntu, ubuntuShell, windows, windowsShell } from './system.mjs';
 import { understand } from './understand.mjs';
@@ -69,7 +69,7 @@ export function toEvents(actions, display) {
       out.push([{ t: 'down', ...p }, ...steps, { t: 'up' }]);
     } else if (a.type === 'scroll' && Number.isFinite(a.dy)) out.push([{ t: 'scroll', ...(p ?? at(500, 500)), dx: 0, dy: Math.max(-5000, Math.min(5000, a.dy)) }]);
     else if (a.type === 'type' && typeof a.text === 'string' && a.text) out.push([{ t: 'text', s: a.text.slice(0, 5000) }]);
-    else if (a.type === 'key') out.push([{ t: 'key', key: String(a.key).toLowerCase(), mods: a.mods ?? [] }]);
+    else if (a.type === 'key' && PLAIN_KEYS.has(String(a.key).toLowerCase())) out.push([{ t: 'key', key: String(a.key).toLowerCase(), mods: a.mods ?? [] }]);
     else if (a.type === 'wait') out.push('wait');
     else return null;
   }
@@ -83,11 +83,11 @@ const describe = (actions) => actions.map((a) => ({ click: 'Bấm chuột', doub
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class Commands {
-  #tools; #run; #brain; #shell; #lock; #now; #look; #about; #screen; #waitMs; #proposalMs; #pace; #offer; #notify; #lastSeen; #noticeMs; #working = false; #favorites = null; #proposals = new Map(); #jobs = new Map(); #turns = []; #wifi = null; #sys;
+  #keepShot; #tools; #run; #brain; #shell; #lock; #now; #look; #about; #screen; #waitMs; #proposalMs; #pace; #offer; #notify; #lastSeen; #noticeMs; #working = false; #favorites = null; #proposals = new Map(); #jobs = new Map(); #turns = []; #wifi = null; #sys;
   constructor({ tools, lock, run: runner = run, brain, screen = null, shell = runShell, look: looker = look, about = () => '', waitMs = 4000, proposalMs = PROPOSAL_MS, pace = 400, now = Date.now,
-    offer = async () => null, notify = () => {}, lastSeen = () => Date.now(), noticeMs = 6000, system = { mac, ubuntu, windows }[OS] }) {
+    offer = async () => null, keepShot = async () => null, notify = () => {}, lastSeen = () => Date.now(), noticeMs = 6000, system = { mac, ubuntu, windows }[OS] }) {
     this.#sys = system(tools, runner);
-    this.#offer = offer; this.#notify = notify; this.#lastSeen = lastSeen; this.#noticeMs = noticeMs;
+    this.#keepShot = keepShot; this.#offer = offer; this.#notify = notify; this.#lastSeen = lastSeen; this.#noticeMs = noticeMs;
     this.#tools = tools; this.#lock = lock; this.#run = runner; this.#brain = brain ?? (() => openBrain(tools)); this.#shell = shell; this.#now = now;
     this.#look = looker; this.#about = about; this.#screen = screen;
     this.#waitMs = waitMs; this.#proposalMs = proposalMs; this.#pace = pace;
@@ -126,6 +126,17 @@ export class Commands {
     };
   }
 
+  /** Chụp các màn hình, cất trong máy và đưa về điện thoại. */
+  async #shot() {
+    const files = [];
+    for (const d of this.#screen?.list() ?? []) {
+      const jpeg = await this.#screen.shot(d.id);
+      const file = jpeg && await this.#keepShot(jpeg);
+      if (file) files.push(file);
+    }
+    return files.length ? { ok: true, say: 'Đã chụp màn hình và lưu vào thư mục Ảnh trên máy.', files } : { ok: false, say: 'Chưa chụp được: máy đang khóa, màn hình đang tắt hoặc chưa có quyền xem màn hình.' };
+  }
+
   async setSwitch(id, on) {
     const word = on ? 'bật' : 'tắt';
     if (id === 'sound') return this.#did(this.#sys.mute(!on), `Đã ${word} âm thanh.`);
@@ -133,7 +144,7 @@ export class Commands {
     if (id === 'display') return this.#did(this.#sys.display(on), `Đã ${word} màn hình.`);
     if (id === 'wifi') {
       const port = await this.#wifiPort();
-      if (!port) return { ok: false, say: this.#sys.wifiNote ?? 'Máy này không có Wi-Fi.' };
+      if (!port) return { ok: false, say: 'Máy này không có Wi-Fi.' };
       if (!on) {
         const route = await this.#sys.route();
         if (!route || route === port) return { ok: false, say: 'Máy Mac đang vào mạng bằng Wi-Fi. Tắt đi thì iPhone mất kết nối, nên tôi không tắt.' };
@@ -180,6 +191,8 @@ export class Commands {
       case 'switch': return this.setSwitch(u.id, u.on);
       case 'volume': return this.setVolume(u);
       case 'link': return this.#did(this.#sys.open(u.url), `Đã mở ${u.url}.`);
+      case 'shot': return this.#shot();
+      case 'type': return this.#screen?.input([{ t: 'text', s: u.text }]) ? { ok: true, say: 'Đã gõ vào chỗ con trỏ đang đứng.' } : { ok: false, say: 'Máy Mac chưa cho điều khiển, hoặc đang khóa, nên chưa gõ được.' };
       case 'lock': return this.#lock() ? { ok: true, say: 'Đã khóa máy Mac.' } : { ok: false, say: 'Máy Mac chưa cho điều khiển, nên chưa khóa được.' };
       case 'shell': return this.#typed(u.command, job);
       default:

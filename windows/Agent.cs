@@ -65,6 +65,7 @@ namespace DieuKhien
                 try { Once(); }
                 catch (Exception e) { Log.Line("Không mở được máy chủ: " + e.Message); }
                 lock (gate) input = null;
+                onMessage(new Dictionary<string, object> { { "t", "up" } }); // máy chủ tắt giữa lúc kéo thì không còn ai nhắc nhả chuột
                 if (!closing) Thread.Sleep(3000);
             }
         }
@@ -130,11 +131,12 @@ namespace DieuKhien
 
     class Agent : ApplicationContext
     {
-        const string LOCKED = "Máy đang khóa. Windows không cho xem hay mở khóa từ xa, bạn cần mở khóa tại máy.";
+        const string LOCKED = "Máy đang khóa, bạn cần mở khóa tại máy. Muốn mở từ điện thoại thì chạy lại bộ cài trên máy này và đồng ý ở bước Mở khóa.";
         const string ASKING = "Windows đang hiện bảng hỏi quyền quản trị. Bảng này chỉ bấm được tại máy.";
         readonly Control ui = new Control();
         readonly NotifyIcon icon = new NotifyIcon();
-        readonly Controller controller = new Controller();
+        readonly Controller controller;
+        readonly Sound sound;
         readonly Dictionary<long, Capture> captures = new Dictionary<long, Capture>();
         readonly Server server;
         string url = "", ca = "";
@@ -151,6 +153,8 @@ namespace DieuKhien
                 if (e.Button == MouseButtons.Left) // bấm trái cũng mở danh sách, như bấm phải
                     typeof(NotifyIcon).GetMethod("ShowContextMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(icon, null);
             };
+            controller = new Controller((id, x, y) => server.Send(new Dictionary<string, object> { { "t", "cursor" }, { "display", id }, { "x", x }, { "y", y } }));
+            sound = new Sound(pcm => server.Send(3, new byte[0], pcm));
             server = new Server(m => ui.BeginInvoke(new Action(() => Receive(m))));
             new Thread(StatusLoop) { IsBackground = true, Name = "status" }.Start();
             new Thread(BusyLoop) { IsBackground = true, Name = "busy" }.Start();
@@ -175,7 +179,7 @@ namespace DieuKhien
 
         static Dictionary<string, object> Status()
         {
-            bool locked = Desk.Locked(), hidden = locked || Desk.Hidden();
+            bool locked = Desk.Locked(), hidden = locked || Desk.Hidden(), unlock = locked && Unlock.Ready();
             var all = locked ? new List<Win>() : Win.All();
             var top = locked ? null : Win.From(Native.GetForegroundWindow());
             var front = new Dictionary<string, object> { { "name", "" }, { "pid", 0 } };
@@ -187,7 +191,7 @@ namespace DieuKhien
                 front["terminal"] = top.RunsCommands;
             }
             var out_ = new Dictionary<string, object> {
-                { "t", "status" }, { "front", front }, { "idle", Desk.IdleSeconds() }, { "locked", locked }, { "pad", true },
+                { "t", "status" }, { "front", front }, { "idle", Desk.IdleSeconds() }, { "locked", locked }, { "unlock", unlock }, { "pad", true }, { "sound", Speakers.Current() != "" },
                 { "apps", all.GroupBy(w => w.Key).Select(g => new Dictionary<string, object> {
                     { "name", g.First().Name }, { "pid", g.First().Pid }, { "active", top != null && g.Key == top.Key }, { "hidden", g.All(w => w.Small) } })
                     .OrderBy(a => (string)a["name"], StringComparer.CurrentCultureIgnoreCase).ToArray() },
@@ -195,7 +199,7 @@ namespace DieuKhien
                 { "displays", Display.All().Select((d, i) => new Dictionary<string, object> {
                     { "id", d.Id }, { "name", "Màn hình " + (i + 1) }, { "w", (int)Math.Round(d.Width / d.Scale) }, { "h", (int)Math.Round(d.Height / d.Scale) } }).ToArray() },
                 { "perms", new Dictionary<string, object> { { "screen", !hidden }, { "control", true } } } };
-            if (hidden) out_["help"] = locked ? LOCKED : ASKING;
+            if (hidden) out_["help"] = unlock ? "Máy đang khóa" : locked ? LOCKED : ASKING;
             return out_;
         }
 
@@ -250,11 +254,13 @@ namespace DieuKhien
                 case "viewing":
                     viewing = (bool)m["on"];
                     if (viewing) Desk.Wake();
+                    controller.Follow(viewing);
                     Redraw();
                     break;
                 case "watch":
-                    Watch(((System.Collections.IEnumerable)m["displays"]).Cast<object>().Select(Convert.ToInt64).ToList());
+                    Watch(Ids(m, "displays"), Ids(m, "light"));
                     break;
+                case "sound": sound.Set((bool)m["on"]); break;
                 case "code":
                     var c = (string)m["code"];
                     Say("Mã ghép: " + c.Substring(0, 4) + " " + c.Substring(4), "Trên iPhone, mở " + url + " rồi nhập mã này.\nMã dùng một lần và hết hạn sau 5 phút.");
@@ -264,12 +270,22 @@ namespace DieuKhien
             }
         }
 
-        void Watch(List<long> wanted)
+        static List<long> Ids(Dictionary<string, object> m, string name)
+        {
+            object list;
+            return m.TryGetValue(name, out list) && list != null ? ((System.Collections.IEnumerable)list).Cast<object>().Select(Convert.ToInt64).ToList() : new List<long>();
+        }
+
+        void Watch(List<long> wanted, List<long> light)
         {
             foreach (var id in captures.Keys.Where(k => !wanted.Contains(k) || !captures[k].Alive).ToList()) { captures[id].Stop(); captures.Remove(id); }
             if (wanted.Count == 0) return;
             Native.SetThreadExecutionState(0x00000002); // đang có người xem thì màn hình chưa tắt
-            foreach (var id in wanted.Where(w => !captures.ContainsKey(w))) captures[id] = new Capture(id, Frame);
+            foreach (var id in wanted)
+            {
+                if (captures.ContainsKey(id)) captures[id].Light = light.Contains(id);
+                else captures[id] = new Capture(id, light.Contains(id), Frame);
+            }
         }
 
         void Frame(long id, byte[] jpeg) { server.Send(1, new[] { (byte)(id >> 24), (byte)(id >> 16), (byte)(id >> 8), (byte)id }, jpeg); }
@@ -345,6 +361,8 @@ namespace DieuKhien
         void Quit()
         {
             foreach (var c in captures.Values) c.Stop();
+            sound.Set(false);
+            controller.Add(new Dictionary<string, object> { { "t", "up" } });
             icon.Visible = false;
             server.Close();
             ExitThread();

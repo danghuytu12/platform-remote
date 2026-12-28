@@ -11,7 +11,14 @@ const KEYS = [
   ['←', 'left', [], 'Mũi tên trái'], ['↑', 'up', [], 'Mũi tên lên'], ['↓', 'down', [], 'Mũi tên xuống'], ['→', 'right', [], 'Mũi tên phải'],
   ['Chép', 'c', ['cmd']], ['Dán', 'v', ['cmd']], ['Hoàn tác', 'z', ['cmd']], ['Lưu', 's', ['cmd']],
   ['Chọn hết', 'a', ['cmd']], ['Đóng thẻ', 'w', ['cmd']], ['Tìm app', 'space', ['cmd']], ['Dừng lệnh', 'c', ['ctrl']],
+  ['Đầu dòng', 'home'], ['Cuối dòng', 'end'], ['Trang trên', 'pageup'], ['Trang dưới', 'pagedown'],
+  ['Xóa tới', 'forwarddelete'], ['F5', 'f5'], ['F11', 'f11'], ['F12', 'f12'],
 ];
+/** Ubuntu và Windows có thêm hai phím này. Trên Mac đã có Đóng thẻ và danh sách ứng dụng. */
+const PC_KEYS = [['Đổi cửa sổ', 'tab', ['alt']], ['Đóng cửa sổ', 'f4', ['alt']]];
+const HOLD_KEYS = { mac: [['Cmd', 'cmd'], ['Ctrl', 'ctrl'], ['Shift', 'shift'], ['Option', 'alt']], pc: [['Ctrl', 'ctrl'], ['Shift', 'shift'], ['Alt', 'alt']] };
+/** Giữ các phím này thì lặp lại, như bàn phím thật. */
+const REPEAT = new Set(['left', 'right', 'up', 'down', 'delete', 'forwarddelete', 'pageup', 'pagedown']);
 const ANDROID_KEYS = [['Quay lại', 'back'], ['Màn chính', 'home'], ['Gần đây', 'recents'], ...KEYS.slice(4, 8)];
 
 /** Bộ nhớ nhỏ trên iPhone. Safari có thể chặn (chế độ riêng tư), khi đó coi như chưa nhớ gì. */
@@ -20,6 +27,7 @@ function remember(key, value) { try { localStorage.setItem(key, value); } catch 
 
 let paired = false;
 let control = false;
+let touchable = false; // đã tự bật điều khiển một lần: mở trang ra là chạm được ngay như điện thoại cảm ứng, trừ khi lần trước người dùng đã tắt
 let status = null;
 let display = Number(recall('display')) || null; // màn hình xem lần trước
 let seq = 0;
@@ -46,9 +54,10 @@ function showPairing() {
   frameAbort?.abort();
   $('desk').hidden = true;
   if (!$('pair').hidden) return;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close(); // hộp đang mở nằm đè lên trang đăng nhập
   $('pair').hidden = false;
   chooseLogin(true);
-  api('/api/login').then((r) => r.json()).then((l) => chooseLogin(l.password)).catch(() => {});
+  api('/api/login').then((r) => r.json()).then((l) => chooseLogin(l.password, l.locked)).catch(() => {});
 }
 
 function showDesk() {
@@ -68,17 +77,27 @@ $('code').addEventListener('input', (e) => {
 });
 
 let byPassword = true;
-function chooseLogin(password) {
+let again = false; // điện thoại này vào rồi, chỉ bị hỏi lại vì rời trang lâu
+function chooseLogin(password, locked = again) {
   byPassword = password;
+  again = Boolean(locked);
   $('by-password').hidden = !password;
   $('by-code').hidden = password;
   $('pair-error').textContent = '';
-  $('pair-help').textContent = password
-    ? 'Nhập mật khẩu bạn đã đặt trên máy Mac.'
+  $('pair-help').textContent = password && again
+    ? 'Bạn rời trang hơi lâu nên cần nhập lại mật khẩu. Chạm vào ô, chọn mật khẩu đã lưu, iPhone sẽ hỏi Face ID rồi điền giúp.'
+    : password ? 'Nhập mật khẩu bạn đã đặt trên máy Mac.'
     : 'Trên máy Mac, bấm biểu tượng điện thoại ở thanh menu, chọn Ghép điện thoại mới, rồi nhập mã vào đây.';
   $('pair-other').textContent = password ? 'Dùng mã 8 số' : 'Dùng mật khẩu';
 }
 $('pair-other').onclick = () => chooseLogin(!byPassword);
+
+/** iPhone vừa tự điền mật khẩu đã lưu thì vào luôn, khỏi bấm Kết nối. */
+$('password').addEventListener('input', () => setTimeout(() => {
+  try { if ($('password').value && $('password').matches(':autofill')) $('pair-form').requestSubmit(); } catch { /* Safari cũ không biết :autofill, bấm Kết nối như thường */ }
+}, 150));
+
+const phoneName = () => (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1 ? 'iPad' : ['iPhone', 'iPad', 'Android', 'Macintosh', 'Windows'].find((n) => navigator.userAgent.includes(n))?.replace('Macintosh', 'Máy Mac') ?? 'Trình duyệt khác');
 
 function loginProblem(status, wait) {
   if (status === 429) {
@@ -96,7 +115,7 @@ $('pair-form').addEventListener('submit', async (e) => {
   if (!field.value) { field.focus(); return; }
   try {
     const body = byPassword ? { password: field.value } : { code: field.value.replace(/\D/g, '') };
-    const res = await api('/api/pair', { body: { ...body, name: 'iPhone' } });
+    const res = await api('/api/pair', { body: { ...body, name: phoneName() } });
     if (!res.ok) {
       $('pair-error').textContent = loginProblem(res.status, (await res.json()).wait);
       return;
@@ -133,25 +152,49 @@ function lost() {
   notice(noticeForState());
 }
 
+/** Độ nét hình. Tự động: mạng chậm thì xin hình nhẹ, đứng yên hoặc mạng thông lại thì xin hình nét. */
+const clarity = {
+  mode: recall('clarity') ?? 'auto', light: false, again: false, slow: 0, quick: 0, patience: 40, last: 0,
+  set(mode) { this.mode = mode; remember('clarity', mode); this.slow = this.quick = 0; this.light = mode === 'light'; this.again = true; frameAbort?.abort(); },
+  judge(ms) {
+    this.last = ms;
+    if (this.mode !== 'auto') return;
+    this.slow = ms > 220 ? this.slow + 1 : Math.max(0, this.slow - 0.5);
+    this.quick = ms < 50 ? this.quick + 1 : 0;
+    if (!this.light && this.slow >= 3) { this.light = true; this.patience = Math.min(640, this.patience * 2); }
+    else if (this.light && this.quick >= this.patience) this.light = false;
+    else return;
+    this.slow = this.quick = 0;
+  },
+};
+clarity.light = clarity.mode === 'light';
+$('clarity').value = clarity.mode;
+$('clarity').onchange = () => clarity.set($('clarity').value);
+
 async function frameLoop() {
   let ahead = null;  // hình kế tiếp, xin sẵn trong lúc đang tải và vẽ hình này
   let swift = false; // mạng thông thì mới xin sẵn, mạng chậm mà xin dồn sẽ làm hình trễ thêm
-  const ask = (id) => api(`/api/frame?display=${id}&after=${seq}`, { signal: frameAbort.signal, timeout: 28_000 });
+  const ask = (id) => api(`/api/frame?display=${id}&after=${seq}&light=${clarity.light ? 1 : 0}&at=${encodeURIComponent(mouseAt)}`, { signal: frameAbort.signal, timeout: 28_000 });
   while (paired) {
-    if (document.hidden || document.body.classList.contains('chatting') || display === null || !status?.mac?.perms.screen) { ahead = null; await wait(300); continue; }
+    if (document.hidden || document.body.classList.contains('chatting') || display === null || !status?.mac?.perms.screen || (status.mac.locked && status.mac.unlock)) { ahead = null; await wait(300); continue; }
     const mine = display;
     if (ahead?.id !== mine || frameAbort.signal.aborted) { ahead = null; frameAbort = new AbortController(); }
     const { signal } = frameAbort;
+    // Màn hình đứng yên thì xin lại một hình nét để đọc chữ.
+    const still = clarity.mode === 'auto' && clarity.light ? setTimeout(() => { clarity.light = false; clarity.again = true; frameAbort.abort(); }, Math.max(1500, clarity.last * 4)) : 0;
     try {
-      const res = await (ahead?.res ?? ask(mine));
+      const res = await (ahead?.res ?? ask(mine)).finally(() => clearTimeout(still));
       ahead = null;
       if (mine !== display) continue;
       if (res.status === 200) {
         seq = Number(res.headers.get('X-Seq'));
+        mouseAt = res.headers.get('X-Cursor') ?? '';
         if (swift) { ahead = { id: mine, res: ask(mine) }; ahead.res.catch(() => {}); }
         const began = performance.now();
         const data = await res.blob();
-        swift = performance.now() - began < 60;
+        const took = performance.now() - began;
+        swift = took < 60;
+        clarity.judge(took);
         // Giải mã xong mới vẽ đè lên hình cũ. Đổi src của thẻ ảnh sẽ làm Safari chớp trống giữa hai hình.
         const picture = await createImageBitmap(data);
         if (mine !== display) { picture.close(); continue; }
@@ -163,11 +206,16 @@ async function frameLoop() {
         pen.drawImage(picture, 0, 0);
         picture.close();
         screen.hidden = false;
+        if (!map.hidden) drawMap();
+        placeMouse();
+        followCursor();
         connected();
         notice('');
       } else if (res.status !== 204) await wait(1000);
+      else if (res.headers.has('X-Cursor')) { mouseAt = res.headers.get('X-Cursor'); placeMouse(); followCursor(); } // hình không đổi, chỉ chuột đổi chỗ
     } catch (err) {
       ahead = null;
+      if (clarity.again) { clarity.again = false; continue; } // chỉ đổi độ nét, hình đang hiện vẫn đúng
       seq = 0; // hình đang tải dở chưa được vẽ, xin lại
       if (signal.aborted) continue; // đổi màn hình hoặc vừa mở lại ứng dụng
       swift = false;
@@ -182,8 +230,9 @@ function pickDisplay(id) {
   display = id;
   if (id !== null) remember('display', id);
   seq = 0;
+  mouseAt = '';
   screen.hidden = true;
-  if (full) cover(); else setView(1, 0, 0);
+  cover();
   notice(noticeForState());
   frameAbort?.abort();
   render();
@@ -256,10 +305,14 @@ function render() {
   if (!status) return;
   const { mac, history, machine, now } = status;
   fitMachine();
+  drawGuard();
 
   if (mac) {
     if (!mac.displays.some((d) => d.id === display)) pickDisplay(mac.displays[0]?.id ?? null);
+    if (!touchable && mac.perms.control) { touchable = true; if (recall('control') !== 'off') setControl(true); }
     $('tab-display').hidden = mac.displays.length < 2;
+    drawCarry();
+    drawLock();
     $('display-number').textContent = mac.displays.findIndex((d) => d.id === display) + 1;
 
     const top = history[0];
@@ -328,10 +381,38 @@ function toast(text, offerControl = false) {
 }
 
 /** Thao tác làm con trỏ trên Mac đi chỗ khác, nên ô gõ phải bắt đầu dòng mới. */
-const MOVES_CARET = new Set(['tap', 'down', 'press', 'grab', 'app', 'lock', 'key']);
+const MOVES_CARET = new Set(['tap', 'down', 'press', 'grab', 'app', 'lock', 'key', 'carry']);
+
+const held = new Set();   // Ctrl, Shift, Alt đang giữ cho lần bấm kế tiếp
+const locked = new Set(); // phím giữ luôn tới khi bấm thả
+const TAKES_HELD = new Set(['tap', 'down', 'press', 'grab', 'key']);
+function drawHeld() {
+  for (const b of $('hold-keys').children) {
+    b.setAttribute('aria-pressed', held.has(b.dataset.mod));
+    b.classList.toggle('locked', locked.has(b.dataset.mod));
+  }
+}
+function dropHeld() { held.clear(); locked.clear(); drawHeld(); }
+/** Một lần: giữ cho lần bấm kế tiếp. Hai lần: giữ luôn. Ba lần: thả. */
+function hold(mod, label) {
+  if (!control) return toast('Đang chỉ xem.', true);
+  if (!held.has(mod)) { held.add(mod); if (!recall('hold-seen')) { remember('hold-seen', '1'); toast(`Đang giữ ${label} cho lần bấm kế tiếp. Bấm ${label} lần nữa để giữ luôn.`); } }
+  else if (!locked.has(mod)) locked.add(mod);
+  else { held.delete(mod); locked.delete(mod); }
+  drawHeld();
+}
+function withHeld(event) {
+  if (!held.size || !TAKES_HELD.has(event.t)) return event;
+  const mods = [...new Set([...(event.mods ?? []), ...held])];
+  for (const m of held) if (!locked.has(m)) held.delete(m);
+  drawHeld();
+  return { ...event, mods };
+}
 
 function act(event) {
   if (!control) return toast('Đang chỉ xem.', true);
+  event = withHeld(event);
+  if (event.t === 'move' || event.t === 'press') following = performance.now();
   if (MOVES_CARET.has(event.t)) newLine();
   send(event);
 }
@@ -345,7 +426,7 @@ function send(event) {
   flush();
 }
 
-function dropQueue() { queue = []; newLine(); }
+function dropQueue() { queue = []; newLine(); dropDrag(); }
 
 async function flush() {
   if (sending) return;
@@ -367,12 +448,16 @@ async function flush() {
 }
 
 function setControl(on) {
+  if (!on) dropDrag();
   control = on;
+  remember('control', on ? 'on' : 'off');
   document.body.classList.toggle('controlling', on);
   $('tab-control').setAttribute('aria-pressed', on);
-  $('lock').hidden = !on;
+  if (!on) dropHeld();
+  drawCarry();
   drawPad();
   $('toast').hidden = true;
+  if (on && mouseAt === 'away') bringMouse(); // chuột đang ở màn khác thì đưa về màn đang xem
   if (!on) openPanel(null);
   else if (!recall('guide-seen')) showGuide();
 }
@@ -404,7 +489,22 @@ document.querySelector('.dock').addEventListener('mousedown', (e) => { if (e.tar
 
 $('tab-display').onclick = () => {
   const list = status.mac.displays;
-  pickDisplay(list[(list.findIndex((d) => d.id === display) + 1) % list.length].id);
+  goDisplay(list[(list.findIndex((d) => d.id === display) + 1) % list.length].id);
+};
+/** Sang màn khác thì chuột cũng sang, và hình nhìn vào chỗ chuột. */
+function goDisplay(id) {
+  lastAt = { x: 0.5, y: 0.5 };
+  pickDisplay(id);
+  bringMouse();
+}
+
+function drawCarry() { $('carry').hidden = !control || status?.os === 'android' || (status?.mac?.displays.length ?? 0) < 2; }
+/** Đưa cửa sổ đang dùng sang màn hình kế tiếp, rồi vùng nhìn đi theo. */
+$('carry').onclick = () => {
+  const list = status.mac.displays;
+  const to = list[(list.findIndex((d) => d.id === display) + 1) % list.length].id;
+  act({ t: 'carry', display: to });
+  goDisplay(to);
 };
 
 let full = false;
@@ -417,19 +517,31 @@ function setFull(on) {
   document.body.classList.toggle('full', full);
   $('tab-full').setAttribute('aria-pressed', full);
   $('full-label').textContent = full ? 'Thu nhỏ' : 'Phóng to';
-  fit();
-  if (full) cover(); else setView(1, 0, 0);
+  cover();
 }
 
+/** Nút phím. Phím mũi tên, phím xóa giữ lâu thì lặp lại. */
+function pressable(b, go, repeat) {
+  let timer, again = false;
+  const stop = () => { clearTimeout(timer); clearInterval(timer); };
+  b.onclick = () => { if (again) { again = false; return; } go(); };
+  if (!repeat) return b;
+  b.addEventListener('pointerdown', () => { again = false; stop(); timer = setTimeout(() => { again = true; go(); timer = setInterval(() => (control ? go() : stop()), 80); }, 420); });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(type, stop);
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+  return b;
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) for (const b of document.querySelectorAll('.keys button')) b.dispatchEvent(new Event('pointercancel')); });
+
 function keyButton([label, key, mods = [], spoken]) {
-  const b = el('button', { type: 'button', textContent: label, onclick: () => act({ t: 'key', key, mods }) });
+  const b = pressable(el('button', { type: 'button', textContent: label }), () => act({ t: 'key', key, mods }), REPEAT.has(key));
   if (spoken) b.setAttribute('aria-label', spoken);
   return b;
 }
 const NEAR = ['return', 'escape', 'tab', 'delete']; // đã có sẵn cạnh ô gõ
 $('keys').append(...KEYS.filter(([, key]) => !NEAR.includes(key)).map(keyButton));
 $('type-keys').append(...KEYS.filter(([, key]) => ['escape', 'tab'].includes(key)).map(keyButton),
-  el('button', { type: 'button', textContent: 'Xóa', onclick: eraseOne }),
+  pressable(el('button', { type: 'button', textContent: 'Xóa' }), () => (held.size ? act({ t: 'key', key: 'delete', mods: [] }) : eraseOne()), true),
   el('button', { type: 'button', id: 'more-keys', textContent: 'Thêm phím', onclick: () => moreKeys($('keys').hidden) }));
 
 /** Bảng phím đầy đủ cần chỗ, nên mở ra thì cất bàn phím iPhone. */
@@ -452,8 +564,13 @@ function syncTyping() {
   const want = letters($('type').value);
   let same = 0;
   while (same < want.length && same < onMac.length && want[same] === onMac[same]) same++;
-  for (let i = onMac.length; i > same; i--) send({ t: 'key', key: 'delete', mods: [] });
   const added = want.slice(same).join('');
+  if (held.size && /^[a-z0-9]$/i.test(added) && same === onMac.length) { // đang giữ Ctrl mà gõ C thì là Ctrl C
+    $('type').value = onMac.join('');
+    act({ t: 'key', key: added.toLowerCase(), mods: [] });
+    return;
+  }
+  for (let i = onMac.length; i > same; i--) send({ t: 'key', key: 'delete', mods: [] });
   for (let i = 0; i < added.length; i += 4000) send({ t: 'text', s: added.slice(i, i + 4000) });
   onMac = want;
 }
@@ -480,20 +597,26 @@ $('type-form').addEventListener('submit', (e) => {
   act({ t: 'key', key: 'return', mods: [] });
 });
 
+/** Chạm hai lần mới khóa, nên không cần bật Điều khiển trước. */
 let lockArmed;
-$('lock').onclick = () => {
-  if (!lockArmed) {
-    $('lock').textContent = 'Chạm lần nữa để khóa';
-    lockArmed = setTimeout(() => { lockArmed = null; $('lock').textContent = 'Khóa máy Mac'; }, 3000);
-    return;
-  }
+function drawLock() { $('lock').hidden = full || !status?.mac?.perms.control || status.mac.locked; }
+function armLock(on) {
   clearTimeout(lockArmed);
-  lockArmed = null;
-  $('lock').textContent = 'Khóa máy Mac';
-  act({ t: 'lock' });
+  lockArmed = on ? setTimeout(armLock, 3000, false) : null;
+  $('lock').textContent = on ? 'Chạm lần nữa' : 'Khóa máy';
+  $('lock').classList.toggle('armed', on);
+}
+$('lock').addEventListener('pointerdown', (e) => e.stopPropagation()); // nút nằm trên hình, đừng tính là chạm vào máy
+$('lock').onclick = () => {
+  if (!lockArmed) return armLock(true);
+  armLock(false);
+  newLine();
+  send({ t: 'lock' });
+  setTimeout(refresh, 1200); // hỏi lại ngay, để ô mật khẩu hiện ra sớm
 };
 
-/** Ubuntu không cho xem hình lúc khóa, nên có ô riêng để tự nhập mật khẩu máy. */
+/** Lúc khóa thì không xem được hình, nên có ô riêng để tự nhập mật khẩu máy. */
+$('unlock').addEventListener('pointerdown', (e) => e.stopPropagation()); // ô nằm trên hình, đừng tính là chạm vào máy
 $('unlock').addEventListener('submit', async (e) => {
   e.preventDefault();
   const field = $('unlock-password');
@@ -501,11 +624,8 @@ $('unlock').addEventListener('submit', async (e) => {
   const s = field.value;
   field.value = '';
   field.blur();
-  send({ t: 'key', key: 'escape', mods: [] }); // bỏ phần gõ dở lần trước
-  await wait(700);
-  send({ t: 'text', s });
-  send({ t: 'key', key: 'return', mods: [] });
-  for (let i = 0; i < 6; i++) {
+  send({ t: 'unlock', s });
+  for (let i = 0; i < 10; i++) { // Windows phải cất hình khóa trước, nên lâu hơn
     await wait(1000);
     await refresh();
     if (!status?.mac?.locked) return;
@@ -523,7 +643,6 @@ function showCommand(on) {
   if (on === commandOpen) return;
   commandOpen = on;
   $('command').hidden = !on;
-  $('info').hidden = on;
   drawPad();
   $('tab-command').setAttribute('aria-pressed', on);
   clearInterval(stateTimer);
@@ -587,7 +706,7 @@ function toggle(label, on, run) {
     b.removeAttribute('aria-busy');
     if (r.ok) return;
     b.setAttribute('aria-checked', !next);
-    if (r.stuck) { reply(label, r); $('command').scrollTop = 0; } else toast(r.say);
+    if (r.stuck) reply(label, r); else toast(r.say);
   };
   return b;
 }
@@ -654,6 +773,7 @@ function reply(asked, first) {
   draw(first);
   $('replies').prepend(card);
   while ($('replies').children.length > 5) $('replies').lastChild.remove();
+  card.scrollIntoView({ block: 'start' }); // ngăn kéo thấp, không cuộn tới thì không thấy câu trả lời
   return draw;
 }
 
@@ -662,11 +782,12 @@ function reply(asked, first) {
 const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
 let listening = null;
 let voiceBroken = !Recognition;
+let voice = null; // ô đang nhận giọng nói: { box, mic, hint }
 
-function micHint(text) { $('mic-hint').textContent = text; $('mic-hint').hidden = !text; }
+function micHint(text) { if (voice) { voice.hint.textContent = text; voice.hint.hidden = !text; } }
 
 function useKeyboardMic() {
-  $('ask').focus();
+  voice.box.focus();
   micHint('Bấm biểu tượng micro trên bàn phím iPhone rồi đọc, chữ sẽ hiện vào ô.');
 }
 
@@ -675,7 +796,7 @@ function stopListening() {
   const r = listening;
   listening = null;
   clearTimeout(r.watch);
-  $('mic').setAttribute('aria-pressed', 'false');
+  voice.mic.setAttribute('aria-pressed', 'false');
   micHint('');
   sound.run();
   r.onresult = r.onerror = r.onend = r.onstart = null;
@@ -684,15 +805,19 @@ function stopListening() {
 
 function listen() {
   const r = new Recognition();
-  const before = $('ask').value.trim();
+  const { box, mic } = voice;
+  const before = box.value.trim();
   r.lang = 'vi-VN';
   r.interimResults = true;
   r.onstart = () => { clearTimeout(r.watch); micHint('Đang nghe, bạn đọc đi.'); };
   r.onresult = (e) => {
     clearTimeout(r.watch);
     const heard = [...e.results].map((x) => x[0].transcript.trim()).join(' ').trim();
-    $('ask').value = [before, heard].filter(Boolean).join(' ').slice(0, 1000);
-    $('ask').scrollLeft = $('ask').scrollWidth;
+    const all = [before, heard].filter(Boolean).join(' ');
+    box.value = box.maxLength > 0 ? all.slice(0, box.maxLength) : all;
+    box.dispatchEvent(new Event('input')); // ô chat tự cao lên và đổi nút Dừng thành Gửi
+    box.scrollLeft = box.scrollWidth;
+    box.scrollTop = box.scrollHeight;
   };
   const broken = () => { voiceBroken = true; stopListening(); useKeyboardMic(); };
   r.onerror = (e) => {
@@ -700,31 +825,36 @@ function listen() {
     else if (e.error === 'network') { stopListening(); micHint('iPhone chưa chuyển được giọng nói vì mạng yếu. Thử lại nhé.'); }
     else if (e.error !== 'aborted') broken();
   };
-  r.onend = () => { stopListening(); micHint($('ask').value.trim() !== before ? 'Xem lại chữ rồi bấm Gửi.' : 'Chưa nghe thấy gì. Bấm micro rồi đọc lại nhé.'); };
+  r.onend = () => { stopListening(); micHint(box.value.trim() !== before ? 'Xem lại chữ rồi bấm Gửi.' : 'Chưa nghe thấy gì. Bấm micro rồi đọc lại nhé.'); };
   // Có bản iOS không báo lỗi mà cứ im. Chờ đủ lâu để người dùng kịp trả lời bảng xin quyền.
   r.watch = setTimeout(() => { stopListening(); useKeyboardMic(); }, 12_000);
   listening = r;
   sound.pause(); // để micro không nghe nhầm tiếng máy
-  $('mic').setAttribute('aria-pressed', 'true');
+  mic.setAttribute('aria-pressed', 'true');
   micHint('Đang bật micro');
-  $('ask').blur();
+  box.blur();
   try { r.start(); } catch { broken(); }
 }
 
-$('mic').onclick = () => {
+/** Bấm micro của một ô: bắt đầu nghe, hoặc đang nghe thì dừng. */
+function toggleVoice(box, mic, hint) {
+  if (listening && voice.box !== box) stopListening();
   if (listening) { // dừng nhẹ để nhận nốt chữ cuối, quá 2 giây thì dừng hẳn
     const r = listening;
     setTimeout(() => { if (listening === r) r.onend(); }, 2000);
     try { r.stop(); } catch { r.onend(); }
     return;
   }
+  voice = { box, mic, hint };
   if (voiceBroken) useKeyboardMic(); else listen();
-};
+}
+/** Thôi nghe và cất lời nhắc, khi gửi đi hoặc rời khỏi ô đó. */
+function endVoice() { stopListening(); micHint(''); }
+$('mic').onclick = () => toggleVoice($('ask'), $('mic'), $('mic-hint'));
 
 $('command-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  stopListening();
-  micHint('');
+  endVoice();
   const text = $('ask').value.trim();
   if (!text) { $('ask').focus(); return; }
   $('ask').value = '';
@@ -734,7 +864,6 @@ $('command-form').addEventListener('submit', async (e) => {
 
 async function runCommand(text) {
   $('ask-hint').hidden = true;
-  $('command').scrollTop = 0;
   await longOrder('/api/command', { text }, reply(text, { ok: true, wait: true, say: 'Đang xem yêu cầu' }), text);
 }
 
@@ -867,8 +996,67 @@ $('file-get').onclick = async () => {
   const say = (textContent) => el('p', { className: 'hint', textContent });
   $('transfers').replaceChildren(...(r?.files ?? []).map(fileRow),
     ...(!r ? [say('Chưa hỏi được máy Mac. Thử lại nhé.')] : r.blocked ? [say('Có thư mục chưa xem được. Trên máy Mac, nếu có bảng hỏi quyền thì chọn cho phép rồi thử lại.')] : []),
-    say('Cần file khác thì ra lệnh, ví dụ: gửi file báo cáo tháng 12 về điện thoại.'));
+    el('button', { type: 'button', className: 'row', onclick: () => openFolder('') }, el('span', { textContent: 'Tìm trong các thư mục' }), el('span', { textContent: '›' })),
+    say('Hoặc ra lệnh, ví dụ: gửi file báo cáo tháng 12 về điện thoại.'));
 };
+
+/** Duyệt thư mục nhà trên máy. Mục ẩn và chỗ chứa bí mật không hiện. */
+async function openFolder(path) {
+  const say = (textContent) => el('p', { className: 'hint', textContent });
+  let r = null;
+  try { const res = await api(`/api/folder?path=${encodeURIComponent(path)}`, { timeout: 20_000 }); r = res.ok ? await res.json() : null; } catch { /* báo ở dưới */ }
+  if (!r?.ok) return toast(r?.say ?? 'Chưa mở được thư mục này.');
+  const row = (text, mark, to) => el('button', { type: 'button', className: 'row', onclick: () => openFolder(to) }, el('span', { textContent: text }), el('span', { textContent: mark }));
+  const up = r.path.split('/').slice(0, -1).join('/');
+  $('transfers').replaceChildren(
+    r.path ? row(r.path, 'Lên trên', up) : say('Thư mục của bạn trên máy Mac'),
+    ...r.folders.map((name) => row(name, '›', r.path ? `${r.path}/${name}` : name)),
+    ...r.files.map(fileRow),
+    ...(r.folders.length || r.files.length ? [] : [say('Thư mục này trống.')]),
+    ...(r.more ? [say(`Còn ${r.more} file cũ hơn chưa hiện.`)] : []));
+}
+
+// --- Hỏi lại mật khẩu khi mở trang, và các điện thoại đã đăng nhập ---
+
+function drawGuard() {
+  const can = Boolean(status?.can?.guard);
+  $('guard').hidden = $('guard-hint').hidden = !can;
+  if (!can) return;
+  fill($('guard'), [status.ask], () => [
+    el('div', { className: 'row' }, el('span', { textContent: 'Điện thoại đã đăng nhập' }),
+      el('span', { className: 'actions' }, el('button', { type: 'button', textContent: 'Xem', onclick: openDevices }))),
+    toggle('Hỏi lại khi mở trang', status.ask, (ask) => order('/api/devices', { ask })),
+  ]);
+}
+
+const day = (iso) => (iso ? new Date(iso).toLocaleString('vi-VN', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'chưa rõ');
+function drawDevices(list) {
+  $('devices-list').replaceChildren(...list.map((d) => {
+    const name = el('span', { textContent: d.me ? `${d.name} (máy này)` : d.name }, el('small', { textContent: `Đăng nhập ${day(d.paired)}. ${d.me ? 'Đang dùng' : `Dùng lần cuối: ${day(d.seen)}`}` }));
+    if (d.me) return el('div', { className: 'row' }, name);
+    let sure = false;
+    const b = el('button', { type: 'button', textContent: 'Gỡ', onclick: async () => {
+      if (!sure) { sure = true; b.textContent = 'Chạm lần nữa'; b.classList.add('danger'); return; }
+      const r = await order('/api/devices', { remove: d.id });
+      if (r.ok) drawDevices(r.list); else { sure = false; b.textContent = 'Chưa gỡ được'; }
+    } });
+    return el('div', { className: 'row' }, name, el('span', { className: 'actions' }, b));
+  }));
+}
+async function openDevices() {
+  try { drawDevices((await (await api('/api/devices')).json()).list); $('devices').showModal(); } catch { toast('Chưa lấy được danh sách. Thử lại nhé.'); }
+}
+
+$('password-open').onclick = () => { $('password-form').reset(); $('password-say').textContent = ''; $('password-new').showModal(); };
+$('password-cancel').onclick = () => $('password-new').close();
+$('password-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await order('/api/password', { old: $('password-old').value, new: $('password-next').value });
+  if (!r.ok) { $('password-say').textContent = r.say; return; }
+  $('password-form').reset();
+  $('password-new').close();
+  toast(r.say);
+});
 
 $('clip-send').onclick = async () => {
   let text;
@@ -942,36 +1130,117 @@ async function resumeJob() {
 // --- Khung nhìn ---
 
 const MAX_ZOOM = 8;
-const view = { scale: 1, x: 0, y: 0, w: 1, h: 1 }; // w, h: cỡ hình khi vừa khung
+const view = { scale: 1, x: 0, y: 0, w: 1, h: 1, W: 1, H: 1 }; // w, h: cỡ hình khi vừa khung. W, H: cỡ khung lúc tính
 let lastAt = { x: 0.5, y: 0.5 };                   // chỗ vừa chạm, để phóng to đúng chỗ đang làm
+let filled = true;                                 // hình đang tự lấp đầy khung; tự chụm hai ngón thì thôi
+
+let aimUntil = 0;                                  // bàn phím vừa hiện lên: nhìn vào ô đang gõ, đừng để nó bị che
+/** Chỗ đang làm: nơi chuột đứng, chưa biết thì nơi vừa chạm. */
+function spot() {
+  if (mouse.hidden) return lastAt;
+  const [x, y] = mouseAt.split(' ').map(Number);
+  return { x, y };
+}
 
 /** Tính lại cỡ hình khi khung hoặc hình đổi kích thước. */
 function fit() {
   const { clientWidth: W, clientHeight: H } = stage;
+  if (!W || !H) return; // đang mở chat Claude, khung hình bị ẩn
   const k = Math.min(W / screen.width, H / screen.height);
-  document.body.classList.toggle('tall', screen.height > screen.width);
+  const aim = performance.now() < aimUntil;
+  const middle = aim ? spot() : { x: (view.W / 2 - view.x) / (view.w * view.scale), y: (view.H / 2 - view.y) / (view.h * view.scale) };
   view.w = screen.width * k;
   view.h = screen.height * k;
   screen.style.width = `${view.w}px`;
   screen.style.height = `${view.h}px`;
-  setView(view.scale, view.x, view.y);
+  if (filled) lookAt(fillScale(), middle); else if (aim) lookAt(view.scale, middle); else setView(view.scale, view.x, view.y);
 }
 
 function setView(scale, x, y) {
+  const before = `${view.scale} ${view.x} ${view.y}`;
   view.scale = Math.min(MAX_ZOOM, Math.max(1, scale));
   const place = (size, room, at) => size <= room + 0.5 ? (room - size) / 2 : Math.min(0, Math.max(room - size, at));
-  view.x = place(view.w * view.scale, stage.clientWidth, x);
-  view.y = place(view.h * view.scale, stage.clientHeight, y);
+  Object.assign(view, { W: stage.clientWidth, H: stage.clientHeight });
+  view.x = place(view.w * view.scale, view.W, x);
+  view.y = place(view.h * view.scale, view.H, y);
   screen.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+  placeMouse();
+  if (before !== `${view.scale} ${view.x} ${view.y}`) showMap(); // chỉ đổi độ nét thì vùng nhìn không đổi, đừng hiện
+}
+
+// Bản đồ nhỏ: hiện trong lúc di vùng nhìn, để biết đang ở góc nào của màn hình. Không nhận chạm.
+const map = $('map');
+let mapTimer;
+function showMap() {
+  clearTimeout(mapTimer);
+  map.hidden = view.scale <= 1.02 || screen.hidden;
+  if (map.hidden) return;
+  drawMap();
+  mapTimer = setTimeout(() => { map.hidden = true; }, 1200);
+}
+function drawMap() {
+  const k = 128 / Math.max(view.w, view.h);
+  const w = Math.round(view.w * k);
+  const h = Math.round(view.h * k);
+  if (map.width !== w * 2 || map.height !== h * 2) {
+    Object.assign(map, { width: w * 2, height: h * 2 });
+    Object.assign(map.style, { width: `${w}px`, height: `${h}px` });
+  }
+  const c = map.getContext('2d');
+  c.setTransform(2, 0, 0, 2, 0, 0);
+  c.drawImage(screen, 0, 0, w, h);
+  c.fillStyle = '#00000099';
+  c.fillRect(0, 0, w, h);
+  // Phần đang thấy, tính theo tỷ lệ 0 đến 1 của màn hình.
+  const part = (at, size, room) => [Math.max(0, -at / size), Math.min(1, room / size)];
+  const [x, pw] = part(view.x, view.w * view.scale, stage.clientWidth);
+  const [y, ph] = part(view.y, view.h * view.scale, stage.clientHeight);
+  c.drawImage(screen, x * screen.width, y * screen.height, pw * screen.width, ph * screen.height, x * w, y * h, pw * w, ph * h);
+  c.strokeStyle = '#ffd451';
+  c.lineWidth = 2;
+  c.strokeRect(x * w + 1, y * h + 1, pw * w - 2, ph * h - 2);
+}
+
+// Chuột của máy: con trỏ thật trong hình rất nhỏ, nên vẽ đè một mũi tên to, màu đỏ lên đúng chỗ đó.
+const MOUSE_SIZE = 40; // cao bao nhiêu điểm trên điện thoại, dù hình đang thu nhỏ
+const mouse = $('mouse');
+let mouseAt = ''; // máy báo kèm hình: "x y", away nếu chuột ở màn khác, rỗng nếu chưa biết
+function placeMouse() {
+  const [x, y] = mouseAt.split(' ').map(Number);
+  mouse.hidden = screen.hidden || Boolean(status?.mac?.locked) || !(x >= 0 && y >= 0);
+  if (mouse.hidden) return;
+  const wide = view.w * view.scale;
+  const real = 40 * wide / (status?.mac?.displays.find((d) => d.id === display)?.w ?? 1920); // phóng to nhiều thì con trỏ thật cũng to, phải che hết nó
+  mouse.style.height = `${Math.max(MOUSE_SIZE, real)}px`;
+  mouse.style.transform = `translate(${view.x + x * wide}px, ${view.y + y * view.h * view.scale}px)`;
+}
+/** Đưa chuột của máy vào giữa màn đang xem. Chỉ dời, không bấm gì, nên lúc chỉ xem cũng làm. */
+function bringMouse() {
+  const { mac, os } = status;
+  if (os !== 'android' && mac.perms.control && !mac.locked) send({ t: 'point', display, x: 0.5, y: 0.5 });
+}
+
+let following = 0; // lần cuối dùng bàn di
+/** Đang phóng to mà dùng bàn di thì hình đi theo con trỏ. */
+function followCursor() {
+  if (mouse.hidden || view.scale <= 1.02 || performance.now() - following > 1500) return;
+  const [x, y] = mouseAt.split(' ').map(Number);
+  const { clientWidth: W, clientHeight: H } = stage;
+  const shift = (at, room) => { const edge = room * 0.18; return at < edge ? edge - at : at > room - edge ? room - edge - at : 0; };
+  const dx = shift(view.x + x * view.w * view.scale, W);
+  const dy = shift(view.y + y * view.h * view.scale, H);
+  if (dx || dy) setView(view.scale, view.x + dx, view.y + dy);
 }
 
 function lookAt(scale, at) {
   setView(scale, stage.clientWidth / 2 - at.x * view.w * scale, stage.clientHeight / 2 - at.y * view.h * scale);
 }
 const sideways = matchMedia('(orientation: landscape)');
-/** Cầm dọc: hình cao hết khung, quanh chỗ vừa chạm. Cầm ngang, hoặc màn hình bên kia cũng đứng: thấy cả màn hình. */
-function cover() { lookAt(sideways.matches || screen.height > screen.width ? 1 : Math.max(stage.clientWidth / view.w, stage.clientHeight / view.h), lastAt); }
-sideways.addEventListener('change', () => { fit(); if (full) cover(); else setView(1, 0, 0); });
+/** Cầm dọc: hình lấp đầy khung. Cầm ngang, hoặc màn hình bên kia cũng đứng: thấy cả màn hình. */
+const fillScale = () => (sideways.matches || screen.height > screen.width ? 1 : Math.max(stage.clientWidth / view.w, stage.clientHeight / view.h));
+/** Cho hình lấp đầy lại, quanh chỗ vừa chạm. */
+function cover() { filled = true; fit(); lookAt(fillScale(), lastAt); }
+sideways.addEventListener('change', () => { drawTray(); cover(); });
 
 new ResizeObserver(fit).observe(stage);
 
@@ -981,7 +1250,9 @@ function followKeyboard() {
   const root = document.documentElement.style;
   root.setProperty('--height', `${v.height}px`);
   root.setProperty('--top', `${v.offsetTop}px`);
-  document.body.classList.toggle('typing', innerHeight - v.height > 120);
+  const typing = innerHeight - v.height > 120;
+  if (typing && !document.body.classList.contains('typing')) aimUntil = performance.now() + 800;
+  document.body.classList.toggle('typing', typing);
 }
 visualViewport.addEventListener('resize', followKeyboard);
 visualViewport.addEventListener('scroll', followKeyboard);
@@ -996,7 +1267,7 @@ function locate(clientX, clientY) {
 }
 
 // --- Ngón tay ---
-// Chạm: bấm. Giữ rồi thả: chuột phải. Giữ rồi kéo: kéo thả. Vuốt: cuộn, hoặc di hình khi đang phóng to.
+// Chạm: bấm. Giữ rồi thả: chuột phải. Giữ rồi kéo: kéo thả, tới mép thì hình trôi theo. Vuốt: di phần hình đang khuất, tới mép thì cuộn.
 // Hai ngón: chụm để phóng, vuốt để cuộn. Chỉ xem thì chạm hai lần để phóng to chỗ đó.
 
 const fingers = new Map();
@@ -1023,7 +1294,18 @@ function scrollBy(at, dx, dy) {
   act({ t: 'scroll', ...at, dx: dx * k, dy: dy * k });
 }
 
+/** Vuốt: phần hình đang khuất thì di hình trước, tới mép thì cuộn tiếp nội dung, như trang web đang phóng to trên iPhone. */
+function slide(at, dx, dy) {
+  const { x, y } = view;
+  if (view.scale > 1.02) setView(view.scale, x + dx, y + dy);
+  if (!control || !at) return;
+  const restX = dx - (view.x - x);
+  const restY = dy - (view.y - y);
+  if (Math.abs(restX) > 0.05 || Math.abs(restY) > 0.05) scrollBy(at, restX, restY);
+}
+
 /** Thả tay ra vẫn trôi thêm một đoạn, như cuộn trên iPhone. */
+let drift = 0; // đang trôi nhanh chừng nào
 function coast(at, vx, vy) {
   let before = performance.now();
   const step = (now) => {
@@ -1032,8 +1314,9 @@ function coast(at, vx, vy) {
     const slow = 0.996 ** dt;
     vx *= slow;
     vy *= slow;
-    if (Math.hypot(vx, vy) < 0.06) return;
-    scrollBy(at, vx * dt, vy * dt);
+    drift = Math.hypot(vx, vy);
+    if (drift < 0.06) { drift = 0; return; }
+    slide(at, vx * dt, vy * dt);
     glide = requestAnimationFrame(step);
   };
   if (Math.hypot(vx, vy) > 0.25) glide = requestAnimationFrame(step);
@@ -1043,9 +1326,25 @@ function endHold() {
   if (!g) return;
   clearTimeout(g.press);
   clearInterval(g.keep);
+  clearInterval(g.edge);
   g.ring?.remove();
   if (g.dragging) act({ t: 'up' });
   g.dragging = false;
+}
+
+const EDGE = 44; // sát mép khung chừng này thì hình bắt đầu trôi
+/** Kéo thả tới sát mép thì hình trôi theo, để thả được vào chỗ đang khuất. */
+function edgeDrag(mine) {
+  if (Math.hypot(mine.lx - mine.x, mine.ly - mine.y) < 30) return; // vừa nhấc lên ở gần mép thì chưa trôi
+  const r = stage.getBoundingClientRect();
+  const px = Math.min(r.width - 1, Math.max(0, mine.lx - r.left));
+  const py = Math.min(r.height - 1, Math.max(0, mine.ly - r.top));
+  const push = (at, room) => 9 * (at < EDGE ? EDGE - at : at > room - EDGE ? room - EDGE - at : 0) / EDGE;
+  const { x, y } = view;
+  setView(view.scale, x + push(px, r.width), y + push(py, r.height));
+  if (view.x === x && view.y === y) return;
+  mine.at = locate(px + r.left, py + r.top) ?? mine.at;
+  act({ t: 'drag', ...mine.at });
 }
 
 function twoState() {
@@ -1057,9 +1356,11 @@ function twoState() {
 stage.addEventListener('pointerdown', (e) => {
   stage.setPointerCapture(e.pointerId);
   cancelAnimationFrame(glide);
+  const stopped = drift > 0.15; // chạm để dừng đà trôi thì không tính là bấm
+  drift = 0;
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) {
-    const mine = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, t: performance.now(), vx: 0, vy: 0, at: locate(e.clientX, e.clientY) };
+    const mine = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, t: performance.now(), vx: 0, vy: 0, stopped, at: locate(e.clientX, e.clientY) };
     g = mine;
     if (!control || !mine.at) return;
     mine.press = setTimeout(() => { mine.held = true; mine.ring = mark(mine.x, mine.y, true); }, 420);
@@ -1094,6 +1395,7 @@ function moveTwo() {
   else {
     const scale = Math.min(MAX_ZOOM, Math.max(1, view.scale * now.d / last.d));
     const k = scale / view.scale;
+    filled = false;
     setView(scale, now.cx - (last.cx - view.x) * k, now.cy - (last.cy - view.y) * k);
   }
   two.last = now;
@@ -1103,12 +1405,17 @@ function moveOne(e) {
   if (!g.moved) {
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < 8) return;
     g.moved = true;
+    // Vuốt gần thẳng thì giữ cho thẳng, vuốt chéo thì đi cả hai chiều.
+    const ax = Math.abs(e.clientX - g.x);
+    const ay = Math.abs(e.clientY - g.y);
+    g.only = ay > ax * 1.5 ? 'y' : ax > ay * 1.5 ? 'x' : '';
     clearTimeout(g.press);
     if (g.held) {
       const mine = g;
       mine.dragging = true;
       act({ t: 'down', ...mine.at });
       mine.keep = setInterval(() => act({ t: 'drag', ...mine.at }), 1500); // giữ yên ngón vẫn là đang kéo
+      mine.edge = setInterval(() => edgeDrag(mine), 16);
     }
   }
   const now = performance.now();
@@ -1122,8 +1429,7 @@ function moveOne(e) {
     g.ring.style.top = `${e.clientY - r.top}px`;
     g.at = locate(e.clientX, e.clientY) ?? g.at;
     act({ t: 'drag', ...g.at });
-  } else if (view.scale > 1.02) setView(view.scale, view.x + dx, view.y + dy);
-  else if (control && g.at) scrollBy(g.at, dx, dy);
+  } else slide(g.at, g.only === 'y' ? 0 : dx, g.only === 'x' ? 0 : dy);
 }
 
 function tap() {
@@ -1138,7 +1444,7 @@ function tap() {
   }
   clearTimeout(viewTapTimer);
   if (lastTap.count === 2) {
-    if (view.scale > 1.02) setView(1, 0, 0); else lookAt(3, g.at);
+    if (view.scale > fillScale() * 1.02) cover(); else { filled = false; lookAt(Math.max(3, fillScale() * 1.8), g.at); }
   } else viewTapTimer = setTimeout(() => toast('Đang chỉ xem. Chạm hai lần để phóng to.', true), 400);
 }
 
@@ -1148,30 +1454,130 @@ function lift(e) {
   if (!g) return;
   const done = g;
   if (e.type === 'pointerup' && done.at && !done.moved) {
-    if (done.held) { lastAt = { x: done.at.x, y: done.at.y }; act({ t: 'tap', ...done.at, button: 'right', count: 1 }); } else tap();
+    if (done.held) { lastAt = { x: done.at.x, y: done.at.y }; act({ t: 'tap', ...done.at, button: 'right', count: 1 }); } else if (!done.stopped) tap();
   }
   endHold();
   g = null;
-  const scrolling = done.moved && !done.held && control && done.at && view.scale <= 1.02;
-  if (e.type === 'pointerup' && scrolling && performance.now() - done.t < 60) coast(done.at, done.vx, done.vy);
+  if (e.type === 'pointerup' && done.moved && !done.held && performance.now() - done.t < 60) coast(done.at, done.only === 'y' ? 0 : done.vx, done.only === 'x' ? 0 : done.vy);
 }
 stage.addEventListener('pointerup', lift);
 stage.addEventListener('pointercancel', lift);
 stage.addEventListener('contextmenu', (e) => e.preventDefault());
+stage.addEventListener('mousedown', (e) => { if (!e.target.closest('#unlock')) e.preventDefault(); }); // đang gõ mà chạm sang ô khác thì bàn phím iPhone vẫn còn
+
+// --- Ngăn kéo: bàn di, ra lệnh và thông tin nằm trong một khoảng nhỏ, kéo thanh ở mép để đổi cỡ ---
+// Cầm dọc thì ngăn ở dưới, kéo lên xuống. Cầm ngang thì ngăn ở bên phải, kéo sang trái phải. Mỗi chiều nhớ một cỡ riêng.
+
+// Mở trang ra thì ngăn cất sẵn để hình to nhất. Kéo hoặc chạm thanh là hiện thông tin máy, bấm nút bàn di hay Ra lệnh thì ngăn mở theo.
+
+const grip = $('grip');
+let infoOpen = false;
+const trayShut = () => full || !document.querySelector('.rest:not([hidden])');
+function openTray() {
+  setFull(false);
+  if (trayShut()) { infoOpen = true; drawPad(); }
+}
+function shutTray() {
+  padOn = infoOpen = false;
+  showCommand(false);
+  drawPad();
+}
+const TRAY = { tall: { key: 'tray', small: 176, least: 120 }, wide: { key: 'tray-wide', small: 160, least: 130 } };
+const trayKind = () => (sideways.matches ? TRAY.wide : TRAY.tall);
+/** Ngăn to nhất vẫn phải chừa chỗ cho hình. */
+const trayMost = () => Math.max(trayKind().least, stagePlusTray() - (sideways.matches ? 260 : 150));
+function stagePlusTray() {
+  const side = sideways.matches ? 'width' : 'height';
+  const open = document.querySelector('.rest:not([hidden])');
+  return stage.getBoundingClientRect()[side] + (open?.getBoundingClientRect()[side] ?? 0);
+}
+const traySize = () => Number(recall(trayKind().key)) || trayKind().small;
+function drawTray(size = traySize()) { document.documentElement.style.setProperty('--tray', `${Math.round(size)}px`); }
+function keepTray(size) { remember(trayKind().key, Math.round(Math.min(trayMost(), Math.max(trayKind().least, size)))); drawTray(); }
+drawTray();
+
+let pull = null; // ngón đang kéo thanh
+const pullAt = (e) => (sideways.matches ? e.clientX : e.clientY);
+grip.addEventListener('pointerdown', (e) => {
+  if (pull) return;
+  grip.setPointerCapture(e.pointerId);
+  const size = trayShut() ? 0 : stagePlusTray() - stage.getBoundingClientRect()[sideways.matches ? 'width' : 'height'];
+  pull = { id: e.pointerId, from: pullAt(e), size, now: size, most: trayMost(), moved: false };
+});
+grip.addEventListener('pointermove', (e) => {
+  if (pull?.id !== e.pointerId) return;
+  const by = pull.from - pullAt(e);
+  if (!pull.moved && Math.abs(by) < 6) return;
+  if (!pull.moved && trayShut()) { drawTray(0); openTray(); pull.most = trayMost(); } // đang cất mà kéo lên thì mở ngăn ra
+  pull.moved = true;
+  pull.now = Math.min(pull.most, Math.max(0, pull.size + by));
+  drawTray(pull.now);
+});
+function letGo(e) {
+  if (pull?.id !== e.pointerId) return;
+  const p = pull;
+  pull = null;
+  if (p.moved) {
+    if (p.now < trayKind().least * 0.6) { drawTray(); shutTray(); } else keepTray(p.now); // kéo gần hết thì cất ngăn đi
+  } else if (e.type === 'pointerup') turnTray();
+}
+grip.addEventListener('pointerup', letGo);
+grip.addEventListener('pointercancel', letGo);
+grip.addEventListener('contextmenu', (e) => e.preventDefault());
+/** Chạm thanh kéo: đang cất thì mở, đang nhỏ thì mở to, đang to thì thu lại. */
+function turnTray() {
+  if (trayShut()) return openTray();
+  const { small } = trayKind();
+  keepTray(traySize() > small + 20 ? small : trayMost());
+}
+grip.addEventListener('keydown', (e) => {
+  const step = { ArrowUp: 40, ArrowLeft: 40, ArrowDown: -40, ArrowRight: -40 }[e.key];
+  if (step && !trayShut()) keepTray(traySize() + step); else if (e.key === 'Enter' || e.key === ' ') turnTray(); else return;
+  e.preventDefault();
+});
 
 // --- Bàn di: kéo đưa con trỏ đi, chạm để bấm, giữ để bấm chuột phải ---
 
-let padOn = recall('pad') === '1';
+let padOn = false; // chạm thẳng vào hình là chính, bàn di chỉ hiện khi bấm nút
 function drawPad() {
-  const can = control && Boolean(status?.can?.pad);
-  const show = can && padOn && !commandOpen && !full;
+  const can = Boolean(status?.can?.pad);
+  const show = can && control && padOn && !commandOpen && !full;
   $('pad-toggle').hidden = !can || full;
-  $('pad-toggle').setAttribute('aria-pressed', padOn);
+  drawLock();
+  $('pad-toggle').setAttribute('aria-pressed', show);
   $('pad').hidden = !show;
-  if (!commandOpen) $('info').hidden = show;
+  if (!show) dropDrag();
+  $('info').hidden = commandOpen || show || !infoOpen;
+  document.body.classList.toggle('shut', !full && trayShut());
 }
 $('pad-toggle').addEventListener('pointerdown', (e) => e.stopPropagation()); // nút nằm trên hình, đừng tính là chạm vào máy
-$('pad-toggle').onclick = () => { padOn = !padOn; remember('pad', padOn ? '1' : ''); showCommand(false); drawPad(); };
+$('pad-toggle').onclick = () => {
+  padOn = $('pad').hidden; // đang không thấy bàn di mà bấm nút thì luôn là muốn mở
+  showCommand(false);
+  if (padOn && !control) setControl(true); // muốn dùng chuột tức là muốn điều khiển
+  drawPad();
+};
+
+/** Đang giữ chuột trái để kéo thả, không cần giữ ngón nào trên nút. */
+let dragHeld = 0;
+function drawDrag() {
+  $('pad-drag').setAttribute('aria-pressed', Boolean(dragHeld));
+  $('pad-drag').textContent = dragHeld ? 'Thả ra' : 'Kéo thả';
+}
+function startDrag() {
+  if (dragHeld || !control) return;
+  act({ t: 'grab' });
+  dragHeld = setInterval(() => act({ t: 'move', dx: 0, dy: 0 }), 1500); // để yên ngón vẫn là đang kéo
+  drawDrag();
+}
+function dropDrag() {
+  if (!dragHeld) return;
+  clearInterval(dragHeld);
+  dragHeld = 0;
+  send({ t: 'up' });
+  drawDrag();
+}
+$('pad-drag').onclick = () => { if (dragHeld) dropDrag(); else { startDrag(); $('pad-hint').hidden = true; } };
 
 let pf = null;        // ngón đang trên bàn di
 let padTap = { t: 0, count: 0 };
@@ -1181,11 +1587,12 @@ const area = $('pad-area');
 area.addEventListener('pointerdown', (e) => {
   if (pf) return;
   area.setPointerCapture(e.pointerId);
-  pf = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: e.timeStamp, at: performance.now(), moved: false };
+  pf = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: e.timeStamp, at: performance.now(), moved: false, again: performance.now() - padTap.t < 320 };
 });
 area.addEventListener('pointermove', (e) => {
   if (pf?.id !== e.pointerId) return;
   if (!pf.moved && Math.hypot(e.clientX - pf.sx, e.clientY - pf.sy) < 5) return;
+  if (!pf.moved && pf.again && !grabbed && !dragHeld) { pf.drag = true; startDrag(); } // chạm rồi kéo ngay là kéo thả, như trên laptop
   pf.moved = true;
   $('pad-hint').hidden = true;
   if (grabbed && !grabbed.holding) { grabbed.holding = true; act({ t: 'grab' }); grabbed.keep = setInterval(() => act({ t: 'move', dx: 0, dy: 0 }), 1500); } // giữ yên vẫn là đang kéo
@@ -1200,6 +1607,8 @@ function padLift(e) {
   if (pf?.id !== e.pointerId) return;
   const f = pf;
   pf = null;
+  if (f.drag) { padTap.t = 0; return dropDrag(); }
+  if (dragHeld && !f.moved) return dropDrag(); // đang kéo thả mà chạm một cái là thả ra
   if (f.moved || e.type !== 'pointerup' || grabbed) return;
   const now = performance.now();
   if (now - f.at > 420) { act({ t: 'press', button: 'right', count: 1 }); return; }
@@ -1209,7 +1618,7 @@ function padLift(e) {
 area.addEventListener('pointerup', padLift);
 area.addEventListener('pointercancel', padLift);
 
-$('pad-left').addEventListener('pointerdown', (e) => { $('pad-left').setPointerCapture(e.pointerId); grabbed = { holding: false }; });
+$('pad-left').addEventListener('pointerdown', (e) => { $('pad-left').setPointerCapture(e.pointerId); dropDrag(); grabbed = { holding: false }; });
 for (const type of ['pointerup', 'pointercancel']) {
   $('pad-left').addEventListener(type, () => {
     if (!grabbed) return;
@@ -1218,7 +1627,7 @@ for (const type of ['pointerup', 'pointercancel']) {
     grabbed = null;
   });
 }
-$('pad-right').onclick = () => act({ t: 'press', button: 'right', count: 1 });
+$('pad-right').onclick = () => { dropDrag(); act({ t: 'press', button: 'right', count: 1 }); };
 
 let wheelY = null;
 $('pad-wheel').addEventListener('pointerdown', (e) => { $('pad-wheel').setPointerCapture(e.pointerId); wheelY = e.clientY; });
@@ -1272,7 +1681,7 @@ $('listen').append(toggle('Nghe tiếng máy trên iPhone', false, (on) => sound
 
 // --- Mỗi hệ máy có vài thứ khác nhau: thứ gì máy đang nối không làm được thì ẩn nút đi ---
 
-const chat = createChat({ api, el, toast, recall, remember, bare });
+const chat = createChat({ api, el, toast, recall, remember, bare, toggleVoice, endVoice });
 $('tab-claude').onclick = () => { openPanel(null); showCommand(false); chat.show(true); };
 let fitted = '';
 function fitMachine() {
@@ -1283,6 +1692,15 @@ function fitMachine() {
   $('tab-claude').hidden = !can?.chat;
   $('tab-command').hidden = can?.command === false;
   $('listen').hidden = !can?.sound;
+  if (os === 'windows') $('unlock-password').placeholder = 'Mật khẩu hoặc mã PIN';
+  $('hold-keys').hidden = os === 'android';
+  $('hold-keys').replaceChildren(...(os === 'android' ? [] : HOLD_KEYS[os === 'mac' ? 'mac' : 'pc']).map(([label, mod]) => {
+    const b = el('button', { type: 'button', textContent: label, onclick: () => hold(mod, label) });
+    b.dataset.mod = mod;
+    return b;
+  }));
+  drawHeld();
+  if (os !== 'mac' && os !== 'android' && !$('keys').dataset.pc) { $('keys').dataset.pc = '1'; $('keys').append(...PC_KEYS.map(keyButton)); }
   if (os === 'android') {
     $('keys').replaceChildren(...ANDROID_KEYS.map(keyButton));
     for (const [id, text] of [['guide-tap', 'Chạm'], ['guide-double', 'Chạm hai lần'], ['guide-hold', 'Nhấn giữ']]) $(id).textContent = text;
@@ -1293,13 +1711,30 @@ setInterval(() => { if (paired && !document.hidden && status?.can?.chat) chat.pe
 
 // --- Luôn nối lại ---
 
+let leftAt = Date.now();
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { sound.pause(); endHold(); g = null; two = null; fingers.clear(); cancelAnimationFrame(glide); return; }
+  if (document.hidden) { leftAt = Date.now(); sound.pause(); endHold(); dropDrag(); g = null; two = null; fingers.clear(); cancelAnimationFrame(glide); drift = 0; return; }
+  if (paired && status?.ask && Date.now() - leftAt > 5 * 60_000) showPairing(); // cất hình cũ đi ngay, khỏi chờ máy trả lời
   frameAbort?.abort(); // kết nối cũ thường đã chết khi iPhone tạm dừng ứng dụng
   sound.run();
   refresh();
 });
 addEventListener('online', refresh);
+
+// --- Giữ iPhone sáng khi đang xem. Để đó quá lâu không chạm thì thôi, cho đỡ tốn pin ---
+
+const AWAKE_MS = 15 * 60_000;
+let awake = null, waking = false, touchedAt = Date.now();
+async function keepAwake() {
+  if (!paired || document.hidden || Date.now() - touchedAt > AWAKE_MS) { awake?.release().catch(() => {}); awake = null; return; }
+  if (waking || !navigator.wakeLock || (awake && !awake.released)) return;
+  waking = true;
+  try { awake = await navigator.wakeLock.request('screen'); } catch { awake = null; /* iPhone sắp hết pin thì không cho, lần sau thử lại */ }
+  waking = false;
+}
+document.addEventListener('pointerup', () => { touchedAt = Date.now(); keepAwake(); }, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) touchedAt = Date.now(); keepAwake(); });
+setInterval(keepAwake, 10_000);
 
 (async () => {
   for (;;) {

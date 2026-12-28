@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createApp } from '../server/app.mjs';
 import { Auth } from '../server/auth.mjs';
+import { cursorTool } from '../server/cursor.mjs';
 import { cleanEvents } from '../server/events.mjs';
 import { machineStats, parsePs, parseVmStat } from '../server/machine.mjs';
 import { isLocalPeer, isPrivateAddress } from '../server/net.mjs';
 import { PasswordGate, clearPassword, problemWith, savePassword } from '../server/password.mjs';
 import { Certs } from '../server/tls.mjs';
 import { TypingSession } from '../server/typing.mjs';
+import { Push } from '../server/push.mjs';
 import { FrameParser } from '../server/wire.mjs';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'dkm-'));
@@ -194,6 +196,175 @@ test('xem hình: nhận hình mới, chờ khi chưa đổi, dừng chụp khi k
   assert.deepEqual(sent.findLast((m) => m.t === 'watch').displays, []);
 });
 
+test('mạng yếu thì xin hình nhẹ, còn ai cần hình nét thì vẫn gửi hình nét', async () => {
+  const see = (light, after = 1e9) => call(`/api/frame?display=1&after=${after}&light=${light}`, { headers: { cookie } });
+  const watch = () => sent.findLast((m) => m.t === 'watch');
+  await see(0);
+  assert.equal(watch().light, undefined);
+  await new Promise((r) => setTimeout(r, 1600));
+  const first = see(1);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(watch().light, [1]);
+  await first;
+  await Promise.all([see(1), see(0)]);
+  assert.equal(watch().light, undefined);
+});
+
+test('hình kèm chỗ con trỏ, màn hình không có con trỏ thì báo là không có', async () => {
+  app.onMac({ t: 'cursor', display: 1, x: 0.25, y: 0.5 });
+  app.onFrame(1, Buffer.from('a'));
+  assert.equal((await call('/api/frame?display=1&after=0', { headers: { cookie } })).headers['x-cursor'], '0.2500 0.5000');
+  app.onMac({ t: 'cursor', display: 2, x: 0, y: 0 });
+  assert.equal((await call('/api/frame?display=1&after=0', { headers: { cookie } })).headers['x-cursor'], 'away');
+});
+
+test('con trỏ dừng mà không có hình mới thì vẫn báo chỗ mới ngay, không bắt điện thoại chờ', async () => {
+  app.onMac({ t: 'cursor', display: 1, x: 0.25, y: 0.5 });
+  const see = async (at, during) => {
+    const began = Date.now();
+    const pending = call(`/api/frame?display=1&after=1e9${at === undefined ? '' : `&at=${encodeURIComponent(at)}`}`, { headers: { cookie } });
+    await new Promise((r) => setTimeout(r, 20));
+    during?.();
+    const res = await pending;
+    return [res.status, res.headers['x-cursor'], Date.now() - began < 170]; // khi không có gì mới thì máy chủ thử chờ đủ 200 mili giây
+  };
+  assert.deepEqual(await see('0.1000 0.1000'), [204, '0.2500 0.5000', true]);
+  assert.deepEqual(await see('0.2500 0.5000'), [204, '0.2500 0.5000', false]);
+  assert.deepEqual(await see('0.2500 0.5000', () => app.onMac({ t: 'cursor', display: 1, x: 0.3, y: 0.5 })), [204, '0.3000 0.5000', true]);
+  assert.deepEqual(await see('0.3000 0.5000', () => app.onMac({ t: 'cursor', display: 2, x: 0, y: 0 })), [204, 'away', true]);
+  assert.equal((await see('away', () => app.onMac({ t: 'cursor', display: 2, x: 0.7, y: 0 })))[2], false); // chuột chạy ở màn kia thì màn này không có gì mới
+  assert.equal((await see(undefined))[2], false); // trang cũ còn mở trên điện thoại không gửi chỗ đã biết
+});
+
+test('công cụ báo con trỏ trên Mac: chạy khi có người xem, bỏ dòng lạ, thôi xem thì tự thoát', { skip: process.platform === 'win32' }, async () => {
+  const tool = join(tmp(), 'tools');
+  writeFileSync(tool, `#!/bin/sh\necho "bắt đầu $1" >> "${tool}.txt"\necho "2 0.5 0.25"\necho "hỏng"\necho "2 7 0"\ncat > /dev/null\necho "thoát" >> "${tool}.txt"\n`, { mode: 0o755 });
+  const got = [];
+  const watch = cursorTool(tool, (m) => got.push(m));
+  const ran = () => { try { return readFileSync(`${tool}.txt`, 'utf8').trim().split('\n'); } catch { return []; } };
+  const until = async (ok) => { for (const end = Date.now() + 4000; !ok() && Date.now() < end;) await new Promise((r) => setTimeout(r, 20)); };
+  watch(true); watch(true);
+  await until(() => got.length);
+  assert.deepEqual(got, [{ t: 'cursor', display: 2, x: 0.5, y: 0.25 }]);
+  watch(false);
+  await until(() => ran().includes('thoát'));
+  assert.deepEqual(ran(), ['bắt đầu cursor', 'thoát']);
+  cursorTool(join(tmp(), 'khong-co'), () => {})(true); // thiếu công cụ thì máy chủ vẫn chạy
+  await new Promise((r) => setTimeout(r, 50));
+});
+
+test('đưa chuột tới một chỗ mà không bấm: luôn tới nơi kể cả khi lần trước cũng ở đó, đang kéo thả thì kéo theo', async () => {
+  const post = (events) => call('/api/input', { method: 'POST', body: { events }, headers: { cookie, ...origin() } });
+  const point = { t: 'point', display: 2, x: 0.5, y: 0.5 };
+  sent.length = 0;
+  assert.equal((await post([point])).status, 204);
+  const [near, there] = sent.filter((m) => m.t !== 'watch');
+  assert.deepEqual(there, { t: 'scroll', display: 2, x: 0.5, y: 0.5, dx: 0, dy: 0 });
+  assert.deepEqual([near.t, near.display, near.dx, near.dy], ['scroll', 2, 0, 0]);
+  assert.ok(Math.abs(near.x - 0.5) * 1280 > 2); // phần Mac bỏ qua khi chỗ mới cách chỗ trước không quá 2 điểm
+  sent.length = 0;
+  await post([{ t: 'grab' }, point, { t: 'up' }]);
+  assert.deepEqual(sent.filter((m) => m.t !== 'watch'), [{ t: 'grab' }, { t: 'drag', display: 2, x: 0.5, y: 0.5 }, { t: 'up' }]);
+  assert.equal((await post([{ ...point, x: 2 }])).status, 400);
+});
+
+test('đổi mật khẩu trên điện thoại: phải biết mật khẩu cũ, và các điện thoại khác bị đăng xuất', async () => {
+  const change = (old, next, as = cookie) => call('/api/password', { method: 'POST', body: { old, new: next }, headers: { cookie: as, ...origin() } });
+  const other = `__Host-dkm=${auth.addDevice('máy khác')}`;
+  const inside = async (as) => (await call('/api/status', { headers: { cookie: as } })).status;
+  assert.equal((await change('a', 'Sir Alex 1999')).json.ok, false); // chưa đặt lần nào
+  await savePassword(dataDir, 'OldTrafford 1910');
+  assert.equal((await change('sai roi nhe', 'Sir Alex 1999')).json.ok, false);
+  assert.equal((await change('OldTrafford 1910', '12345678')).json.ok, false);
+  assert.equal(await inside(other), 200);
+  assert.equal((await change('OldTrafford 1910', 'Sir Alex 1999')).json.ok, true);
+  assert.deepEqual([await inside(cookie), await inside(other)], [200, 401]);
+  assert.equal((await change('OldTrafford 1910', 'Class of 92 x', '__Host-dkm=sai')).status, 401);
+  assert.equal((await new PasswordGate(dataDir).check('Sir Alex 1999')).ok, true);
+  clearPassword(dataDir);
+});
+
+test('hỏi lại mật khẩu khi mở trang: để quá 5 phút là khóa mọi đường, nhập đúng thì vào lại bằng chính điện thoại đó', async () => {
+  let now = Date.now();
+  const dir = tmp();
+  const guard = new Auth(dir, () => now);
+  const mine = createApp({ auth: guard, password: new PasswordGate(dir), typing: { touch() {}, end() {} }, send() {}, machineStats, publicDir: join(import.meta.dirname, '../public') });
+  const back = server.listeners('request')[0];
+  server.removeAllListeners('request').on('request', mine.listener);
+  try {
+    mine.onMac(STATUS);
+    const phone = `__Host-dkm=${guard.addDevice('iPhone')}`, other = `__Host-dkm=${guard.addDevice('iPad')}`;
+    const get = async (path, as = phone) => (await call(path, { headers: { cookie: as } })).status;
+    const post = (path, body, as = phone) => call(path, { method: 'POST', body, headers: { cookie: as, ...origin() } });
+    const later = (min) => { now += min * 60_000; };
+
+    assert.equal((await post('/api/devices', { ask: true })).json.ok, false); // chưa có mật khẩu thì bật là tự nhốt mình ở ngoài
+    await savePassword(dir, 'OldTrafford 1910');
+    later(600);
+    assert.equal(await get('/api/status'), 200); // chưa bật thì để bao lâu cũng vào được
+    assert.equal((await post('/api/devices', { ask: true })).json.ok, true);
+    assert.equal((await call('/api/status', { headers: { cookie: phone } })).json.ask, true);
+    later(4);
+    assert.equal(await get('/api/status'), 200);
+    later(4);
+    assert.equal(await get('/api/status'), 200); // đang dùng liên tục thì không hỏi
+    later(6);
+    assert.deepEqual([await get('/api/status'), await get('/api/frame?display=1'), await get('/api/devices'), (await post('/api/input', { events: [{ t: 'up' }] })).status,
+      (await post('/api/devices', { ask: false })).status], [401, 401, 401, 401, 401]);
+    assert.equal(await get('/api/status', other), 200); // chỉ điện thoại đã bật mới bị hỏi
+    assert.deepEqual((await call('/api/login', { headers: { cookie: phone } })).json, { password: true, locked: true });
+    assert.deepEqual((await call('/api/login')).json, { password: true }); // người lạ không biết gì thêm
+
+    assert.equal((await post('/api/pair', { password: 'sai roi nhe' })).status, 403);
+    assert.equal(await get('/api/status'), 401);
+    const again = await post('/api/pair', { password: 'OldTrafford 1910' });
+    assert.equal(again.status, 200);
+    assert.equal(again.headers['set-cookie'][0].split(';')[0], phone);
+    assert.equal(await get('/api/status'), 200);
+    assert.equal(guard.deviceCount, 2); // không sinh thêm một điện thoại nữa
+
+    const restarted = new Auth(dir, () => now); // mở lại ứng dụng thì coi như chưa mở trang
+    assert.deepEqual([restarted.enter(phone.split('=')[1]), restarted.enter(other.split('=')[1]), restarted.enter('sai')], ['locked', 'ok', null]);
+    later(6);
+    const { code } = guard.startPairing();
+    assert.equal((await post('/api/pair', { code: code === '00000000' ? '11111111' : '00000000' })).status, 403);
+    assert.equal(await get('/api/status'), 401);
+    assert.equal((await post('/api/pair', { code })).status, 200); // quên mật khẩu thì lấy mã tại máy
+    assert.deepEqual([await get('/api/status'), guard.deviceCount], [200, 2]);
+  } finally { mine.close(); server.removeAllListeners('request').on('request', back); }
+});
+
+test('danh sách điện thoại: gỡ được chiếc khác, chiếc bị gỡ ra ngay và thôi nhận thông báo, không tự gỡ mình', async () => {
+  const dir = tmp();
+  const guard = new Auth(dir);
+  const push = new Push(dir, { allow: () => true });
+  const mine = createApp({ auth: guard, password: new PasswordGate(dir), push, typing: { touch() {}, end() {} }, send() {}, machineStats, publicDir: join(import.meta.dirname, '../public') });
+  const back = server.listeners('request')[0];
+  server.removeAllListeners('request').on('request', mine.listener);
+  try {
+    mine.onMac(STATUS);
+    const phone = `__Host-dkm=${guard.addDevice('iPhone')}`, other = `__Host-dkm=${guard.addDevice('iPad')}`;
+    const post = (path, body, as = phone) => call(path, { method: 'POST', body, headers: { cookie: as, ...origin() } });
+    const sub = (n) => ({ endpoint: `https://may.example/${n}`, keys: { p256dh: Buffer.alloc(65, 4).toString('base64url'), auth: Buffer.alloc(16, 1).toString('base64url') } });
+    assert.equal((await post('/api/push', { sub: sub(1) })).status, 200);
+    assert.equal((await post('/api/push', { sub: sub(2) }, other)).status, 200);
+    assert.equal(push.count, 2);
+
+    const { list } = (await call('/api/devices', { headers: { cookie: phone } })).json;
+    assert.deepEqual(list.map((d) => [d.name, d.me]), [['iPhone', true], ['iPad', false]]);
+    assert.ok(Date.now() - Date.parse(list[0].seen) < 60_000);
+    assert.ok(!JSON.stringify(list).includes(JSON.parse(readFileSync(join(dir, 'devices.json'), 'utf8'))[1].hash)); // không đưa bản băm ra ngoài
+
+    assert.equal((await post('/api/devices', { remove: list[0].id })).status, 400);
+    assert.equal((await post('/api/devices', { remove: 'khong co' })).status, 400);
+    assert.equal((await post('/api/devices', { remove: list[1].id })).json.list.length, 1);
+    assert.equal((await call('/api/status', { headers: { cookie: other } })).status, 401);
+    assert.equal((await call('/api/status', { headers: { cookie: phone } })).status, 200);
+    assert.equal(push.count, 1);
+    assert.equal(new Auth(dir).deviceCount, 1);
+  } finally { mine.close(); server.removeAllListeners('request').on('request', back); }
+});
+
 test('điều khiển: chuyển lệnh đúng, từ chối lệnh lạ, báo khi thiếu quyền', async () => {
   const post = (events) => call('/api/input', { method: 'POST', body: { events }, headers: { cookie, ...origin() } });
   assert.equal((await post([{ t: 'text', s: 'xin chào' }, { t: 'key', key: 'return', mods: [] }])).status, 204);
@@ -227,6 +398,13 @@ test('kiểm tra thao tác', () => {
     [{ t: 'tap', ...at, button: 'left', count: 9 }], [{ t: 'text', s: '' }], [{ t: 'text', s: 'a'.repeat(5001) }],
     [{ t: 'key', key: 'return', mods: ['x'] }], [{ t: 'scroll', ...at, dx: Infinity, dy: 0 }]]) assert.equal(cleanEvents(bad), null);
   assert.deepEqual(cleanEvents([{ t: 'lock', them: 1 }]), [{ t: 'lock' }]);
+  const tap = { t: 'tap', ...at, button: 'left', count: 1 };
+  assert.deepEqual(cleanEvents([{ ...tap, mods: ['ctrl', 'ctrl', 'shift'] }]), [{ ...tap, mods: ['ctrl', 'shift'] }]);
+  assert.deepEqual(cleanEvents([{ ...tap, mods: [] }, { t: 'grab' }]), [tap, { t: 'grab' }]);
+  assert.deepEqual(cleanEvents([{ t: 'grab', mods: ['alt'] }, { t: 'carry', display: 2 }]), [{ t: 'grab', mods: ['alt'] }, { t: 'carry', display: 2 }]);
+  assert.ok(cleanEvents(['b', '7', 'f12', 'home', 'end', 'forwarddelete'].map((key) => ({ t: 'key', key, mods: [] }))));
+  for (const bad of [{ ...tap, mods: ['fn'] }, { ...tap, mods: 'ctrl' }, { t: 'grab', mods: [1] }, { t: 'carry' }, { t: 'carry', display: -1 }, { t: 'key', key: 'f13', mods: [] },
+    { t: 'unlock', s: '' }, { t: 'unlock', s: 'a\nb' }, { t: 'unlock', s: 'a'.repeat(201) }]) assert.equal(cleanEvents([bad]), null, JSON.stringify(bad));
 });
 
 test('chỉ nhận mạng riêng', () => {

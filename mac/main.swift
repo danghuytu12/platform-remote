@@ -74,14 +74,16 @@ final class Server {
 
 final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     private let display: UInt32
+    let light: Bool // mạng yếu: hình nhỏ hơn, nén nhiều hơn
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let queue = DispatchQueue(label: "capture")
     private let onFrame: (UInt32, Data) -> Void
     private let onStop: () -> Void
     private var stream: SCStream?
 
-    init(display: UInt32, onFrame: @escaping (UInt32, Data) -> Void, onStop: @escaping () -> Void) {
+    init(display: UInt32, light: Bool, onFrame: @escaping (UInt32, Data) -> Void, onStop: @escaping () -> Void) {
         self.display = display
+        self.light = light
         self.onFrame = onFrame
         self.onStop = onStop
     }
@@ -92,7 +94,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
             throw NSError(domain: "DKM", code: 2, userInfo: [NSLocalizedDescriptionKey: "Không thấy màn hình \(display)"])
         }
         let config = SCStreamConfiguration()
-        let scale = min(1, 1920 / Double(target.width))
+        let scale = min(1, (light ? 1280 : 1920) / Double(target.width))
         config.width = Int(Double(target.width) * scale)
         config.height = Int(Double(target.height) * scale)
         config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
@@ -120,7 +122,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         guard let jpeg = context.jpegRepresentation(of: CIImage(cvPixelBuffer: pixels),
                                                     colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                                    options: [quality: 0.6]) else { return }
+                                                    options: [quality: light ? 0.35 : 0.6]) else { return }
         onFrame(display, jpeg)
     }
 }
@@ -186,15 +188,33 @@ final class Sound: NSObject, SCStreamOutput, SCStreamDelegate {
 
 // MARK: - Chuột và bàn phím
 
+func isLocked() -> Bool { ((CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool) ?? false }
+
+/// Chỗ mới của cửa sổ khi sang màn khác: giữ vị trí tương đối, không to hơn và không lòi ra ngoài.
+func placeWindow(_ w: CGRect, from: CGRect, to: CGRect) -> CGRect {
+    let size = CGSize(width: min(w.width, to.width), height: min(w.height, to.height))
+    func part(_ at: CGFloat, _ room: CGFloat) -> CGFloat { room > 0 ? min(1, max(0, at / room)) : 0 }
+    return CGRect(origin: CGPoint(x: to.minX + part(w.minX - from.minX, from.width - w.width) * (to.width - size.width),
+                                  y: to.minY + part(w.minY - from.minY, from.height - w.height) * (to.height - size.height)), size: size)
+}
+
 final class Controller {
     private let queue = DispatchQueue(label: "input")
     private let source = CGEventSource(stateID: .combinedSessionState)
     private var dragging = false
+    private var held: CGEventFlags = [] // phím đang giữ kèm lúc bấm chuột
+    private var cursorTold = Date.distantPast
+    private var cursorWaiting = false
+    var onCursor: (UInt32, Double, Double) -> Void = { _, _, _ in }
     private var last = CGPoint.zero
 
     private let codes: [String: CGKeyCode] = [
         "return": 36, "escape": 53, "tab": 48, "delete": 51, "space": 49, "left": 123, "right": 124, "down": 125, "up": 126,
-        "pageup": 116, "pagedown": 121, "a": 0, "c": 8, "v": 9, "x": 7, "z": 6, "s": 1, "w": 13, "q": 12,
+        "pageup": 116, "pagedown": 121, "home": 115, "end": 119, "forwarddelete": 117,
+        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+        "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46,
+        "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "9": 25, "7": 26, "8": 28, "0": 29,
+        "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
     ]
     private let flags: [String: CGEventFlags] = [
         "cmd": .maskCommand, "shift": .maskShift, "alt": .maskAlternate, "ctrl": .maskControl,
@@ -231,7 +251,7 @@ final class Controller {
     private func mouse(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left, clicks: Int = 1) {
         guard let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: button) else { return }
         e.setIntegerValueField(.mouseEventClickState, value: Int64(clicks))
-        e.flags = []
+        e.flags = held
         e.post(tap: .cghidEventTap)
         last = p
         usleep(12_000)
@@ -267,9 +287,79 @@ final class Controller {
     }
 
     private func release() {
-        guard dragging else { return }
+        if dragging { mouse(.leftMouseUp, last) }
         dragging = false
-        mouse(.leftMouseUp, last)
+        held = []
+    }
+
+    private func mods(_ m: [String: Any]) -> CGEventFlags {
+        (m["mods"] as? [String] ?? []).compactMap { flags[$0] }.reduce(into: CGEventFlags()) { $0.insert($1) }
+    }
+
+    /// Báo chỗ con trỏ để hình trên điện thoại đi theo. Thưa thôi, nhưng chỗ dừng cuối cùng luôn được báo.
+    private func tellCursor() {
+        guard !cursorWaiting else { return }
+        cursorWaiting = true
+        queue.asyncAfter(deadline: .now() + max(0, 0.07 - Date().timeIntervalSince(cursorTold))) { [self] in
+            cursorWaiting = false
+            cursorTold = Date()
+            let p = last
+            var id = CGDirectDisplayID(), n: UInt32 = 0
+            guard CGGetDisplaysWithPoint(p, 1, &id, &n) == .success, n > 0 else { return }
+            let b = CGDisplayBounds(id)
+            onCursor(id, (p.x - b.minX) / b.width, (p.y - b.minY) / b.height)
+        }
+    }
+
+    /// Đưa cửa sổ đang dùng sang màn hình khác, giữ chỗ tương đối. Cửa sổ toàn màn hình thì macOS không cho dời.
+    private func carry(to id: CGDirectDisplayID) {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 2)
+        func read(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+            var v: CFTypeRef?
+            return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil
+        }
+        guard let found = read(app, kAXFocusedWindowAttribute) ?? read(app, kAXMainWindowAttribute) else { return }
+        let w = found as! AXUIElement
+        var at = CGPoint.zero, size = CGSize.zero
+        guard let p = read(w, kAXPositionAttribute), let s = read(w, kAXSizeAttribute),
+              AXValueGetValue(p as! AXValue, .cgPoint, &at), AXValueGetValue(s as! AXValue, .cgSize, &size) else { return }
+        // Phần dùng được của từng màn (trừ thanh menu và Dock), đổi sang gốc ở góc trên bên trái.
+        let rooms: [(CGDirectDisplayID, CGRect)] = DispatchQueue.main.sync {
+            let top = NSScreen.screens.first?.frame.maxY ?? 0
+            return NSScreen.screens.compactMap { s in
+                guard let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+                let v = s.visibleFrame
+                return (n.uint32Value, CGRect(x: v.minX, y: top - v.maxY, width: v.width, height: v.height))
+            }
+        }
+        let middle = CGPoint(x: at.x + size.width / 2, y: at.y + size.height / 2)
+        guard let to = rooms.first(where: { $0.0 == id })?.1,
+              let from = rooms.first(where: { CGDisplayBounds($0.0).contains(middle) }), from.0 != id else { return }
+        let place = placeWindow(CGRect(origin: at, size: size), from: from.1, to: to)
+        // Có ứng dụng tự co cửa sổ theo màn cũ, nên dời trước, chỉnh cỡ, rồi dời lại lần nữa.
+        var o = place.origin, z = place.size
+        AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &o)!)
+        if z != size { AXUIElementSetAttributeValue(w, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &z)!) }
+        AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &o)!)
+    }
+
+    /// Gõ mật khẩu máy vào màn hình khóa. Máy không khóa thì thôi, để mật khẩu không rơi vào ứng dụng nào.
+    private func unlock(_ s: String) {
+        guard isLocked() else { return }
+        var id: IOPMAssertionID = 0
+        IOPMAssertionDeclareUserActivity("Mở khóa từ điện thoại" as CFString, kIOPMUserActiveLocal, &id) // màn hình đang tắt thì ô mật khẩu chưa nhận chữ
+        usleep(900_000)
+        press(0, .maskCommand)  // bỏ phần gõ dở lần trước
+        press(51)
+        usleep(100_000)
+        for ch in s {
+            guard isLocked() else { return }
+            press(0, text: String(ch))
+        }
+        usleep(100_000)
+        if isLocked() { press(36) }
     }
 
     private func run(_ m: [String: Any]) {
@@ -280,12 +370,15 @@ final class Controller {
             let right = m["button"] as? String == "right"
             let n = (m["count"] as? NSNumber)?.intValue ?? 1
             mouse(.mouseMoved, p)
+            held = mods(m)
             mouse(right ? .rightMouseDown : .leftMouseDown, p, right ? .right : .left, clicks: n)
             mouse(right ? .rightMouseUp : .leftMouseUp, p, right ? .right : .left, clicks: n)
+            held = []
         case "down":
             guard let p = point(m) else { return }
             release()
             mouse(.mouseMoved, p)
+            held = mods(m)
             mouse(.leftMouseDown, p)
             dragging = true
         case "drag":
@@ -300,16 +393,22 @@ final class Controller {
         case "move":
             let p = pointer(dx: (m["dx"] as? NSNumber)?.doubleValue ?? 0, dy: (m["dy"] as? NSNumber)?.doubleValue ?? 0)
             mouse(dragging ? .leftMouseDragged : .mouseMoved, p)
+            tellCursor()
         case "press":
             release()
             let right = m["button"] as? String == "right", p = pointer()
             let n = (m["count"] as? NSNumber)?.intValue ?? 1
+            held = mods(m)
             mouse(right ? .rightMouseDown : .leftMouseDown, p, right ? .right : .left, clicks: n)
             mouse(right ? .rightMouseUp : .leftMouseUp, p, right ? .right : .left, clicks: n)
+            held = []
+            tellCursor()
         case "grab":
             release()
+            held = mods(m)
             mouse(.leftMouseDown, pointer())
             dragging = true
+            tellCursor()
         case "wheel":
             wheel(m)
         case "text":
@@ -320,14 +419,17 @@ final class Controller {
             }
         case "key":
             guard let code = codes[m["key"] as? String ?? ""] else { return }
-            let f = (m["mods"] as? [String] ?? []).compactMap { flags[$0] }
-            press(code, f.reduce(into: CGEventFlags()) { $0.insert($1) })
+            press(code, mods(m))
         case "app":
             guard let pid = (m["pid"] as? NSNumber)?.int32Value,
                   let app = NSRunningApplication(processIdentifier: pid), let url = app.bundleURL else { return }
             let c = NSWorkspace.OpenConfiguration()
             c.activates = true
             NSWorkspace.shared.openApplication(at: url, configuration: c)
+        case "carry":
+            if let id = (m["display"] as? NSNumber)?.uint32Value { carry(to: id) }
+        case "unlock":
+            unlock(m["s"] as? String ?? "")
         case "lock":
             press(12, [.maskCommand, .maskControl])
         default: break
@@ -340,7 +442,6 @@ final class Controller {
 func currentStatus() -> [String: Any] {
     let ws = NSWorkspace.shared
     let front = ws.frontmostApplication
-    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
     let any = CGEventType(rawValue: ~0)!
     var frontInfo: [String: Any] = ["name": front?.localizedName ?? "", "pid": front?.processIdentifier ?? 0]
     if let pid = front?.processIdentifier,
@@ -362,7 +463,8 @@ func currentStatus() -> [String: Any] {
             return ["id": id.uint32Value, "name": s.localizedName, "w": s.frame.width, "h": s.frame.height]
         },
         "idle": Int(CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: any)),
-        "locked": (session?["CGSSessionScreenIsLocked"] as? Bool) ?? false,
+        "locked": isLocked(),
+        "unlock": AXIsProcessTrusted(),
         "pad": true,
         "sound": CGPreflightScreenCaptureAccess(),
         "perms": ["screen": CGPreflightScreenCaptureAccess(), "control": AXIsProcessTrusted()],
@@ -378,6 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sound: Sound?
     private var item: NSStatusItem!
     private var viewing = false
+    private var quitting = false // người dùng tự chọn Thoát
     private var url = ""
     private var caPath = ""
     private var awake: IOPMAssertionID = 0
@@ -388,6 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0 != .current }) { exit(0) }
 
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        controller.onCursor = { [server] d, x, y in server.send(["t": "cursor", "display": d, "x": x, "y": y]) }
         server.onMessage = { [weak self] m in DispatchQueue.main.async { self?.receive(m) } }
         do { try server.start() } catch { log("Không mở được máy chủ: \(error.localizedDescription)"); exit(1) }
 
@@ -407,6 +511,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         redraw()
     }
 
+    /// Vừa bật quyền xong, macOS bảo ứng dụng thoát rồi có khi không mở lại. Thoát với mã lỗi thì launchd tự mở lại ngay.
+    /// Chỉ thoát hẳn khi người dùng chọn Thoát trong menu, hoặc máy đang đăng xuất, tắt, khởi động lại.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let leavingMac = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil
+        if quitting || leavingMac { return .terminateNow }
+        log("macOS bảo thoát, tự mở lại")
+        restart()
+        return .terminateCancel
+    }
+
     func applicationWillTerminate(_ n: Notification) { server.stop() }
 
     private func receive(_ m: [String: Any]) {
@@ -421,24 +535,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             redraw()
         case "code": show(code: m["code"] as? String ?? "")
         case "revoked": message("Đã gỡ mọi điện thoại", "Muốn dùng lại thì ghép từng máy từ đầu.")
-        case "watch": watch(Set((m["displays"] as? [NSNumber] ?? []).map(\.uint32Value)))
+        case "watch": watch(Set((m["displays"] as? [NSNumber] ?? []).map(\.uint32Value)), light: Set((m["light"] as? [NSNumber] ?? []).map(\.uint32Value)))
         case "sound": listen(m["on"] as? Bool ?? false)
         default: controller.handle(m)
         }
     }
 
-    private func watch(_ wanted: Set<UInt32>) {
-        for (id, c) in captures where !wanted.contains(id) { c.stop(); captures[id] = nil }
+    private func watch(_ wanted: Set<UInt32>, light: Set<UInt32>) {
+        for (id, c) in captures where !wanted.contains(id) || c.light != light.contains(id) { c.stop(); captures[id] = nil }
         guard !wanted.isEmpty else { return }
         IOPMAssertionDeclareUserActivity("Điện thoại đang xem" as CFString, kIOPMUserActiveLocal, &activity)
         guard CGPreflightScreenCaptureAccess() else { return }
         for id in wanted where captures[id] == nil {
-            let c = Capture(display: id, onFrame: { [server] d, jpeg in
+            let c = Capture(display: id, light: light.contains(id), onFrame: { [server] d, jpeg in
                 var body = Data()
                 withUnsafeBytes(of: d.bigEndian) { body.append(contentsOf: $0) }
                 body.append(jpeg)
                 server.send(type: 1, body)
             }, onStop: { [weak self] in DispatchQueue.main.async { self?.captures[id] = nil } })
+            captures[id]?.stop()
             captures[id] = c
             Task { @MainActor in
                 do {
@@ -524,7 +639,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func restart() { server.stop(); exit(1) }
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func quit() { quitting = true; NSApp.terminate(nil) }
 }
 
 let app = NSApplication.shared

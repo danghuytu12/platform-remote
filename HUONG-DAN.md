@@ -27,26 +27,36 @@ Một bộ mã này dùng cho máy Mac, Ubuntu, Windows và điện thoại Andr
 - Đặt hoặc đổi: chạy `npm run mat-khau`, rồi gõ mật khẩu vào hộp thoại hiện ra.
 - Xóa: `npm run mat-khau -- xoa`. Khi đó chỉ vào được bằng mã 8 số.
 - Sai 5 lần thì bị khóa 1 phút, mỗi lần sai tiếp theo khóa lâu gấp đôi, tối đa 1 giờ. Trong lúc đó vẫn vào được bằng mã 8 số.
-- Đổi mật khẩu không làm các điện thoại đang vào bị thoát.
+- Đổi ngay trên iPhone: **Ra lệnh**, mục Gửi qua lại, **Mật khẩu vào máy**. Các điện thoại khác sẽ phải đăng nhập lại.
+- Đổi bằng lệnh ở trên thì các điện thoại đang vào không bị thoát.
+- **Hỏi lại khi mở trang** (ở Ra lệnh, mục Gửi qua lại, tắt sẵn): bật thì rời trang quá 5 phút là phải nhập lại mật khẩu, để người cầm iPhone của bạn không vào được máy. Lần đầu nhập, chọn lưu mật khẩu khi iPhone hỏi. Từ đó chạm vào ô, chọn mật khẩu đã lưu là iPhone quét Face ID rồi điền giúp. Mỗi điện thoại bật riêng.
+- **Điện thoại đã đăng nhập** (cùng chỗ): xem những chiếc đang vào được máy, chạm hai lần vào **Gỡ** để cho một chiếc ra ngay. Android chưa có hai phần này.
 
 ## Dùng hằng ngày
 
-Mở ra luôn ở chế độ chỉ xem, lỡ chạm cũng không sao. Chạm hai lần để phóng to một chỗ. Các nút ở cuối màn hình, nút đang mở thì chạm lần nữa để đóng:
+Mở ra là chạm được ngay vào hình, như điện thoại cảm ứng. Lỡ chạm thì máy cũng nhận, nên khi chỉ muốn xem hãy tắt **Điều khiển**. Các nút ở cuối màn hình, nút đang mở thì chạm lần nữa để đóng:
 
-- **Điều khiển**: bật thì chạm được vào máy, thanh nút có vạch vàng.
-- **Gõ chữ**: gõ tới đâu, Mac hiện tới đó, kể cả khi thêm dấu hay xóa. Trước khi gõ, chạm vào ô chữ trên Mac. Trong lúc gõ, Mac tạm chuyển sang bàn phím thường rồi tự trả lại bộ gõ cũ.
-  Bấm "Thêm phím" để có mũi tên, chép, dán, hoàn tác.
+- **Điều khiển**: bật sẵn, thanh nút có vạch vàng. Tắt đi thì chỉ xem: chạm không có gì xảy ra trên máy, chạm hai lần để phóng to một chỗ. iPhone nhớ bạn đã tắt cho những lần mở sau.
+- **Gõ chữ**: gõ tới đâu, Mac hiện tới đó, kể cả khi thêm dấu hay xóa. Trước khi gõ, chạm vào ô chữ trên Mac rồi bấm nút này (iPhone không cho trang web tự mở bàn phím). Đang gõ mà chạm sang ô khác thì bàn phím vẫn còn, hình tự đưa ô đó lên trên bàn phím. Trong lúc gõ, Mac tạm chuyển sang bàn phím thường rồi tự trả lại bộ gõ cũ.
+  Bấm "Thêm phím" để có mũi tên, chép, dán, hoàn tác, đầu dòng, cuối dòng, F5... Giữ mũi tên hoặc Xóa thì phím lặp lại.
+  Phím **Cmd, Ctrl, Shift, Option** (máy khác là Ctrl, Shift, Alt): bấm một lần để giữ cho lần chạm hay phím kế tiếp, ví dụ Ctrl rồi gõ `c`. Bấm hai lần thì giữ luôn, tiện chọn nhiều file, bấm lần nữa để thả.
 - **Ra lệnh**: bật tắt nhanh các ứng dụng hay dùng (dùng từ 3 ngày trở lên trong 30 ngày qua, ứng dụng khác thì gõ tên vào ô tìm), âm thanh, giao diện tối, Wi-Fi, màn hình, hoặc nói việc cần làm (xem dưới).
 - **Claude**: xem và nhắn vào các chat Claude Code trên máy (xem dưới).
-- **Đổi màn**: chuyển giữa các màn hình của máy Mac.
-- **Phóng to**: hình chiếm hết iPhone. Xoay ngang để thấy cả màn hình Mac.
+- **Đổi màn**: chuyển giữa các màn hình của máy Mac. Chuột của máy cũng sang giữa màn đó, kể cả khi đang chỉ xem (chỉ dời chuột, không bấm gì).
+- **Phóng to**: cất ngăn kéo và giấu cả các nút nằm trên hình.
+
+Hình máy tính luôn chiếm phần lớn màn hình iPhone. Bàn di, Ra lệnh và thông tin máy nằm trong một **ngăn kéo** nhỏ, cất sẵn khi mở trang:
+
+- Kéo thanh ngang dưới hình lên, hoặc chạm vào nó, để mở ngăn: ứng dụng đang chạy, thông tin máy. Kéo xuống để thu lại, kéo hết xuống để cất. Đang mở mà chạm vào thanh thì mở to hoặc thu nhỏ ngay. iPhone nhớ cỡ bạn đã chọn.
+- Cầm dọc thì hình lấp đầy khung nên chỉ thấy một phần bề ngang: vuốt để xem chỗ khác, chụm hai ngón để thấy cả màn hình. Xoay ngang iPhone cũng thấy cả màn hình, khi đó ngăn kéo nằm bên phải.
+- Đang xem thì iPhone không tự tắt màn hình. Để đó 15 phút không chạm thì iPhone lại tắt như thường, cho đỡ tốn pin.
 
 ### Hỏi và ra lệnh
 
 Nói việc cần làm bằng lời thường, máy tự làm từng bước tới xong rồi báo lại. Khóa màn hình iPhone thì máy vẫn làm tiếp, mở lại trang trong 10 phút là thấy kết quả.
 
 - Đọc bằng giọng nói: bấm micro cạnh ô, đọc, chữ hiện vào ô, xem lại rồi bấm **Gửi**. Lần đầu iPhone hỏi quyền micro và nhận dạng giọng nói, chọn cho phép. Nếu micro này không chạy, chạm vào ô rồi dùng micro trên bàn phím iPhone. Giọng nói do iPhone xử lý, có thể đi qua Apple, không gửi tới máy Mac.
-- Câu quen làm ngay: "tắt Zalo", "mở ghi chú", "âm lượng 30", "tắt tiếng", "bật chế độ tối", "mở youtube.com", "khóa máy". Gõ không dấu cũng được.
+- Câu quen làm ngay: "tắt Zalo", "mở ghi chú", "âm lượng 30", "tắt tiếng", "bật chế độ tối", "mở youtube.com", "khóa máy", "chụp màn hình" (lưu vào thư mục Ảnh và tải về iPhone được), "gõ chào bạn". Gõ không dấu cũng được.
 - Hỏi: "file mới tải về là gì", "cái gì đang làm máy chậm", "nãy giờ tôi dùng gì". Hỏi nối tiếp được trong 10 phút.
 - Việc khác: Claude trên máy Mac tự tra cứu, tìm trên mạng, chạy lệnh, nhìn màn hình và dùng chuột, bàn phím. Bấm **Dừng** để ngắt bất cứ lúc nào. Mỗi lúc chỉ làm một việc.
 - Máy **hỏi trước** khi xóa, ghi đè, di chuyển file, gửi tin hay đăng bài, trả tiền, cài hay gỡ phần mềm, đổi cài đặt hệ thống, tắt máy. Đọc rồi bấm **Đồng ý** hoặc **Thôi**, sau 15 phút không bấm thì việc tự dừng.
@@ -64,37 +74,60 @@ Cả ba nằm trong **Ra lệnh**.
 - **Báo về iPhone:** bật một lần, máy sẽ báo khi làm xong việc hoặc cần bạn đồng ý mà bạn không mở trang. Phải mở trang từ biểu tượng trên màn hình chính, iOS 16.4 trở lên. Thông báo đi qua Apple nhưng đã mã hóa, Apple không đọc được. Nội dung có thể hiện trên màn hình khóa.
 - **Ảnh, file:** bấm **Sang Mac** thì file từ iPhone vào thư mục "Từ iPhone" trong thư mục nhà của máy Mac. Bấm **Về iPhone** thì chọn trong 12 file mới nhất ở Desktop, Downloads, Documents, hoặc ra lệnh "gửi file ... về điện thoại". Bấm **Tải**, xong bấm **Lưu**. Giữ trang mở trong lúc gửi.
 - **Chữ đã chép:** đưa chữ vừa chép từ máy này sang máy kia rồi dán.
-
+- **File bất kỳ:** bấm **Về iPhone**, rồi **Tìm trong các thư mục** để mở từng thư mục của bạn trên máy. Mục ẩn và file chứa khóa, mật khẩu thì không hiện.
+- **Độ nét hình:** để **Tự động** thì mạng chậm máy gửi hình nhẹ hơn, màn hình đứng yên thì nét lại. Có thể chọn luôn nét hoặc luôn nhẹ.
 - **Nghe tiếng máy trên iPhone:** bật trong mục Bật tắt nhanh. Đây là tiếng máy đang phát, không phải micro. Không nghe thấy gì thì tắt chế độ im lặng trên iPhone.
 
 ### Chat Claude Code
 
 Bấm **Claude** để thấy các chat Claude Code trên máy, mới nhất ở trên. Chat nào đang chờ bạn trả lời thì có dòng vàng.
 
-- **Chat mới**: chọn thư mục dự án rồi nhắn. Khóa iPhone thì Claude vẫn làm tiếp.
+- **Chat mới**: chọn thư mục dự án rồi nhắn. Khóa iPhone thì Claude vẫn làm tiếp. Nếu đã bật dùng chung với VS Code (xem bên dưới), máy tự mở một tab Claude mới trong VS Code ở thư mục đó và gửi tin vào đấy. Chưa bật, hoặc VS Code không mở được, thì Claude chạy riêng và iPhone báo cho bạn biết.
 - Claude xin phép thì bấm **Cho phép**, **Từ chối**, hoặc **Luôn cho phép** cho đúng loại lệnh đó. Muốn dặn làm khác thì gõ vào ô nhắn rồi gửi.
 - Dấu **+** để thêm ảnh, tệp từ iPhone, tệp trong dự án, lệnh và skill. Nút giữa để đổi model, độ nghĩ kỹ, quyền, và bật tự chạy tiếp khi bị gián đoạn.
-- Quyền **Toàn quyền** cho Claude chạy mọi lệnh không hỏi. Mặc định là hỏi trước.
-- Chat đang mở ở VS Code: lúc nó rảnh, iPhone hỏi bạn có muốn lấy về không. Nút **VS Code** để trả lại.
+- Chat mới chọn sẵn **Opus 5.6**, nghĩ **Rất cao**, **Toàn quyền**, và bật tự chạy tiếp khi bị gián đoạn. Muốn khác thì bấm nút giữa để đổi trước khi gửi.
+- **Toàn quyền** cho Claude chạy mọi lệnh mà không hỏi. Mỗi máy phải cho phép một lần: trong VS Code, mở Settings, tìm `claude skip permissions`, bật **Allow Dangerously Skip Permissions**. Máy chưa bật thì chat mới chọn sẵn **Hỏi trước**.
+- Chat cũ giữ quyền và phần tự chạy tiếp của riêng nó. Nhắn tiếp một chat không mở ở đâu cả thì dùng model và mức nghĩ đã chọn cho chat đó, chưa chọn thì là Opus 5.6, Rất cao.
+- Bấm micro cạnh nút **Gửi** để đọc thay vì gõ, giống ô Hỏi và ra lệnh: chữ hiện vào ô, xem lại rồi bấm **Gửi**.
+- Chat đang mở ở VS Code: lúc nó rảnh, iPhone hỏi bạn có muốn lấy về không. Nút **VS Code** để trả lại. Trên Windows, tab ở VS Code sẽ báo “Claude Code stopped unexpectedly” lúc bị lấy về; nội dung không mất.
 
 **Dùng chung một chat ở cả VS Code và iPhone** (không bắt buộc, làm một lần). Trong VS Code, mở Settings, tìm `claude process wrapper`, dán đường dẫn này vào, rồi đóng và mở lại VS Code:
 
 - Máy Mac: `/Users/<tên của bạn>/Applications/Điều Khiển Mac.app/Contents/Resources/server/cau-noi`
 - Máy Ubuntu: `/home/<tên của bạn>/.local/share/dieu-khien/app/server/cau-noi`
+- Máy Windows: `C:\Users\<tên của bạn>\AppData\Local\DieuKhien\cau-noi\cau-noi.exe`
 
 Từ đó tin nhắn, câu trả lời và câu xin phép hiện ở cả hai nơi, trả lời ở đâu cũng được. **Trước khi gỡ chương trình này, hãy xóa dòng đó trong VS Code**, nếu không Claude trong VS Code sẽ không mở được.
 
-### Bàn di
+### Bàn di chuột và kéo thả
 
-Khi bật **Điều khiển**, bấm nút **Bàn di** ở góc hình để có bàn di như trên laptop: kéo để đưa con trỏ, chạm để bấm, giữ để bấm chuột phải, cột bên phải để cuộn. Giữ **Chuột trái** rồi kéo bằng ngón khác để kéo thả.
+Bấm nút **Bàn di chuột** ở góc hình là bàn di hiện trong ngăn kéo dưới hình. Bấm lại nút đó để cất đi.
 
-Khi đang điều khiển bằng cách chạm thẳng vào hình:
+- Kéo để đưa con trỏ, chạm để bấm, chạm hai lần để bấm đúp, giữ để bấm chuột phải, cột bên phải để cuộn.
+- Kéo thả bằng một ngón: đưa con trỏ tới thứ cần kéo, bấm **Kéo thả**, kéo trên bàn di, rồi bấm **Thả ra** (hoặc chạm một cái vào bàn di).
+- Nhanh hơn, như trên laptop: chạm một cái rồi kéo ngay, nhấc ngón là thả.
+- Hoặc giữ **Chuột trái** bằng một ngón và kéo bằng ngón khác.
+
+Chuột của máy hiện trên iPhone là mũi tên to màu đỏ, dù bạn hay người ngồi ở máy đang di. Không thấy nó thì chuột đang ở màn hình khác: bật **Điều khiển** hoặc bấm **Đổi màn** là nó về màn đang xem.
+
+Hình tự đi theo con trỏ khi bạn dùng bàn di.
+
+### Chạm thẳng vào hình
+
+Khi **Điều khiển** đang bật, hình dùng như màn hình cảm ứng:
 
 - Chạm là bấm chuột, chạm hai lần là bấm đúp.
-- Giữ tới khi hiện vòng vàng: thả ra là chuột phải, kéo đi là kéo thả hoặc bôi đen chữ.
-- Vuốt một ngón để cuộn trang. Khi đang phóng to thì một ngón di hình, hai ngón cuộn trang.
-- Chụm hai ngón để phóng to, thu nhỏ.
+- Giữ tới khi hiện vòng vàng: thả ra là chuột phải, kéo đi là kéo thả hoặc bôi đen chữ. Kéo tới mép thì hình tự trôi theo.
+- Vuốt một ngón để cuộn trang. Hình còn phần bị khuất về phía đó thì di hình trước, tới mép mới cuộn. Vuốt hai ngón thì lúc nào cũng là cuộn trang.
+- Vuốt nhanh rồi nhấc tay thì hình hay trang trôi thêm một đoạn. Chạm vào là dừng, lần chạm đó không tính là bấm.
+- Chụm hai ngón để phóng to, thu nhỏ. Trong lúc di hình, góc trên bên trái hiện bản đồ nhỏ, khung vàng là chỗ đang xem.
 - Chạm vào chiếc áo để đưa ứng dụng đó lên trước. Chạm vào áo viền vàng (ứng dụng đang hiện) để ẩn nó đi, chạm lần nữa để hiện lại. Ẩn không làm tắt ứng dụng.
+
+### Nhiều màn hình, khóa và mở khóa
+
+- Máy có từ hai màn hình thì ở cuối trang có nút **Chuyển cửa sổ sang màn kia**: đưa cửa sổ đang dùng sang màn kế tiếp, hình trên iPhone đi theo. Trên Mac, cửa sổ đang toàn màn hình thì không dời được.
+- **Khóa máy** ở góc trái dưới khung hình, chạm hai lần để khóa, không cần bật Điều khiển. Đang phóng to thì nút ẩn đi. Khi máy khóa, giữa khung hình trên iPhone hiện ô **Mật khẩu máy**: nhập rồi bấm **Mở khóa**. Màn hình tại chỗ cũng mở theo, nên người ngồi đó nhìn thấy. Trên Windows phải đồng ý bật phần này lúc cài.
+- Máy vừa khởi động lại mà chưa ai đăng nhập thì vẫn phải đăng nhập tại máy.
 
 ## Dùng khi ra ngoài
 
@@ -123,7 +156,7 @@ iPhone nối thẳng với máy Ubuntu, không đi qua máy Mac. Trên màn hìn
 
 Khác với máy Mac:
 
-- Máy khóa thì Ubuntu không cho xem hình. iPhone hiện ô **Mật khẩu máy**, nhập vào rồi bấm **Mở khóa**. Ubuntu mặc định tự khóa sau 5 phút không dùng, đổi trong Cài đặt, Quyền riêng tư, Khóa màn hình.
+- Ubuntu mặc định tự khóa sau 5 phút không dùng, đổi trong Cài đặt, Quyền riêng tư, Khóa màn hình.
 - Trong Terminal, nút Chép lấy phần đang bôi đen, không lỡ dừng lệnh đang chạy.
 - Ô chữ của vài ứng dụng cũ không nhận chữ trực tiếp thì máy dán hộ, xong trả lại chữ bạn đang chép (nếu đang chép ảnh thì phải chép lại).
 - Biểu tượng điện thoại ở thanh trên cùng: ghép điện thoại mới, gỡ mọi điện thoại, khởi động lại. Khi iPhone đang xem, Ubuntu hiện thêm dấu đang chia sẻ màn hình.
@@ -139,7 +172,7 @@ iPhone nối thẳng với máy Windows, không đi qua máy Mac. Cần Windows 
 
 1. Lấy file `build/cai-windows.zip` trên máy Mac (chưa có thì chạy `npm run goi-windows`), chép sang máy Windows.
 2. Bấm chuột phải vào file, chọn **Giải nén tất cả**. Mở thư mục vừa giải nén, bấm đúp **cai-dat.cmd**. Nếu Windows báo "Windows đã bảo vệ PC của bạn", bấm **Thông tin thêm**, rồi **Vẫn chạy**.
-3. Làm theo các bước hiện ra: bấm **Có** khi Windows hỏi quyền mở tường lửa, đặt mật khẩu để vào từ iPhone, đăng nhập Tailscale cùng tài khoản với iPhone, chọn có cài Claude không.
+3. Làm theo các bước hiện ra: bấm **Có** khi Windows hỏi quyền mở tường lửa, đồng ý bật mở khóa từ iPhone (hỏi quyền thêm một lần), đặt mật khẩu để vào từ iPhone, đăng nhập Tailscale cùng tài khoản với iPhone, chọn có cài Claude không.
 
 **Trên iPhone** (đang bật Tailscale)
 
@@ -148,12 +181,13 @@ iPhone nối thẳng với máy Windows, không đi qua máy Mac. Cần Windows 
 Khác với máy Mac:
 
 - Biểu tượng điện thoại nằm cạnh đồng hồ, có thể bị giấu sau mũi tên nhỏ. Bấm vào để ghép điện thoại, lấy chứng chỉ, đặt mật khẩu, gỡ mọi điện thoại, xem nhật ký, khởi động lại.
-- Máy đang khóa, hoặc đang hiện bảng hỏi quyền quản trị, thì iPhone không xem và không bấm được. Phải làm tại máy.
+- Mở khóa từ iPhone: nhập đúng thứ màn hình khóa đang hỏi, mật khẩu hoặc mã PIN. Sai nhiều lần thì Windows tạm chặn như khi gõ tại máy. Phần này là một dịch vụ riêng chạy bằng quyền hệ thống, chỉ có khi bạn đồng ý lúc cài.
+- Đang hiện bảng hỏi quyền quản trị thì iPhone không xem và không bấm được. Phải làm tại máy.
 - Cửa sổ chạy bằng quyền quản trị, ví dụ Task Manager, có thể không nhận chuột và phím từ iPhone.
 - Trong mục Ra lệnh, Claude muốn xem hay chạy lệnh gì đều hỏi bạn trước, vì Windows chưa có phần khóa an toàn như Mac và Ubuntu. Đọc lệnh rồi mới bấm **Đồng ý**.
-- Chưa có: nghe tiếng máy, bật tắt Wi-Fi, dùng chung một chat với VS Code. Chat Claude từ iPhone thì có.
+- Bật tắt Wi-Fi: đang vào mạng bằng Wi-Fi, hoặc không chắc, thì máy không cho tắt để iPhone khỏi mất kết nối.
 - Nếu dùng chung Wi-Fi mà không qua Tailscale, mạng đó phải được Windows đặt là **Mạng riêng tư**.
-- Cập nhật: chạy bộ cài mới, mật khẩu và iPhone đã ghép vẫn giữ. Gỡ: vào Cài đặt, Ứng dụng, chọn **Điều Khiển Windows**, Gỡ cài đặt.
+- Cập nhật: chạy bộ cài mới, mật khẩu và iPhone đã ghép vẫn giữ. Gỡ: xóa dòng `claude process wrapper` trong VS Code (nếu đã đặt) và đóng VS Code, rồi vào Cài đặt, Ứng dụng, chọn **Điều Khiển Windows**, Gỡ cài đặt.
 
 ## Thêm điện thoại Android
 

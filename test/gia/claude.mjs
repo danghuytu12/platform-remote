@@ -28,6 +28,9 @@ const say = (text) => {
 const end = (more = {}) => { put({ type: 'result', subtype: 'success', result: '', ...more }); state('idle'); };
 let asking = null;
 
+// Đo từ Claude Code 2.1.358: SIGINT thì thoát êm với mã 0, SIGTERM thì mã 143 và VS Code báo "stopped unexpectedly".
+process.on('SIGINT', () => { if (!process.env.GIA_LI) process.exit(0); });
+process.on('SIGTERM', () => process.exit(143));
 session('idle');
 eachLine(process.stdin, (l) => {
   const d = JSON.parse(l);
@@ -48,7 +51,7 @@ eachLine(process.stdin, (l) => {
     const text = d.message.content.map((b) => b.text ?? '(hình)').join('');
     put({ type: 'system', subtype: 'init', model: 'claude-gia', permissionMode: mode });
     state('running');
-    log({ type: 'user', message: { content: d.message.content } });
+    log({ type: 'user', permissionMode: mode, message: { content: d.message.content } });
     if (text.includes('xin phép')) {
       asking = 'hoi-1';
       put({ type: 'control_request', request_id: asking, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls -la' }, permission_suggestions: [{ type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Bash', ruleContent: 'ls:*' }] }] } });

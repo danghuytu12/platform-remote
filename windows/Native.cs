@@ -52,6 +52,15 @@ namespace DieuKhien
         [DllImport("user32.dll")] public static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorProc fn, IntPtr l);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFOEX info);
         [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT p, uint flags);
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+        [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint what);
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+        [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int cmd);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+        [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
+        [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
         [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
         [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
         [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr desk);
@@ -95,6 +104,8 @@ namespace DieuKhien
         [DllImport("kernel32.dll")] public static extern bool GetProcessTimes(IntPtr p, out long created, out long exited, out long kernel, out long user);
         [DllImport("wtsapi32.dll")] public static extern bool WTSQuerySessionInformation(IntPtr server, int session, int what, out IntPtr buffer, out int bytes);
         [DllImport("wtsapi32.dll")] public static extern void WTSFreeMemory(IntPtr p);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool WaitNamedPipeW(string name, uint ms);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetNamedPipeServerSessionId(SafeHandle pipe, out int session);
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
     }
 
@@ -143,7 +154,7 @@ namespace DieuKhien
     /// <summary>Một màn hình. Tọa độ là điểm ảnh thật, Scale là độ phóng của Windows (1,5 nghĩa là 150%).</summary>
     class Display
     {
-        public long Id; public string Device; public int Left, Top, Width, Height; public double Scale; public bool Primary;
+        public long Id; public string Device; public int Left, Top, Width, Height; public Box Work; public double Scale; public bool Primary;
 
         /// <summary>Số ổn định theo tên cổng, để điện thoại nhớ được màn hình xem lần trước.</summary>
         static long Number(string s)
@@ -159,8 +170,8 @@ namespace DieuKhien
             if (!Native.GetMonitorInfo(monitor, ref i)) return null;
             uint x, y;
             if (Native.GetDpiForMonitor(monitor, 0, out x, out y) != 0) x = 96;
-            var r = i.rcMonitor;
-            return new Display { Id = Number(i.szDevice), Device = i.szDevice, Left = r.Left, Top = r.Top, Width = r.Right - r.Left, Height = r.Bottom - r.Top, Scale = x / 96.0, Primary = (i.dwFlags & 1) != 0 };
+            RECT r = i.rcMonitor, k = i.rcWork;
+            return new Display { Id = Number(i.szDevice), Device = i.szDevice, Left = r.Left, Top = r.Top, Width = r.Right - r.Left, Height = r.Bottom - r.Top, Work = new Box(k.Left, k.Top, k.Right - k.Left, k.Bottom - k.Top), Scale = x / 96.0, Primary = (i.dwFlags & 1) != 0 };
         }
 
         public static List<Display> All()
@@ -177,6 +188,7 @@ namespace DieuKhien
 
         public static Display Find(long id) { return All().FirstOrDefault(d => d.Id == id); }
         public static Display At(POINT p) { return From(Native.MonitorFromPoint(p, 2)); }
+        public static Display Of(IntPtr hwnd) { return From(Native.MonitorFromWindow(hwnd, 2)); }
     }
 
     /// <summary>Máy đang khóa, hoặc đang hiện bảng của riêng Windows (hỏi quyền quản trị) mà ứng dụng thường không xem và không bấm được.</summary>
@@ -210,6 +222,42 @@ namespace DieuKhien
         {
             Hand.Mouse(1, 0, 0, 0x0001);
             Hand.Mouse(-1, 0, 0, 0x0001);
+        }
+    }
+
+    /// <summary>Nhờ dịch vụ mở khóa (MoKhoa.cs) gõ mật khẩu. Chủ máy không cài dịch vụ thì không có gì để nhờ.</summary>
+    static class Unlock
+    {
+        const string NAME = "DieuKhienMoKhoa";
+        static readonly string[] said = { "đã mở", "lỗi", "máy không khóa", "không thấy ô mật khẩu", "mật khẩu không đúng hoặc Windows chưa nhận" };
+
+        /// <summary>Đang bận thì vẫn là có, chỉ khi không thấy tên (lỗi 2) mới là không có.</summary>
+        public static bool Ready() { return Native.WaitNamedPipeW(@"\\.\pipe\" + NAME, 1) || Marshal.GetLastWin32Error() != 2; }
+
+        public static void Try(string password)
+        {
+            if (!Desk.Locked()) return;
+            new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    using (var pipe = new System.IO.Pipes.NamedPipeClientStream(".", NAME, System.IO.Pipes.PipeAccessRights.ReadWrite | System.IO.Pipes.PipeAccessRights.Synchronize, // đúng bằng quyền dịch vụ cho
+                        System.IO.Pipes.PipeOptions.None, System.Security.Principal.TokenImpersonationLevel.Anonymous, System.IO.HandleInheritability.None))
+                    {
+                        pipe.Connect(3000);
+                        int session;
+                        // Dịch vụ thật luôn ở phiên 0. Chương trình thường mạo tên thì không ở đó, không đưa mật khẩu.
+                        if (!Native.GetNamedPipeServerSessionId(pipe.SafePipeHandle, out session) || session != 0) { Log.Line("Mở khóa: dịch vụ lạ, không gửi mật khẩu"); return; }
+                        var b = Encoding.UTF8.GetBytes(password);
+                        var all = new[] { (byte)b.Length, (byte)(b.Length >> 8) }.Concat(b).ToArray();
+                        pipe.Write(all, 0, all.Length);
+                        pipe.Flush();
+                        var r = pipe.ReadByte();
+                        Log.Line("Mở khóa từ điện thoại: " + (r >= 0 && r < said.Length ? said[r] : "không có trả lời"));
+                    }
+                }
+                catch (Exception e) { Log.Line("Không mở khóa được: " + e.Message); }
+            }) { IsBackground = true, Name = "unlock" }.Start();
         }
     }
 
@@ -318,6 +366,31 @@ namespace DieuKhien
             System.Threading.Thread.Sleep(60);
             if (Native.GetForegroundWindow() != Hwnd) Native.SwitchToThisWindow(Hwnd, true);
         }
+
+        /// <summary>Đưa cửa sổ sang màn hình khác, giữ chỗ tương đối. Đang phóng to thì sang bên kia vẫn phóng to.</summary>
+        public static void Carry(IntPtr hwnd, Display to)
+        {
+            hwnd = Native.GetAncestor(hwnd, 2);
+            if (hwnd == IntPtr.Zero || to == null || shell.Contains(ClassOf(hwnd)) || Native.IsIconic(hwnd) || Native.IsHungAppWindow(hwnd)) return;
+            var from = Display.Of(hwnd);
+            if (from == null || from.Id == to.Id) return;
+            var full = Native.IsZoomed(hwnd);
+            if (full) Native.ShowWindow(hwnd, 9);
+            RECT r;
+            if (!Native.GetWindowRect(hwnd, out r)) return;
+            var fixedSize = (Native.GetWindowLong(hwnd, -16) & 0x40000) == 0; // cửa sổ không cho kéo cỡ thì để nó tự lo cỡ
+            var p = Pure.Place(new Box(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), from.Work, to.Work, to.Scale / from.Scale);
+            int x = (int)Math.Round(p.X), y = (int)Math.Round(p.Y), w = (int)Math.Round(p.W), h = (int)Math.Round(p.H);
+            // Dời trước: sang màn có độ phóng khác thì ứng dụng tự đổi cỡ. Rồi mới chỉnh lại cho đúng.
+            const uint KEEP = 0x0001, NO_ORDER = 0x0004, NO_FOCUS = 0x0010;
+            Native.SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, KEEP | NO_ORDER | NO_FOCUS);
+            if (!fixedSize) Native.SetWindowPos(hwnd, IntPtr.Zero, x, y, w, h, NO_ORDER | NO_FOCUS);
+            if (full) Native.ShowWindow(hwnd, 3);
+        }
+
+        /// <summary>Nền máy, thanh tác vụ, Start: không phải cửa sổ để dời.</summary>
+        static readonly HashSet<string> shell = new HashSet<string> { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland",
+            "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "ForegroundStaging" };
 
         static readonly HashSet<string> consoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
             "WindowsTerminal.exe", "OpenConsole.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "powershell_ise.exe", "wsl.exe", "ubuntu.exe", "mintty.exe", "putty.exe", "alacritty.exe", "wezterm-gui.exe" };

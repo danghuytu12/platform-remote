@@ -12,7 +12,7 @@ const DAY = 86_400_000;
 /** Từ kết quả mdls (mỗi ứng dụng một đoạn, cách nhau bằng ký tự 0): số ngày đã dùng trong 30 ngày qua. */
 export const usedDays = (text, now) => text.split('\0').map((part) => (part.match(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?= \+0000)/g) ?? [])
   .filter((d) => now - Date.parse(`${d.replace(' ', 'T')}Z`) < 30 * DAY).length);
-const OFTEN_DAYS = 3;
+const OFTEN_DAYS = 3; // dùng ít hơn chừng này thì chưa gọi là hay dùng
 
 const osa = (...lines) => ['/usr/bin/osascript', lines.flatMap((l) => ['-e', l])];
 
@@ -66,14 +66,31 @@ export const ubuntu = (tools, run) => ({
   },
 });
 
+/**
+ * Máy đang vào mạng bằng đường nào: 'wifi', mã của card khác, hoặc undefined nếu không chắc. best là card Windows chọn để ra mạng,
+ * links là các card đang nối. VPN và máy ảo chỉ là lớp bọc bên ngoài, nên lúc đó có Wi-Fi đang nối thì coi như đang dùng Wi-Fi.
+ */
+export function routeOf({ best, links = [] }) {
+  const real = links.filter((l) => l.real);
+  const used = real.find((l) => l.id === best);
+  if (used ? used.wifi : real.some((l) => l.wifi)) return 'wifi';
+  return (used ?? real[0])?.id;
+}
+
 /** noBox: Windows chưa có hộp khóa cho lệnh, nên mọi lệnh Claude viết đều phải được chủ máy duyệt trước. */
-export const windows = (tools, run) => ({
-  ...ubuntu(tools, run),
-  noBox: true,
-  wifiPort: async () => '',
-  wifiNote: 'Trên Windows chưa bật tắt được Wi-Fi từ iPhone.',
-  often: async () => [], // chưa có số liệu, nên nơi gọi tự lấy các ứng dụng đang mở
-});
+export const windows = (tools, run) => {
+  const wifi = async () => { try { return JSON.parse((await run(tools, ['wifi'])).stdout); } catch { return {}; } };
+  return {
+    ...ubuntu(tools, run),
+    noBox: true,
+    wifiPort: async () => ((await wifi()).wifi ? 'wifi' : ''),
+    wifiOn: async () => Boolean((await wifi()).on),
+    setWifi: (_port, on) => [tools, ['wifi', on ? 'on' : 'off']],
+    route: async () => routeOf(await wifi()),
+    /** runs: số lần đã mở, days: lần cuối cách đây mấy ngày, do Windows tự ghi. */
+    often: async (apps) => apps.filter((a) => a.runs >= OFTEN_DAYS && a.days <= 30).sort((a, b) => b.runs - a.runs || a.days - b.days).slice(0, 12).map((a) => a.path),
+  };
+};
 
 /** Cách chạy một lệnh: bình thường, hoặc trong hộp khóa của từng hệ máy. */
 export const BOX = join(import.meta.dirname, '../box.py');

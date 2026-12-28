@@ -6,10 +6,14 @@ import { join } from 'node:path';
 
 const CODE_TTL_MS = 5 * 60_000;
 const MAX_WRONG = 5;
+export const ASK_AFTER_MS = 5 * 60_000; // rời trang quá chừng này thì hỏi lại mật khẩu, với điện thoại đã bật
+const SEEN_EVERY_MS = 10 * 60_000;           // ghi lần dùng cuối xuống đĩa thưa thôi
 const hash = (s) => createHash('sha256').update(s).digest();
+const shortId = (d) => hash(`ten ${d.hash}`).toString('hex').slice(0, 12);
 
 export class Auth {
   #file; #devices = []; #pairing = null; #now;
+  #used = new Map(); // bản băm -> lần dùng cuối. Chỉ nằm trong bộ nhớ: mở lại ứng dụng thì hỏi lại
 
   constructor(dataDir, now = Date.now) {
     this.#now = now;
@@ -30,8 +34,8 @@ export class Auth {
     return { code, expires: this.#pairing.expires };
   }
 
-  /** Trả về khóa mới, hoặc null nếu mã sai, hết hạn hay đã dùng. */
-  pair(code, name) {
+  /** Trả về khóa để vào, hoặc null nếu mã sai, hết hạn hay đã dùng. */
+  pair(code, name, token) {
     const p = this.#pairing;
     if (!p) return null;
     if (this.#now() > p.expires) { this.#pairing = null; return null; }
@@ -40,7 +44,15 @@ export class Auth {
       return null;
     }
     this.#pairing = null;
-    return this.addDevice(name);
+    return this.welcome(name, token);
+  }
+
+  /** Đã nhập đúng mật khẩu hoặc mã: điện thoại cũ thì mở lại cho nó, điện thoại lạ thì thêm mới. */
+  welcome(name, token) {
+    const d = this.#find(token);
+    if (!d) return this.addDevice(name);
+    this.#used.set(d.hash, this.#now());
+    return token;
   }
 
   addDevice(name) {
@@ -54,10 +66,60 @@ export class Auth {
     return token;
   }
 
-  verify(token) {
-    if (!token) return false;
+  #find(token) {
+    if (!token) return undefined;
     const h = hash(token);
-    return this.#devices.some((d) => timingSafeEqual(Buffer.from(d.hash, 'hex'), h));
+    return this.#devices.find((d) => timingSafeEqual(Buffer.from(d.hash, 'hex'), h));
+  }
+
+  verify(token) { return Boolean(this.#find(token)); }
+
+  #isLocked(d) { return Boolean(d.ask) && !(this.#now() - this.#used.get(d.hash) <= ASK_AFTER_MS); }
+  isLocked(token) { const d = this.#find(token); return Boolean(d) && this.#isLocked(d); }
+
+  /** Mỗi yêu cầu đều qua đây: 'ok', 'locked' nếu phải nhập lại mật khẩu, null nếu là điện thoại lạ. */
+  enter(token) {
+    const d = this.#find(token);
+    if (!d) return null;
+    if (this.#isLocked(d)) return 'locked';
+    const now = this.#now();
+    this.#used.set(d.hash, now);
+    if (!(now - Date.parse(d.seen) < SEEN_EVERY_MS)) {
+      d.seen = new Date(now).toISOString();
+      try { this.#save(); } catch (err) { console.error(new Date().toISOString(), 'Không ghi được lần dùng cuối:', err.message); }
+    }
+    return 'ok';
+  }
+
+  asks(token) { return Boolean(this.#find(token)?.ask); }
+  setAsk(token, on) {
+    const d = this.#find(token);
+    d.ask = on;
+    this.#used.set(d.hash, this.#now());
+    this.#save();
+  }
+
+  /** Tên gọi ngắn của một điện thoại, đưa ra ngoài được vì không suy ngược lại được khóa. */
+  idOf(token) { const d = this.#find(token); return d ? shortId(d) : null; }
+  list(token) {
+    const me = this.#find(token);
+    return this.#devices.map((d) => ({ id: shortId(d), name: d.name, paired: d.paired, seen: d.seen ?? null, me: d === me }));
+  }
+  /** Gỡ một điện thoại khác. Không tự gỡ mình. */
+  remove(id, token) {
+    const d = this.#devices.find((x) => shortId(x) === id);
+    if (!d || d === this.#find(token)) return false;
+    this.#devices = this.#devices.filter((x) => x !== d);
+    this.#used.delete(d.hash);
+    this.#save();
+    return true;
+  }
+
+  /** Đổi mật khẩu xong thì chỉ giữ chiếc điện thoại vừa đổi. */
+  keepOnly(token) {
+    const h = hash(token);
+    this.#devices = this.#devices.filter((d) => timingSafeEqual(Buffer.from(d.hash, 'hex'), h));
+    this.#save();
   }
 
   revokeAll() {

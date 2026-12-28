@@ -1,14 +1,15 @@
 // Chuyển ảnh, file và chữ đã chép giữa iPhone và Mac.
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, realpath, rename, rm, stat, statfs, access } from 'node:fs/promises';
+import { mkdir, readdir, realpath, rename, rm, stat, statfs, access, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, extname, isAbsolute, join, relative } from 'node:path';
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { run } from './commands.mjs';
 import { OS, UBUNTU, WINDOWS, folders } from './system.mjs';
 
 const KEEP_MS = 60 * 60_000;
+const SHOWN = 200;
 const TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', pdf: 'application/pdf', mp4: 'video/mp4', mov: 'video/quicktime',
   mp3: 'audio/mpeg', m4a: 'audio/mp4', txt: 'text/plain', csv: 'text/csv', zip: 'application/zip', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
@@ -33,6 +34,23 @@ export class Transfer {
   #home; #inbox; #files = new Map(); #run; #tools;
   constructor({ home = homedir(), run: runner = run, tools = '' } = {}) { this.#home = home; this.#tools = tools; this.#inbox = join(home, 'Từ iPhone'); this.#run = runner; }
 
+  /** Tên chưa có ai dùng trong thư mục này. */
+  async #free(dir, stem, ext) {
+    let path = join(dir, `${stem}${ext}`);
+    for (let n = 2; await access(path).then(() => true, () => false); n++) path = join(dir, `${stem} ${n}${ext}`);
+    return path;
+  }
+
+  /** Cất ảnh chụp màn hình vào thư mục Ảnh rồi cho điện thoại tải. */
+  async keepShot(jpeg, now = new Date()) {
+    const dir = await access(join(this.#home, 'Pictures')).then(() => join(this.#home, 'Pictures'), () => this.#inbox);
+    await mkdir(dir, { recursive: true });
+    const p = (n) => String(n).padStart(2, '0');
+    const path = await this.#free(dir, `Màn hình ${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}.${p(now.getMinutes())}.${p(now.getSeconds())}`, '.jpg');
+    await writeFile(path, jpeg);
+    return this.offer(path);
+  }
+
   async receive(req, name) {
     const size = Number(req.headers['content-length']);
     if (!Number.isFinite(size)) return { ok: false, say: 'Không rõ file nặng bao nhiêu nên chưa nhận.' };
@@ -45,8 +63,7 @@ export class Transfer {
       await pipeline(req, createWriteStream(part, { flags: 'wx' }));
       const ext = extname(clean);
       const stem = clean.slice(0, clean.length - ext.length);
-      let path = join(this.#inbox, clean);
-      for (let n = 2; await access(path).then(() => true, () => false); n++) path = join(this.#inbox, `${stem} ${n}${ext}`);
+      const path = await this.#free(this.#inbox, stem, ext);
       await rename(part, path);
       return { ok: true, say: `Đã gửi ${basename(path)} vào thư mục "Từ iPhone".`, file: await this.offer(path) };
     } catch (err) {
@@ -69,6 +86,30 @@ export class Transfer {
       this.#files.set(id, { path: real, at: Date.now() });
       return { id, name: basename(real).normalize('NFC'), size: s.size, time: s.mtimeMs };
     } catch { return null; }
+  }
+
+  /** Một thư mục trong thư mục nhà. Mục ẩn và chỗ hay chứa bí mật thì không hiện. Trả về null nếu không được xem. */
+  async browse(path) {
+    const home = await realpath(this.#home);
+    const real = await realpath(resolve(home, String(path))).catch(() => null);
+    const inside = real && relative(home, real);
+    if (real === null || (inside && isPrivatePath(inside))) return null;
+    const listed = await this.#entries(real);
+    if (!listed) return { ok: false, say: 'Chưa xem được thư mục này. Nếu máy Mac có bảng hỏi quyền thì chọn cho phép rồi thử lại.' };
+    const seen = listed.filter((e) => !isPrivatePath(inside ? join(inside, e.name) : e.name) && !(WINDOWS && /^(desktop\.ini|ntuser\.)/i.test(e.name)));
+    const order = new Intl.Collator('vi', { numeric: true }).compare;
+    const folders = seen.filter((e) => e.dir).map((e) => e.name).sort(order);
+    const files = seen.filter((e) => !e.dir).sort((a, b) => b.at - a.at);
+    return { ok: true, path: inside.split(sep).join('/'), folders, more: Math.max(0, files.length - SHOWN),
+      files: (await Promise.all(files.slice(0, SHOWN).map((e) => this.offer(join(real, e.name))))).filter(Boolean) };
+  }
+
+  /** Hỏi bằng chương trình riêng trước: nếu macOS dừng lại xin quyền thì máy chủ không kẹt theo. */
+  async #entries(dir) {
+    if (!WINDOWS && (await this.#run('/bin/ls', [dir], { timeout: 6000 })).code !== 0) return null;
+    const list = await readdir(dir, { withFileTypes: true }).catch(() => null);
+    return list && Promise.all(list.filter((e) => e.isFile() || e.isDirectory()).map(async (e) => ({ name: OS === 'mac' ? e.name.normalize('NFC') : e.name, dir: e.isDirectory(),
+      at: e.isDirectory() ? 0 : (await stat(join(dir, e.name)).catch(() => null))?.mtimeMs ?? 0 })));
   }
 
   /** File mới nhất ở những chỗ hay để. Chạy bằng chương trình riêng để nếu macOS dừng lại hỏi quyền thì máy chủ không kẹt theo. */

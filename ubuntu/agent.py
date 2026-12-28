@@ -86,9 +86,10 @@ class Server:
 class Capture:
     """Quay một màn hình. GNOME chỉ gửi hình khi màn hình có thay đổi."""
 
-    def __init__(self, display, connector, size, on_frame, on_stop):
+    def __init__(self, display, connector, size, on_frame, on_stop, light=False):
         self.display, self.connector, self.on_frame, self.on_stop = display, connector, on_frame, on_stop
-        scale = min(1, 1920 / size[0])
+        self.light = light  # mạng yếu: hình nhỏ hơn, nén nhiều hơn
+        scale = min(1, (1280 if light else 1920) / size[0])
         self.size = [int(v * scale) // 2 * 2 for v in size]
         self.session = self.pipe = self.sub = None
         self.stopped = False
@@ -116,7 +117,7 @@ class Capture:
         w, h = self.size
         self.pipe = Gst.parse_launch(
             f'pipewiresrc path={node} always-copy=true do-timestamp=true ! video/x-raw,max-framerate=30/1 ! queue leaky=downstream max-size-buffers=2 '
-            f'! videoconvert ! videoscale ! video/x-raw,width={w},height={h},format=I420 ! jpegenc quality=65 ! appsink name=out emit-signals=true sync=false max-buffers=2 drop=true')
+            f'! videoconvert ! videoscale ! video/x-raw,width={w},height={h},format=I420 ! jpegenc quality={45 if self.light else 65} ! appsink name=out emit-signals=true sync=false max-buffers=2 drop=true')
         self.pipe.get_by_name('out').connect('new-sample', self.sample)
         b = self.pipe.get_bus()
         b.add_signal_watch()
@@ -192,6 +193,7 @@ class Agent:
         self.locked = False
         self.server = Server(self.receive)
         bus.signal_subscribe(None, SHELL[2], 'Chosen', SHELL[1], None, Gio.DBusSignalFlags.NONE, lambda *a: self.chosen(a[5].unpack()[0]))
+        bus.signal_subscribe(None, SHELL[2], 'Pointer', SHELL[1], None, Gio.DBusSignalFlags.NONE, lambda *a: self.pointer(*a[5].unpack()))
         Gio.bus_watch_name(Gio.BusType.SESSION, SHELL[0], Gio.BusNameWatcherFlags.NONE, lambda *_: self.menu(), None)
         call('org.gnome.SessionManager', '/org/gnome/SessionManager', 'org.gnome.SessionManager', 'Inhibit',
              GLib.Variant('(susu)', ('dieu-khien', 0, 'Chờ iPhone kết nối', 4)), lambda r: r or log('Không giữ được máy thức'))
@@ -246,7 +248,7 @@ class Agent:
                      GLib.Variant('(ssv)', (DISPLAY, 'PowerSaveMode', GLib.Variant('i', 0))), lambda _: None)
             self.menu()
         elif t == 'watch':
-            self.watch(set(m['displays']))
+            self.watch(set(m['displays']), set(m.get('light', [])))
         elif t == 'sound':
             self.sound.set(m['on'] and not self.locked)
         elif t == 'code':
@@ -263,15 +265,20 @@ class Agent:
             shell('Input', GLib.Variant('(s)', (json.dumps(m),)))
         return False
 
-    def watch(self, wanted):
-        for i in [i for i in self.captures if i not in wanted or i not in self.displays]:
+    def watch(self, wanted, light=frozenset()):
+        for i in [i for i, c in self.captures.items() if i not in wanted or i not in self.displays or c.light != (i in light)]:
             self.captures.pop(i).stop()
         if self.locked:
             return  # GNOME chặn quay màn hình khi máy khóa
         for i in wanted:
             d = self.displays.get(i)
             if d and i not in self.captures:
-                self.captures[i] = Capture(i, d['connector'], (d['w'], d['h']), self.frame, self.ended)
+                self.captures[i] = Capture(i, d['connector'], (d['w'], d['h']), self.frame, self.ended, i in light)
+
+    def pointer(self, monitor, x, y):
+        display = next((i for i, v in self.displays.items() if v['index'] == monitor), None)
+        if display is not None:
+            self.server.json({'t': 'cursor', 'display': display, 'x': x, 'y': y})
 
     def frame(self, display, jpeg):
         self.server.send(1, struct.pack('>I', display) + jpeg)

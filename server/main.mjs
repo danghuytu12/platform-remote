@@ -10,6 +10,7 @@ import { Commands, loginPath } from './commands.mjs';
 import { Push } from './push.mjs';
 import { Shortcuts } from './store.mjs';
 import { serveCertificate } from './certificate.mjs';
+import { cursorTool } from './cursor.mjs';
 import { OS, WINDOWS, dataDir, localName } from './system.mjs';
 import { Certs } from './tls.mjs';
 import { Transfer } from './transfer.mjs';
@@ -29,6 +30,7 @@ const push = new Push(dataDir);
 const transfer = new Transfer({ tools });
 const commands = new Commands({
   offer: (path) => transfer.offer(path),
+  keepShot: (jpeg) => transfer.keepShot(jpeg),
   notify: (title, body) => push.send(title, body),
   lastSeen: () => app.lastSeen(),
   tools,
@@ -37,11 +39,12 @@ const commands = new Commands({
   lock: () => app.canControl() && (send({ t: 'lock' }), true),
 });
 const chats = new Chats({ dir: dataDir, path: loginPath, notify: (title, body) => push.send(title, body), lastSeen: () => app.lastSeen() }).start();
+const followCursor = OS === 'mac' ? cursorTool(tools, (msg) => app.onMac(msg)) : () => {};
 const app = createApp({
   chats, os: OS,
   auth, password: new PasswordGate(dataDir), typing, commands, transfer, push, shortcuts: new Shortcuts(dataDir), send, machineStats,
   publicDir: join(import.meta.dirname, '../public'),
-  onClients: (viewing) => send({ t: 'viewing', on: viewing }),
+  onClients: (viewing) => { send({ t: 'viewing', on: viewing }); followCursor(viewing); },
 });
 
 const { key, cert } = certs.current();

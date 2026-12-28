@@ -35,16 +35,24 @@ export class Push {
   get publicKey() { return b64(Buffer.concat([Buffer.from([4]), raw(this.#data.key.x), raw(this.#data.key.y)])); }
   get count() { return this.#data.subs.length; }
 
-  add(sub) {
+  /** who: điện thoại nào, để gỡ nó thì thôi gửi. */
+  add(sub, who) {
     const { endpoint, keys } = sub ?? {};
     if (typeof endpoint !== 'string' || endpoint.length > 1000 || !this.#allow(endpoint) || raw(keys?.p256dh).length !== 65 || raw(keys?.auth).length !== 16) return false;
-    this.#data.subs = [{ endpoint, p256dh: keys.p256dh, auth: keys.auth }, ...this.#data.subs.filter((s) => s.endpoint !== endpoint)].slice(0, 10);
+    this.#data.subs = [{ endpoint, p256dh: keys.p256dh, auth: keys.auth, who }, ...this.#data.subs.filter((s) => s.endpoint !== endpoint)].slice(0, 10);
     writeStore(this.#file, this.#data);
     return true;
   }
 
   remove(endpoint) {
     this.#data.subs = this.#data.subs.filter((s) => s.endpoint !== endpoint);
+    writeStore(this.#file, this.#data);
+  }
+
+  removeOf(who) { this.#keep((s) => s.who !== who); }
+  keepOnly(who) { this.#keep((s) => s.who === who); }
+  #keep(test) {
+    this.#data.subs = this.#data.subs.filter(test);
     writeStore(this.#file, this.#data);
   }
 

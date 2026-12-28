@@ -42,6 +42,9 @@ export function understand(text, apps) {
   const s = plain(raw).replace(/^(hay|lam on|giup toi|cho toi) /, '').replace(/( (giup|cho) (toi|minh|em|anh)| nhe| nha| di| voi| ngay)+$/, '');
 
   if (/^khoa (may|may mac|man hinh)$/.test(s)) return { kind: 'lock' };
+  if (/^chup (anh |hinh )?man hinh( may| mac| may mac| may tinh)?$/.test(s)) return { kind: 'shot' };
+  const words = /^gõ (?:chữ )?(\S[\s\S]*)$/iu.exec(typed.normalize('NFC')); // giữ nguyên dấu câu của chữ cần gõ
+  if (words) return { kind: 'type', text: words[1] };
 
   let m = /^(tang|giam) (?:am luong|am thanh|tieng|volume|loa)(?: (len|xuong|con|toi|den))?(?: (\d{1,3}) ?%?)?$/.exec(s);
   if (m) {

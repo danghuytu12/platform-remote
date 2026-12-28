@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 const STATE = { run: 'Đang chạy', wait: 'Chờ bạn trả lời', done: 'Đã xong', cut: 'Dừng giữa chừng' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function createChat({ api, el, toast, recall, remember, bare }) {
+export function createChat({ api, el, toast, recall, remember, bare, toggleVoice, endVoice }) {
   let id = null;          // chat đang xem, null là chat mới
   let last = null;        // lần đọc gần nhất
   let ctl = null;         // đang theo dõi danh sách hoặc một chat
@@ -13,6 +13,7 @@ export function createChat({ api, el, toast, recall, remember, bare }) {
   let states = null;
   let folder = '';
   let stopping = false;
+  let beforePlan = '';    // quyền của chat đang xem trước khi bật Lập kế hoạch
   const unseen = new Set();
   const drafts = new Map();
   const choice = { mode: '', model: '', effort: '', auto: false }; // lựa chọn cho chat mới, hoặc cho tin kế tiếp của chat đang nghỉ
@@ -84,6 +85,7 @@ export function createChat({ api, el, toast, recall, remember, bare }) {
   }
 
   function leave() {
+    endVoice(); // chữ đang đọc không được rơi sang chat khác
     if (!$('chat').hidden) drafts.set(id, $('chat-text').value);
     ctl?.abort();
     ctl = null;
@@ -98,6 +100,7 @@ export function createChat({ api, el, toast, recall, remember, bare }) {
     pics = [];
     docs = [];
     stopping = false;
+    beforePlan = '';
     Object.assign(choice, { mode: '', model: '', effort: '', auto: false });
     unseen.delete(id);
     $('chat-list').hidden = true;
@@ -116,6 +119,7 @@ export function createChat({ api, el, toast, recall, remember, bare }) {
       if (ctl !== mine) return;
       options = o;
       if (!id) {
+        for (const k in o.first) choice[k] ||= o.first[k]; // chọn sẵn, trừ thứ người dùng đã kịp chọn
         folder = o.folders.some((f) => f.path === recall('chat-folder')) ? recall('chat-folder') : o.folders[0]?.path ?? '';
         $('chat-folder').replaceChildren(...o.folders.map((f) => el('option', { value: f.path, textContent: f.name })));
         $('chat-folder').value = folder;
@@ -402,7 +406,10 @@ export function createChat({ api, el, toast, recall, remember, bare }) {
         const body = { text, pictures: pics.map((p) => p.data), files: docs.map((d) => d.saved), ...choice };
         if (!chat) {
           if (!folder) { say('Chọn thư mục trước nhé.'); return; }
-          const got = await call('chat/new', { ...body, folder });
+          say('Đang mở chat mới trên máy…');
+          const got = await call('chat/new', { ...body, folder }, { timeout: 90_000 }); // VS Code chưa mở thì phải chờ nó lên
+          say('');
+          if (got.note) toast(got.note);
           remember('chat-folder', folder);
           drafts.delete(null);
           if (id === null && !$('chat').hidden) { $('chat-text').value = ''; pics = []; docs = []; open(got.id); }
@@ -413,7 +420,7 @@ export function createChat({ api, el, toast, recall, remember, bare }) {
         if (need === 'take') {
           $('chat-ask').dataset.key = 'take';
           $('chat-ask').replaceChildren(el('div', { className: 'ask' }, el('b', { textContent: 'Chuyển chat này sang điện thoại?' }),
-            el('p', { textContent: 'Chat đang mở trong VS Code. Chuyển rồi, tab ở đó sẽ báo “Claude Code stopped unexpectedly”. Nội dung không mất: khi xong, bấm VS Code ở trên để làm tiếp ở máy.' }),
+            el('p', { textContent: 'Chat đang mở trong VS Code. Chuyển rồi, Claude ở tab đó sẽ nghỉ. Nội dung không mất: khi xong, bấm VS Code ở trên để làm tiếp ở máy.' }),
             el('div', { className: 'actions' }, button('Chuyển và gửi', 'go', () => { $('chat-ask').replaceChildren(); $('chat-ask').dataset.key = ''; send(true); }), button('Thôi', '', () => { $('chat-ask').replaceChildren(); $('chat-ask').dataset.key = ''; }))));
           return;
         }
@@ -438,7 +445,11 @@ export function createChat({ api, el, toast, recall, remember, bare }) {
 
   // --- Model, mức suy nghĩ, quyền ---
   /** Lựa chọn đang có tác dụng: vừa chọn, rồi tới của chat đang chạy, rồi tới lần chạy trước. */
-  const now = () => ({ mode: choice.mode || last?.mode || 'default', model: choice.model || last?.picked.model || '', effort: choice.effort || last?.picked.effort || '', auto: last ? last.auto.on : choice.auto });
+  const now = () => {
+    const first = last && !last.where ? options?.first : null; // không nơi nào giữ chat: nhắn tiếp thì máy mở lại với model và mức nghĩ mặc định
+    return { mode: choice.mode || last?.mode || 'default', model: choice.model || last?.picked.model || first?.model || '',
+      effort: choice.effort || last?.picked.effort || first?.effort || '', auto: last ? last.auto.on : choice.auto };
+  };
   const modelName = () => {
     const n = now();
     const ran = last?.ran.model ?? '';
@@ -512,12 +523,18 @@ export function createChat({ api, el, toast, recall, remember, bare }) {
   $('chat-close').onclick = () => show(false);
   $('chat-folder').onchange = () => { folder = $('chat-folder').value; };
   $('chat-text').oninput = () => { grow(); drawGo(); };
-  $('chat-form').onsubmit = (e) => { e.preventDefault(); if ($('chat-go').dataset.stop) stop(); else send(); };
+  $('chat-form').onsubmit = (e) => { e.preventDefault(); endVoice(); if ($('chat-go').dataset.stop) stop(); else send(); };
+  $('chat-mic').onclick = () => toggleVoice($('chat-text'), $('chat-mic'), $('chat-mic-hint'));
   $('chat-log').addEventListener('scroll', drawJump, { passive: true });
   $('chat-down').onclick = () => { $('chat-log').scrollTop = $('chat-log').scrollHeight; };
   $('chat-how').onclick = () => { drawSet(); $('chat-set').showModal(); };
   $('chat-plus').onclick = () => { $('chat-plan').setAttribute('aria-checked', now().mode === 'plan'); $('chat-add').showModal(); };
-  $('chat-plan').onclick = () => { pick('mode', now().mode === 'plan' ? 'default' : 'plan'); $('chat-add').close(); };
+  $('chat-plan').onclick = () => { // tắt Lập kế hoạch thì về đúng quyền trước đó
+    const { mode } = now();
+    if (mode !== 'plan') beforePlan = mode;
+    pick('mode', mode === 'plan' ? beforePlan || (id ? 'default' : options?.first.mode ?? 'default') : 'plan');
+    $('chat-add').close();
+  };
   for (const [name, input] of [['pic', 'chat-pics'], ['cam', 'chat-cam'], ['doc', 'chat-docs']]) {
     $(`chat-add-${name}`).onclick = () => { $('chat-add').close(); $(input).click(); };
     $(input).onchange = () => { const files = [...$(input).files]; $(input).value = ''; if (name === 'doc') addDocs(files); else addPics(files); };

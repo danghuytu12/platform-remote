@@ -42,6 +42,8 @@ export class PasswordGate {
     }
   }
 
+  change(pw) { return savePassword(this.#dir, pw); }
+
   get isSet() { return this.#read() !== null; }
 
   /** { ok } hoặc { ok: false, wait: số giây phải chờ }. Sai quá 5 lần: chờ 1 phút, rồi gấp đôi, tối đa 1 giờ. */

@@ -11,14 +11,15 @@ namespace DieuKhien
 {
     class Capture
     {
-        const int WIDEST = 1920, PACE = 83; // mỗi giây tối đa 12 hình
+        const int PACE = 33; // mỗi giây tối đa 30 hình
         readonly long id;
         readonly Action<long, byte[]> onFrame;
         readonly Thread thread;
-        volatile bool stop;
+        volatile bool stop, light;
 
-        public Capture(long id, Action<long, byte[]> onFrame)
+        public Capture(long id, bool light, Action<long, byte[]> onFrame)
         {
+            this.light = light;
             this.id = id;
             this.onFrame = onFrame;
             thread = new Thread(Run) { IsBackground = true, Name = "capture" };
@@ -27,11 +28,15 @@ namespace DieuKhien
 
         public bool Alive { get { return thread.IsAlive; } }
         public void Stop() { stop = true; }
+        /// <summary>Mạng yếu: hình nhỏ hơn, nén nhiều hơn. Đổi được ngay giữa chừng.</summary>
+        public bool Light { set { light = value; } }
 
         void Run()
         {
             Picture now = null, before = null;
-            var known = false; // before có phải là hình điện thoại đang thấy không
+            bool known = false, small = light; // known: before có phải là hình điện thoại đang thấy không
+            var still = 0;
+            Native.timeBeginPeriod(1); // để nghỉ được đúng vài phần nghìn giây, không thì Windows làm tròn lên 16
             try
             {
                 while (!stop)
@@ -40,7 +45,8 @@ namespace DieuKhien
                     if (Desk.Hidden()) { known = false; Thread.Sleep(400); continue; }
                     var d = Display.Find(id);
                     if (d == null) return; // màn hình vừa rút ra
-                    var scale = Math.Min(1, (double)WIDEST / d.Width);
+                    if (small != light) { small = !small; known = false; } // điện thoại cần ngay một hình mới dù màn hình đứng yên
+                    var scale = Math.Min(1, (small ? 1280.0 : 1920.0) / d.Width);
                     int w = Math.Max(2, (int)(d.Width * scale) / 2 * 2), h = Math.Max(2, (int)(d.Height * scale) / 2 * 2);
                     if (now == null || now.Width != w || now.Height != h)
                     {
@@ -53,18 +59,21 @@ namespace DieuKhien
                     if (!known || !now.Same(before))
                     {
                         if (stop) return;
-                        onFrame(id, now.Jpeg());
+                        onFrame(id, now.Jpeg(small ? 45 : 65));
                         var t = now; now = before; before = t;
                         known = true;
+                        still = 0;
                     }
+                    else still++;
                     // Máy yếu thì quay thưa lại, luôn để trống ít nhất nửa thời gian.
                     var took = (int)time.ElapsedMilliseconds;
-                    Thread.Sleep(Math.Max(PACE - took, Math.Min(took, 500)));
+                    Thread.Sleep(Math.Max((still > 60 ? PACE * 2 : PACE) - took, Math.Min(took, 500))); // màn hình đứng yên vài giây thì xem thưa đi một nửa
                 }
             }
             catch (Exception e) { Log.Line("Không quay được màn hình: " + e.Message); Thread.Sleep(1000); }
             finally
             {
+                Native.timeEndPeriod(1);
                 if (now != null) now.Dispose();
                 if (before != null) before.Dispose();
             }
@@ -137,13 +146,13 @@ namespace DieuKhien
 
         public bool Same(Picture other) { return Native.memcmp(bits, other.bits, (UIntPtr)(ulong)(4L * Width * Height)) == 0; }
 
-        public byte[] Jpeg()
+        public byte[] Jpeg(long quality)
         {
             using (var b = new Bitmap(Width, Height, Width * 4, PixelFormat.Format32bppRgb, bits))
             using (var p = new EncoderParameters(1))
             using (var s = new MemoryStream())
             {
-                p.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 65L);
+                p.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
                 b.Save(s, jpeg, p);
                 return s.ToArray();
             }
