@@ -37,6 +37,7 @@ STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
+TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 MAX_BODY = 256 * 1024
 STOP_AFTER = 30     # giây không ai xem thì ngừng quay màn hình
 MUTE_AFTER = 5      # giây không ai nghe thì ngừng lấy âm thanh
@@ -116,8 +117,11 @@ class Handler(BaseHTTPRequestHandler):
         return c.value if c else ""
 
     def allowed(self):
-        """Chỉ nhận máy trong mạng nội bộ."""
+        """Chỉ nhận máy trong mạng nội bộ, hoặc máy đi qua mạng riêng Tailscale."""
         ip = ipaddress.ip_address(self.client_address[0])
+        if ip in TAILSCALE_NET:
+            # Vài nhà mạng cũng dùng dải này, nên phải đúng là đi vào bằng địa chỉ Tailscale của máy.
+            return self.connection.getsockname()[0] == tailscale_ip()
         return ip.is_private or ip.is_loopback
 
     # --- Đường dẫn -------------------------------------------------------
@@ -131,7 +135,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not self.allowed():
                 self.close_connection = True
-                return self.error(403, "Chỉ dùng được trong mạng nội bộ.")
+                return self.error(403, "Chỉ dùng được trong mạng nội bộ hoặc qua Tailscale.")
             url = urlsplit(self.path)
             if method == "GET" and url.path in STATIC:
                 name, ctype = STATIC[url.path]
@@ -328,6 +332,17 @@ def lan_ip():
             return "127.0.0.1"
 
 
+def tailscale_ip():
+    """Địa chỉ Tailscale của máy này; chuỗi rỗng nếu chưa cài hoặc chưa bật."""
+    try:
+        out = subprocess.run(["ip", "-j", "-4", "addr", "show", "dev", "tailscale0"],
+                             capture_output=True, text=True, timeout=3).stdout
+        found = [a["local"] for link in json.loads(out or "[]") for a in link.get("addr_info", [])]
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return ""
+    return next((ip for ip in found if ipaddress.ip_address(ip) in TAILSCALE_NET), "")
+
+
 def wait_for_network(seconds=60):
     """Lúc máy vừa bật, mạng có thể chưa sẵn sàng."""
     for _ in range(seconds):
@@ -339,7 +354,12 @@ def wait_for_network(seconds=60):
 
 def show_address(ip, port):
     url = f"https://{ip}:{port}"
-    print(f"\n  Mở Safari trên iPhone (cùng mạng): {url}\n", flush=True)
+    print(f"\n  Mở Safari trên iPhone (cùng mạng): {url}", flush=True)
+    if away := tailscale_ip():
+        url = f"https://{away}:{port}"
+        print(f"  Ở bất cứ đâu, khi iPhone bật Tailscale: {url}", flush=True)
+        print("  Mã vuông dưới đây dùng địa chỉ Tailscale." if sys.stdout.isatty() else "", flush=True)
+    print(flush=True)
     if sys.stdout.isatty():
         subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2", url], check=False)
 
@@ -383,10 +403,12 @@ def autostart(on, port):
         print("\n  Đã bỏ tự chạy và tắt bản đang chạy ngầm (nếu có).\n")
 
 
-def ensure_cert(folder, ip):
-    """Chứng chỉ tự ký để mã hoá đường truyền; làm lại khi đổi địa chỉ hoặc sắp hết hạn."""
+def ensure_cert(folder, *ips):
+    """Chứng chỉ tự ký để mã hoá đường truyền; làm lại khi có địa chỉ mới hoặc sắp hết hạn."""
+    ips = [ip for ip in ips if ip]
     cert, key, stamp = folder / "cert.pem", folder / "key.pem", folder / "cert-ip"
-    fresh = (cert.exists() and key.exists() and stamp.exists() and stamp.read_text() == ip
+    fresh = (cert.exists() and key.exists() and stamp.exists()
+             and set(ips) <= set(stamp.read_text().split())
              and subprocess.run(["openssl", "x509", "-checkend", "604800", "-noout", "-in", cert],
                                 capture_output=True).returncode == 0)
     if not fresh:
@@ -394,9 +416,9 @@ def ensure_cert(folder, ip):
         subprocess.run(
             ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
              "-nodes", "-days", "397", "-subj", "/CN=remote-ubuntu", "-keyout", key, "-out", cert,
-             "-addext", f"subjectAltName=IP:{ip},DNS:{socket.gethostname()}.local",
+             "-addext", f"subjectAltName={','.join('IP:' + ip for ip in ips)},DNS:{socket.gethostname()}.local",
              "-addext", "extendedKeyUsage=serverAuth"], check=True, capture_output=True)
-        stamp.write_text(ip)
+        stamp.write_text(" ".join(ips))
     return cert, key
 
 
@@ -429,7 +451,7 @@ def main():
         return show_address(lan_ip(), a.port)
 
     ip = wait_for_network()
-    cert, key = ensure_cert(a.config, ip)
+    cert, key = ensure_cert(a.config, ip, tailscale_ip())
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(cert, key)

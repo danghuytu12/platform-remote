@@ -103,6 +103,22 @@ class RelockTest(unittest.TestCase):
         self.assertNotIn("lock", self.d.calls)
 
 
+class CertTest(unittest.TestCase):
+    def test_renewed_only_for_new_address(self):
+        d = Path(tempfile.mkdtemp())
+
+        def made(*ips):
+            return server.ensure_cert(d, *ips)[0].read_bytes()
+
+        home = made("192.168.0.88", "")
+        self.assertEqual(home, made("192.168.0.88", ""))
+        both = made("192.168.0.88", "100.101.102.103")
+        self.assertNotEqual(home, both)
+        self.assertEqual(both, made("192.168.0.88", ""))    # Tailscale tạm tắt thì giữ nguyên
+        self.assertNotEqual(both, made("10.0.0.5", "100.101.102.103"))
+        self.assertEqual(stat.S_IMODE((d / "key.pem").stat().st_mode), 0o600)
+
+
 class FilesTest(unittest.TestCase):
     def setUp(self):
         self.outside = Path(tempfile.mkdtemp())

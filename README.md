@@ -29,6 +29,33 @@ Máy Ubuntu này đã có sẵn mọi thứ công cụ cần.
 
 Những lần sau chỉ cần `./server.py`. Dừng bằng `Ctrl+C`.
 
+## Dùng khi ở ngoài mạng (không bắt buộc)
+
+Tailscale tạo một mạng riêng, được mã hoá, chỉ gồm các thiết bị của bạn. Không phải mở cổng nào ra Internet.
+
+1. **Trên Ubuntu**, cài và đăng nhập. Lệnh thứ hai hiện một đường dẫn, mở nó để đăng nhập.
+   `--accept-dns=false` để Tailscale không đổi cách máy tìm tên miền.
+
+   ```
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up --accept-dns=false
+   ```
+
+2. **Cho Tailscale đi qua tường lửa**, chỉ riêng cổng của công cụ:
+
+   ```
+   sudo ufw allow in on tailscale0 to any port 8765 proto tcp
+   ```
+
+3. **Trên iPhone**, cài app **Tailscale** từ App Store, đồng ý thêm cấu hình VPN, đăng nhập **cùng tài khoản**, rồi bật lên.
+4. **Tắt công cụ rồi chạy lại.** Cửa sổ lệnh hiện thêm địa chỉ dạng `https://100.x.x.x:8765`. Quét mã vuông để mở.
+   Địa chỉ này dùng được cả khi ở nhà lẫn khi ra ngoài, miễn là Tailscale trên iPhone đang bật.
+5. **Tránh bị mất kết nối sau 180 ngày:** ở trang quản lý https://login.tailscale.com/admin/machines, bấm nút ba chấm
+   cạnh máy Ubuntu và chọn **Disable Key Expiry**.
+
+Gói Personal miễn phí chỉ dành cho việc cá nhân, không dùng cho công việc kinh doanh. Dùng 4G chậm thì chọn **Thêm → Nhẹ mạng**.
+Mất iPhone thì xoá nó khỏi trang quản lý ở bước 5, rồi đổi mật khẩu công cụ.
+
 ## Tự chạy (không bắt buộc)
 
 - `./server.py tu-chay`: công cụ tự chạy ngầm mỗi khi bạn đăng nhập vào máy, không cần mở cửa sổ lệnh.
@@ -68,7 +95,7 @@ Những lần sau chỉ cần `./server.py`. Dừng bằng `Ctrl+C`.
   sau khi bạn rời trang, hoặc ngay khi bạn đăng xuất.
 - **Người ngồi trước máy nhìn thấy mọi thứ bạn làm.** Họ cũng dừng được việc chia sẻ bằng biểu tượng trên thanh trên cùng.
 - **Gõ chữ có dấu sẽ thay nội dung đang sao chép** trên máy Ubuntu, vì chữ có dấu được đưa vào bằng cách dán.
-- **Chỉ dùng trong mạng nội bộ.** Đừng mở cổng này trên bộ định tuyến để đi thẳng ra Internet.
+- **Chỉ dùng trong mạng nội bộ hoặc qua Tailscale.** Đừng mở cổng này trên bộ định tuyến để đi thẳng ra Internet.
 
 ## Khi gặp trục trặc
 
