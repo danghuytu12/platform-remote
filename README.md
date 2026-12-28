@@ -1,0 +1,70 @@
+# Điều khiển máy Ubuntu từ iPhone
+
+Mở Safari trên iPhone để xem màn hình máy Ubuntu, bấm chuột và gõ chữ. iPhone không cần cài app.
+Máy Ubuntu này đã có sẵn mọi thứ công cụ cần.
+
+## Lần đầu
+
+1. **Cho iPhone đi qua tường lửa của máy Ubuntu.** Mở cửa sổ lệnh và chạy lệnh dưới đây (chỉ cần một lần).
+   `192.168.0.0/22` là mạng máy đang dùng; đổi mạng thì phải thêm lệnh cho mạng mới.
+
+   ```
+   sudo ufw allow from 192.168.0.0/22 to any port 8765 proto tcp
+   ```
+
+2. **Chạy công cụ:**
+
+   ```
+   cd ~/Documents/remote-ubuntu
+   ./server.py
+   ```
+
+   Lần chạy đầu tiên hiện mật khẩu đăng nhập. Hãy lưu lại, vì mật khẩu chỉ hiện một lần.
+
+3. **Trên iPhone**, nối cùng mạng với máy Ubuntu, mở Camera và quét mã vuông trên màn hình.
+   Safari sẽ báo "Kết nối này không riêng tư" vì chứng chỉ do chính máy bạn tạo ra.
+   Bấm **Hiển thị chi tiết**, rồi **truy cập trang web này**.
+
+4. Nhập mật khẩu ở bước 2.
+
+Những lần sau chỉ cần `./server.py`. Dừng bằng `Ctrl+C`.
+
+## Cách điều khiển
+
+| Trên iPhone | Trên máy Ubuntu |
+|---|---|
+| Chạm | Bấm chuột trái |
+| Giữ rồi thả, hoặc chạm hai ngón | Bấm chuột phải |
+| Giữ rồi kéo | Kéo thả, bôi đen chữ |
+| Kéo hai ngón | Cuộn trang |
+| Chụm hai ngón | Phóng to, thu nhỏ |
+| Kéo một ngón, chế độ **Chạm** | Di chuyển vùng nhìn khi đã phóng to, nếu chưa thì cuộn trang |
+| Kéo một ngón, chế độ **Bàn di** | Di chuyển con trỏ, hợp khi cần bấm chỗ nhỏ |
+
+**Phím tắt** có Esc, Tab, Ctrl, Alt, mũi tên... Bấm Ctrl rồi gõ `c` là Ctrl+C.
+
+## Cần biết
+
+- **Máy phải đang bật và đã đăng nhập.** Máy tắt, ngủ, hoặc vừa khởi động lại mà chưa ai đăng nhập thì không vào được.
+- **Khi máy khoá**, iPhone hỏi mật khẩu Ubuntu để mở. Máy được mở khoá từ iPhone sẽ tự khoá lại khoảng 2 phút
+  sau khi bạn rời trang, hoặc ngay khi bạn đăng xuất.
+- **Người ngồi trước máy nhìn thấy mọi thứ bạn làm.** Họ cũng dừng được việc chia sẻ bằng biểu tượng trên thanh trên cùng.
+- **Gõ chữ có dấu sẽ thay nội dung đang sao chép** trên máy Ubuntu, vì chữ có dấu được đưa vào bằng cách dán.
+- **Chỉ dùng trong mạng nội bộ.** Đừng mở cổng này trên bộ định tuyến để đi thẳng ra Internet.
+
+## Khi gặp trục trặc
+
+- **iPhone không mở được trang:** kiểm tra hai máy cùng mạng, đã chạy lệnh tường lửa, và `./server.py` còn đang chạy.
+  Wi-Fi dành cho khách thường chặn các máy thấy nhau.
+- **Địa chỉ thay đổi:** xem địa chỉ mới ở cửa sổ đang chạy công cụ. Safari sẽ báo chứng chỉ thêm một lần.
+- **Quên mật khẩu:** chạy `./server.py mat-khau-moi`, rồi tắt và chạy lại công cụ.
+- **Xem chi tiết lỗi:** chạy `./server.py --verbose`.
+
+## Các tệp
+
+- `server.py`: máy chủ web, đăng nhập.
+- `desktop.py`: lấy hình màn hình, điều khiển chuột và bàn phím.
+- `auth.py`: mật khẩu và chống dò mật khẩu.
+- `web/`: trang hiện trên iPhone.
+
+Mật khẩu (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`, ngoài thư mục này.

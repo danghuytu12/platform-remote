@@ -1,0 +1,72 @@
+:root {
+  --bg: #14171c; --panel: #20252d; --key: #2f3641; --text: #eef1f5; --dim: #a3adba;
+  --accent: #f2a33a; --on-accent: #221503; --bad: #ff9a8a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg); }
+body { color: var(--text); font: 16px/1.45 -apple-system, system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; border-radius: 9px; background: var(--key); min-height: 44px; padding: 0 12px;
+  touch-action: manipulation; }
+button:active { background: #465062; }
+button[aria-pressed="true"], button[aria-expanded="true"] { background: var(--accent); color: var(--on-accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#app { position: fixed; inset: 0 0 auto 0; height: 100dvh; display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+#stage { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; }
+#screen { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#cursor { position: absolute; left: 0; top: 0; width: 18px; height: 24px; pointer-events: none;
+  background: var(--accent); clip-path: polygon(0 0, 0 78%, 28% 60%, 50% 100%, 66% 92%, 46% 54%, 84% 54%); }
+#ring { position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%;
+  border: 3px solid var(--accent); pointer-events: none; }
+#toast { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: 92%;
+  padding: 8px 14px; border-radius: 9px; background: var(--panel); font-size: 15px; pointer-events: none; }
+
+#bar, #keys { display: flex; gap: 6px; padding: 6px; background: var(--panel); }
+#bar { padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+#bar button { flex: 1 1 auto; padding: 0 6px; font-size: 14px; white-space: nowrap; }
+#keys { overflow-x: auto; border-bottom: 1px solid var(--bg); scrollbar-width: none; }
+#keys::-webkit-scrollbar { display: none; }
+#keys button { flex: none; min-width: 44px; font-size: 15px; }
+.typing #bar { padding-bottom: 6px; }
+/* Ô nhận chữ: phải có thật trên trang thì iPhone mới mở bàn phím, nhưng không cần nhìn thấy. */
+#typer { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0;
+  opacity: 0; font-size: 16px; resize: none; pointer-events: none; }
+
+#menu { position: fixed; right: 8px; bottom: calc(64px + env(safe-area-inset-bottom)); width: min(300px, 90vw);
+  max-height: calc(100dvh - 80px); overflow-y: auto; padding: 12px; border-radius: 14px;
+  background: var(--panel); display: grid; gap: 8px; box-shadow: 0 8px 30px #0009; }
+#menu button { text-align: left; }
+#menu fieldset { border: 0; padding: 0; display: flex; gap: 6px; }
+#menu legend { color: var(--dim); font-size: 14px; padding-bottom: 6px; }
+#menu label { flex: 1; min-height: 44px; display: grid; place-items: center; border-radius: 9px;
+  background: var(--key); font-size: 14px; }
+#menu label:has(:checked) { background: var(--accent); color: var(--on-accent); }
+#menu input { position: absolute; opacity: 0; }
+
+.cover { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; overflow-y: auto;
+  background: #14171cf2; }
+.card { width: min(360px, 100%); display: grid; gap: 14px; }
+.card h1, .card h2 { font-size: 26px; line-height: 1.2; font-weight: 650; }
+.card p { color: var(--dim); }
+.card input { width: 100%; min-height: 50px; padding: 0 14px; border-radius: 10px;
+  border: 1px solid #4a5464; background: var(--panel); -webkit-user-select: text; user-select: text; }
+.card #gate-err { color: var(--bad); }
+.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; min-height: 50px; }
+.primary:active { background: #d98d28; }
+.primary:disabled { opacity: .55; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; }
+dt { font-weight: 600; } dd { color: var(--dim); }
+
+/* iPhone xoay ngang: dồn nút sang phải để dành chiều cao cho màn hình. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #app:not(.typing) { flex-direction: row; }
+  #app:not(.typing) #bar { flex-direction: column; justify-content: center; }
+  #app:not(.typing) #bar button { flex: 0 1 48px; min-height: 36px; }
+  #app:not(.typing) #keys { flex-direction: column; overflow: hidden auto; border: 0; }
+  #menu { right: 100px; bottom: 8px; }
+}

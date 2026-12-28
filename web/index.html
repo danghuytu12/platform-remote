@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14171c">
+<title>Máy Ubuntu</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+  <main id="stage" aria-label="Màn hình máy Ubuntu">
+    <canvas id="screen"></canvas>
+    <div id="cursor" hidden></div>
+    <div id="ring" hidden></div>
+    <p id="toast" role="status" hidden></p>
+  </main>
+
+  <div id="keys" hidden></div>
+
+  <nav id="bar" hidden>
+    <button id="b-kb" aria-pressed="false">Bàn phím</button>
+    <button id="b-keys" aria-pressed="false">Phím tắt</button>
+    <button id="b-mode">Chạm</button>
+    <button id="b-mon" hidden>Màn 1</button>
+    <button id="b-more" aria-expanded="false">Thêm</button>
+  </nav>
+  <textarea id="typer" rows="1" autocapitalize="off" autocomplete="off" autocorrect="off"
+            spellcheck="false" aria-label="Gõ vào máy Ubuntu" tabindex="-1"></textarea>
+</div>
+
+<div id="menu" hidden>
+  <fieldset>
+    <legend>Độ nét hình</legend>
+    <label><input type="radio" name="q" value="net"> Nét</label>
+    <label><input type="radio" name="q" value="vua"> Vừa</label>
+    <label><input type="radio" name="q" value="nhe"> Nhẹ mạng</label>
+  </fieldset>
+  <button id="m-fit">Thu về vừa màn hình</button>
+  <button id="m-help">Cách điều khiển</button>
+  <button id="m-lock">Khoá máy Ubuntu</button>
+  <button id="m-out">Đăng xuất</button>
+</div>
+
+<div id="help" class="cover" hidden>
+  <div class="card">
+    <h2>Cách điều khiển</h2>
+    <dl>
+      <dt>Chạm</dt><dd>Bấm chuột trái</dd>
+      <dt>Giữ rồi thả</dt><dd>Bấm chuột phải (hoặc chạm hai ngón)</dd>
+      <dt>Giữ rồi kéo</dt><dd>Kéo thả, bôi đen chữ</dd>
+      <dt>Hai ngón kéo</dt><dd>Cuộn trang</dd>
+      <dt>Chụm hai ngón</dt><dd>Phóng to, thu nhỏ</dd>
+      <dt>Một ngón kéo</dt><dd>Chế độ Chạm: di chuyển vùng nhìn khi đã phóng to, hoặc cuộn trang.
+        Chế độ Bàn di: di chuyển con trỏ.</dd>
+    </dl>
+    <button id="help-close" class="primary">Đã hiểu</button>
+  </div>
+</div>
+
+<div id="gate" class="cover">
+  <form class="card" id="gate-form">
+    <h1 id="gate-title">Máy Ubuntu</h1>
+    <p id="gate-text">Đang kết nối…</p>
+    <input type="text" name="username" autocomplete="username" value="remote-ubuntu" hidden>
+    <input id="gate-pw" type="password" autocomplete="current-password" aria-label="Mật khẩu" hidden>
+    <p id="gate-err" role="alert" hidden></p>
+    <button id="gate-go" class="primary" hidden>Đăng nhập</button>
+  </form>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

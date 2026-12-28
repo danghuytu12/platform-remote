@@ -1,0 +1,344 @@
+"""Xem và điều khiển màn hình GNOME (Wayland) qua các cổng D-Bus có sẵn của GNOME."""
+import io
+import logging
+import subprocess
+import threading
+import time
+
+import gi
+
+gi.require_version("Gst", "1.0")
+from gi.repository import Gio, GLib, Gst  # noqa: E402
+from PIL import Image  # noqa: E402
+
+log = logging.getLogger("desktop")
+
+RD = "org.gnome.Mutter.RemoteDesktop"
+RD_PATH = "/org/gnome/Mutter/RemoteDesktop"
+SC = "org.gnome.Mutter.ScreenCast"
+SC_PATH = "/org/gnome/Mutter/ScreenCast"
+
+BUTTONS = {0: 0x110, 1: 0x111, 2: 0x112}  # trái, phải, giữa
+AXIS_FINISH, AXIS_FINGER = 1, 4
+MODS = {"ctrl": 0xFFE3, "alt": 0xFFE9, "shift": 0xFFE1, "super": 0xFFEB}
+KEYS = {
+    "Enter": 0xFF0D, "Backspace": 0xFF08, "Tab": 0xFF09, "Escape": 0xFF1B,
+    "Delete": 0xFFFF, "Insert": 0xFF63, "Home": 0xFF50, "End": 0xFF57,
+    "Left": 0xFF51, "Up": 0xFF52, "Right": 0xFF53, "Down": 0xFF54,
+    "PageUp": 0xFF55, "PageDown": 0xFF56, "Print": 0xFF61, **MODS,
+    **{f"F{i}": 0xFFBD + i for i in range(1, 13)},
+}
+MAX_TYPED = 60  # đoạn dài hơn thì dán thay vì gõ từng phím
+
+
+class DesktopError(Exception):
+    """Lỗi có thể đưa thẳng cho người dùng đọc."""
+
+
+def keysym(name):
+    if name in KEYS:
+        return KEYS[name]
+    if len(name) == 1 and 0x20 <= ord(name) <= 0x7E:
+        return ord(name)
+    raise ValueError(f"phím không hỗ trợ: {name!r}")
+
+
+class Desktop:
+    def __init__(self):
+        Gst.init(None)
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.lock = threading.RLock()          # bật/tắt phiên
+        self.input_lock = threading.Lock()     # giữ đúng thứ tự thao tác
+        self.frame_cond = threading.Condition()
+        self.sample, self.seq, self.size = None, 0, (0, 0)
+        self.jpeg_key, self.jpeg = None, None
+        self.running, self.reason = False, "idle"
+        self.monitor = None
+        self.rd_path = self.stream_path = self.pipeline = None
+        self.subs, self.pressed = [], []
+        self.inhibit_cookie = None
+        try:
+            self.input_settings = Gio.Settings.new("org.gnome.desktop.input-sources")
+        except Exception:
+            self.input_settings = None
+
+    # --- D-Bus -----------------------------------------------------------
+    def call(self, name, path, iface, method, args=None, timeout=5000):
+        res = self.bus.call_sync(name, path, iface, method, args, None,
+                                 Gio.DBusCallFlags.NONE, timeout, None)
+        return res.unpack()
+
+    def rd(self, method, args=None):
+        return self.call(RD, self.rd_path, RD + ".Session", method, args)
+
+    # --- Thông tin máy ---------------------------------------------------
+    def monitors(self):
+        state = self.call("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
+                          "org.gnome.Mutter.DisplayConfig", "GetCurrentState")
+        logical = sorted(state[2], key=lambda m: (m[0], m[1]))   # trái sang phải
+        return [{"id": m[5][0][0], "primary": m[4]} for m in logical if m[5]]
+
+    def locked(self):
+        try:
+            return self.call("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver",
+                             "org.gnome.ScreenSaver", "GetActive")[0]
+        except GLib.Error as e:
+            log.warning("không đọc được trạng thái khoá: %s", e.message)
+            return False
+
+    def lock_screen(self):
+        self.call("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver",
+                  "org.gnome.ScreenSaver", "Lock", timeout=15000)
+
+    def unlock_screen(self):
+        uid = str(GLib.get_user_name())
+        sid = subprocess.run(["loginctl", "show-user", uid, "-p", "Display", "--value"],
+                             capture_output=True, text=True, timeout=5).stdout.strip()
+        if not sid:
+            raise DesktopError("Không tìm thấy phiên đăng nhập trên máy Ubuntu.")
+        subprocess.run(["loginctl", "unlock-session", sid], check=True, timeout=5)
+        for _ in range(30):
+            if not self.locked():
+                return
+            time.sleep(0.1)
+        raise DesktopError("Máy Ubuntu không chịu mở khoá.")
+
+    # --- Phiên chia sẻ màn hình ------------------------------------------
+    def start(self, monitor=None):
+        with self.lock:
+            mons = self.monitors()
+            if not mons:
+                raise DesktopError("Không thấy màn hình nào đang bật trên máy Ubuntu.")
+            ids = [m["id"] for m in mons]
+            if monitor not in ids:
+                monitor = self.monitor if self.monitor in ids else next(
+                    (m["id"] for m in mons if m["primary"]), ids[0])
+            if self.running and monitor == self.monitor:
+                return
+            self.stop("idle")
+            if self.locked():
+                raise DesktopError("Máy Ubuntu đang khoá.")
+            try:
+                self._open(monitor)
+            except GLib.Error as e:
+                self.stop("error")
+                raise DesktopError(f"GNOME không cho chia sẻ màn hình: {e.message}") from e
+            except DesktopError:
+                self.stop("error")
+                raise
+
+    def _open(self, monitor):
+        self.rd_path = self.call(RD, RD_PATH, RD, "CreateSession")[0]
+        sid = self.call(RD, self.rd_path, "org.freedesktop.DBus.Properties", "Get",
+                        GLib.Variant("(ss)", (RD + ".Session", "SessionId")))[0]
+        sc_path = self.call(SC, SC_PATH, SC, "CreateSession", GLib.Variant(
+            "(a{sv})", ({"remote-desktop-session-id": GLib.Variant("s", sid)},)))[0]
+        self.stream_path = self.call(SC, sc_path, SC + ".Session", "RecordMonitor", GLib.Variant(
+            "(sa{sv})", (monitor, {"cursor-mode": GLib.Variant("u", 1)})))[0]
+
+        ready, node = threading.Event(), []
+
+        def on_stream(_c, _s, _p, _i, _n, params):
+            node.append(params.unpack()[0])
+            ready.set()
+
+        self.subs = [
+            self.bus.signal_subscribe(SC, SC + ".Stream", "PipeWireStreamAdded",
+                                      self.stream_path, None, 0, on_stream),
+            self.bus.signal_subscribe(RD, RD + ".Session", "Closed",
+                                      self.rd_path, None, 0, self._on_closed, self.rd_path),
+        ]
+        self.rd("Start")
+        if not ready.wait(5):
+            raise DesktopError("GNOME không gửi hình ảnh màn hình.")
+
+        self.pipeline = Gst.parse_launch(
+            f"pipewiresrc path={node[0]} always-copy=true do-timestamp=true ! videoconvert ! "
+            "video/x-raw,format=BGRx ! "
+            "appsink name=out max-buffers=1 drop=true sync=false emit-signals=true")
+        self.pipeline.get_by_name("out").connect("new-sample", self._on_sample)
+        with self.frame_cond:
+            self.sample = None
+        self.pipeline.set_state(Gst.State.PLAYING)
+        self.monitor, self.running, self.reason = monitor, True, ""
+        self._inhibit_idle()
+        log.info("bắt đầu chia sẻ màn hình %s", monitor)
+
+    def _on_sample(self, sink):
+        sample = sink.emit("pull-sample")
+        if sample:
+            s = sample.get_caps().get_structure(0)
+            with self.frame_cond:
+                self.sample = sample
+                self.size = (s.get_value("width"), s.get_value("height"))
+                self.seq += 1
+                self.frame_cond.notify_all()
+        return Gst.FlowReturn.OK
+
+    def _on_closed(self, _c, _s, _p, _i, _n, _params, path):
+        # GNOME tự đóng: máy vừa khoá, hoặc ai đó bấm dừng chia sẻ tại máy.
+        def work():
+            with self.lock:
+                if self.running and self.rd_path == path:
+                    self.stop("closed", tell_gnome=False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def stop(self, reason="idle", tell_gnome=True):
+        with self.lock:
+            was_running, self.running, self.reason = self.running, False, reason
+            for s in self.subs:
+                self.bus.signal_unsubscribe(s)
+            self.subs = []
+            if self.pipeline:
+                self.pipeline.set_state(Gst.State.NULL)
+                self.pipeline = None
+            if self.rd_path and tell_gnome:
+                try:
+                    self.release_all()
+                    self.rd("Stop")
+                except GLib.Error as e:
+                    log.debug("dừng phiên: %s", e.message)
+            self.pressed, self.rd_path, self.stream_path = [], None, None
+            self._uninhibit_idle()
+            with self.frame_cond:
+                self.sample = self.jpeg = self.jpeg_key = None
+                self.frame_cond.notify_all()
+            if was_running:
+                log.info("dừng chia sẻ màn hình (%s)", reason)
+
+    def _inhibit_idle(self):
+        """Đang xem từ iPhone thì đừng để máy tự khoá giữa chừng."""
+        try:
+            self.inhibit_cookie = self.call(
+                "org.gnome.SessionManager", "/org/gnome/SessionManager",
+                "org.gnome.SessionManager", "Inhibit",
+                GLib.Variant("(susu)", ("remote-ubuntu", 0, "Đang điều khiển từ iPhone", 8)))[0]
+        except GLib.Error as e:
+            log.warning("không giữ được máy thức: %s", e.message)
+
+    def _uninhibit_idle(self):
+        if self.inhibit_cookie is None:
+            return
+        try:
+            self.call("org.gnome.SessionManager", "/org/gnome/SessionManager",
+                      "org.gnome.SessionManager", "Uninhibit",
+                      GLib.Variant("(u)", (self.inhibit_cookie,)))
+        except GLib.Error as e:
+            log.warning("không bỏ được chế độ giữ thức: %s", e.message)
+        self.inhibit_cookie = None
+
+    # --- Hình ảnh --------------------------------------------------------
+    def frame(self, after, width, quality, timeout=10):
+        """Chờ hình mới hơn `after`. Trả (seq, jpeg), hoặc None nếu màn hình không đổi."""
+        with self.frame_cond:
+            self.frame_cond.wait_for(
+                lambda: not self.running or (self.sample and self.seq != after), timeout)
+            if not self.running:
+                raise DesktopError("Chưa chia sẻ màn hình.")
+            if not self.sample or self.seq == after:
+                return None
+            sample, seq, (w, h) = self.sample, self.seq, self.size
+            key = (seq, width, quality)
+            if self.jpeg_key == key:
+                return seq, self.jpeg
+        buf = sample.get_buffer()
+        ok, info = buf.map(Gst.MapFlags.READ)
+        if not ok:
+            raise DesktopError("Không đọc được hình màn hình.")
+        try:
+            img = Image.frombytes("RGB", (w, h), bytes(info.data), "raw", "BGRX", info.size // h)
+        finally:
+            buf.unmap(info)
+        if width < w:
+            img = img.resize((width, round(h * width / w)), Image.BILINEAR)
+        out = io.BytesIO()
+        img.save(out, "JPEG", quality=quality)
+        with self.frame_cond:
+            self.jpeg_key, self.jpeg = key, out.getvalue()
+        return seq, out.getvalue()
+
+    # --- Chuột và bàn phím -----------------------------------------------
+    def input(self, events):
+        with self.input_lock:
+            if not self.running:
+                raise DesktopError("Chưa chia sẻ màn hình.")
+            for ev in events:
+                kind, args = ev[0], ev[1:]
+                if kind == "m":
+                    self._move(*args)
+                elif kind == "b":
+                    self._button(*args)
+                elif kind == "s":
+                    self._scroll(*args)
+                elif kind == "k":
+                    self._combo(*args)
+                elif kind == "t":
+                    self._text(*args)
+                else:
+                    raise ValueError(f"thao tác lạ: {kind!r}")
+
+    def _move(self, x, y):
+        w, h = self.size
+        x, y = min(max(float(x), 0), 1) * (w - 1), min(max(float(y), 0), 1) * (h - 1)
+        self.rd("NotifyPointerMotionAbsolute", GLib.Variant("(sdd)", (self.stream_path, x, y)))
+
+    def _button(self, button, down):
+        self._press("NotifyPointerButton", "(ib)", BUTTONS[button], bool(down))
+
+    def _scroll(self, dx, dy, finish):
+        flags = AXIS_FINGER | (AXIS_FINISH if finish else 0)
+        self.rd("NotifyPointerAxis", GLib.Variant("(ddu)", (float(dx), float(dy), flags)))
+
+    def _key(self, sym, down):
+        self._press("NotifyKeyboardKeysym", "(ub)", sym, down)
+
+    def _press(self, method, sig, code, down):
+        item = (method, sig, code)
+        if down:
+            self.pressed.append(item)
+        elif item in self.pressed:
+            self.pressed.remove(item)
+        self.rd(method, GLib.Variant(sig, (code, down)))
+
+    def release_all(self):
+        for method, sig, code in list(self.pressed):
+            self.rd(method, GLib.Variant(sig, (code, False)))
+        self.pressed = []
+
+    def _combo(self, mods, name):
+        syms = [MODS[m] for m in mods] + [keysym(name)]
+        for s in syms:
+            self._key(s, True)
+        for s in reversed(syms):
+            self._key(s, False)
+
+    def _text(self, text):
+        text = str(text).replace("\r\n", "\n")
+        if text == "\n":
+            return self._combo([], "Enter")
+        plain = all(c == "\n" or 0x20 <= ord(c) <= 0x7E for c in text)
+        # Bộ gõ tiếng Việt trên máy đang bật sẽ biến "as" thành "á", nên khi đó cũng dán.
+        if plain and len(text) <= MAX_TYPED and not self._ibus_active():
+            for c in text:
+                self._combo([], "Enter" if c == "\n" else c)
+        elif text:
+            self._paste(text)
+
+    def _ibus_active(self):
+        if not self.input_settings:
+            return False
+        recent = self.input_settings.get_value("mru-sources").unpack()
+        return bool(recent) and recent[0][0] == "ibus"
+
+    def _paste(self, text):
+        # Đặt cả hai vùng nhớ: ứng dụng thường đọc CLIPBOARD, cửa sổ lệnh đọc PRIMARY.
+        try:
+            for sel in ("clipboard", "primary"):
+                subprocess.run(["xclip", "-selection", sel, "-i"], input=text.encode(), check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+        except (OSError, subprocess.SubprocessError) as e:
+            log.warning("xclip lỗi: %s", e)
+            raise DesktopError("Không gõ được chữ có dấu: bộ nhớ tạm của máy Ubuntu không trả lời.") from e
+        time.sleep(0.06)
+        self._combo(["shift"], "Insert")
+        time.sleep(0.09)   # để ứng dụng kịp đọc trước khi nội dung bị thay
