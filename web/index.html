@@ -36,6 +36,12 @@
   <symbol id="i-plan" viewBox="0 0 24 24"><path d="m3.500 6.500 1.500 1.500 2.500-3M3.500 12.500 5 14l2.500-3M3.500 18.500 5 20l2.500-3M11 6.500h9.500M11 12.500h9.500M11 18.500h9.500"/></symbol>
   <symbol id="i-go" viewBox="0 0 24 24"><path d="m9.500 5 7 7-7 7"/></symbol>
   <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.700"/><circle cx="8" cy="17" r="2.700"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9.500 6 6 6-6"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6.500 3h7l5 5v11a2 2 0 0 1-2 2h-10a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM13.500 3v5h5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.500" width="14" height="10" rx="2"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.500" r="4"/><path d="m11 12.500 8.500-8.500M16 7.500l3 3"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M9 11.500V5.200a1.700 1.700 0 0 1 3.400 0V11l4.700 1a2.500 2.500 0 0 1 2 2.900l-.6 3A3.800 3.800 0 0 1 14.800 21h-2.300a4 4 0 0 1-3.300-1.700l-3.900-5.500a1.500 1.500 0 0 1 2.300-1.900z"/></symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9.500"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6m-5.500 5L12 5.500l5.500 5.500"/></symbol>
 </svg>
 
@@ -77,7 +83,8 @@
             spellcheck="false" aria-label="Gõ vào máy Ubuntu" tabindex="-1"></textarea>
 </div>
 
-<div id="menu" class="sheet" role="dialog" aria-label="Thêm" hidden><div class="panel">
+<div id="menu" class="sheet" role="dialog" aria-labelledby="h-menu" hidden><div class="panel">
+  <header><h2 id="h-menu">Thêm</h2><button id="m-close" class="x" aria-label="Đóng"><svg><use href="#i-x"/></svg></button></header>
   <div class="tiles">
     <button id="m-files"><svg><use href="#i-file"/></svg>Gửi và lấy tệp</button>
     <button id="m-text"><svg><use href="#i-text"/></svg>Sao chép chữ</button>
@@ -90,23 +97,25 @@
     <label><input type="radio" name="q" value="net"><span>Luôn nét</span></label>
     <label><input type="radio" name="q" value="nhe"><span>Nhẹ mạng</span></label>
   </fieldset>
-  <div class="list">
-    <button id="m-help">Cách điều khiển</button>
-    <button id="m-pass">Đổi mật khẩu</button>
-    <button id="m-hide">Khoá máy, vẫn dùng từ điện thoại</button>
-    <button id="m-lock">Khoá hẳn máy</button>
-    <button id="m-out">Đăng xuất</button>
+  <div class="group">
+    <button id="m-help" class="item"><svg><use href="#i-hand"/></svg><span><b>Cách điều khiển</b></span></button>
+    <button id="m-pass" class="item"><svg><use href="#i-key"/></svg><span><b>Đổi mật khẩu</b></span></button>
+  </div>
+  <div class="group">
+    <button id="m-hide" class="item"><svg><use href="#i-lock"/></svg><span><b>Khoá máy, vẫn dùng từ điện thoại</b></span></button>
+    <button id="m-lock" class="item"><svg><use href="#i-lock"/></svg><span><b>Khoá hẳn máy</b></span></button>
+    <button id="m-out" class="item"><svg><use href="#i-exit"/></svg><span><b>Đăng xuất</b></span></button>
   </div>
 </div></div>
 
-<div id="files" class="sheet" role="dialog" aria-labelledby="h-files" hidden><div class="panel tall">
+<div id="files" class="sheet" role="dialog" aria-labelledby="h-files" hidden><div class="panel full">
   <header><h2 id="h-files">Tệp</h2><button id="f-close" class="x" aria-label="Đóng"><svg><use href="#i-x"/></svg></button></header>
+  <div class="row"><button id="f-back" class="x" aria-label="Lên thư mục trên"><svg><use href="#i-up"/></svg></button><span id="f-path"></span></div>
+  <ul id="f-list" class="grow"></ul>
+  <p id="f-note" role="status">Chạm vào tệp để lấy về. Tệp gửi sang nằm trong Downloads.</p>
+  <a id="f-save" class="primary" hidden>Lưu vào iPhone</a>
   <button id="f-up" class="primary">Gửi tệp từ iPhone</button>
   <input id="f-pick" type="file" multiple hidden>
-  <p id="f-note" role="status">Tệp gửi sang nằm trong thư mục Downloads của Ubuntu.</p>
-  <a id="f-save" class="primary" hidden>Lưu vào iPhone</a>
-  <div class="row"><button id="f-back" class="x" aria-label="Lên thư mục trên"><svg><use href="#i-up"/></svg></button><span id="f-path"></span></div>
-  <ul id="f-list"></ul>
 </div></div>
 
 <div id="text" class="sheet" role="dialog" aria-labelledby="h-text" hidden><div class="panel">
@@ -136,31 +145,32 @@
 
 <div id="chats" class="sheet" role="dialog" aria-labelledby="h-chats" hidden><div class="panel full">
   <header><h2 id="h-chats">Chat Claude Code</h2><button id="c-close" class="x" aria-label="Đóng"><svg><use href="#i-x"/></svg></button></header>
+  <input id="c-find" type="search" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Tìm chat" placeholder="Tìm chat" hidden>
   <p id="c-note" role="status">Đang tìm các chat…</p>
   <div id="c-list" class="grow"></div>
   <button id="c-new" class="primary">Chat mới</button>
 </div></div>
 
 <div id="chat" class="sheet" role="dialog" aria-labelledby="h-chat" hidden><form class="panel full" id="c-form">
-  <header><button type="button" id="c-back" class="x" aria-label="Về danh sách chat"><svg><use href="#i-back"/></svg></button><h2 id="h-chat"></h2><button type="button" id="c-show">VS Code</button></header>
-  <p id="c-state" role="status"></p>
+  <header><button type="button" id="c-back" class="x" aria-label="Về danh sách chat"><svg><use href="#i-back"/></svg></button><div id="c-top"><h2 id="h-chat"></h2><p id="c-state" role="status"></p></div><button type="button" id="c-show">VS Code</button></header>
   <p id="c-held" hidden></p>
   <label id="c-where" class="field" hidden>Làm việc trong thư mục<select id="c-folder"></select></label>
   <div id="c-log" class="grow" tabindex="0" aria-label="Nội dung chat"></div>
+  <div id="c-jump"><button type="button" id="c-down" aria-label="Về tin mới nhất" hidden><svg><use href="#i-down"/></svg><span hidden>Tin mới</span></button></div>
   <section id="c-ask" aria-live="polite" hidden></section>
   <div id="c-cmds" aria-label="Lệnh có sẵn" hidden></div>
   <div id="c-pics" hidden></div>
   <div id="c-docs" class="docs" hidden></div>
   <div id="c-send">
-    <button type="button" id="c-add" aria-label="Thêm vào tin"><svg><use href="#i-plus"/></svg></button>
     <input id="c-pic" type="file" accept="image/*" multiple hidden>
     <input id="c-cam" type="file" accept="image/*" capture="environment" hidden>
     <input id="c-file" type="file" multiple hidden>
     <textarea id="c-text" rows="1" aria-label="Nhắn cho Claude" placeholder="Nhắn Claude"></textarea>
+    <button type="button" id="c-add" aria-label="Thêm vào tin"><svg><use href="#i-plus"/></svg></button>
+    <button type="button" id="c-set"><svg><use href="#i-set"/></svg><span><b id="c-now">Model và quyền</b><small id="c-how"></small></span></button>
     <button class="primary" id="c-go">Gửi</button>
   </div>
   <div id="c-do">
-    <button type="button" id="c-set"><svg><use href="#i-set"/></svg><span id="c-now">Model, effort và quyền</span><svg><use href="#i-go"/></svg></button>
     <button type="button" id="c-far" class="primary">Mở VS Code để trả lời</button>
   </div>
 </form></div>

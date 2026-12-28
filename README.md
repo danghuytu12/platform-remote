@@ -94,6 +94,7 @@ Bấm **Bàn di** để ẩn hoặc hiện bàn di.
 **Xoay ngang:** hình lớn nhất, không có ô bàn di riêng. Bấm **Bàn di** thì cả hình thành bàn di.
 
 **Gõ chữ** mở bàn phím iPhone. **Phím** có Esc, Tab, Ctrl, Alt, mũi tên... Bấm Ctrl rồi gõ `c` là Ctrl+C.
+Giữ phím mũi tên hoặc ⌫ thì phím lặp lại.
 
 **Ctrl, Shift, Alt kèm chuột:** bấm Ctrl một lần thì lần chạm kế tiếp là Ctrl+bấm chuột. Bấm Ctrl hai lần thì giữ luôn
 (tên phím được gạch chân), tiện để chọn nhiều tệp; bấm lần nữa để thả.
@@ -111,6 +112,7 @@ Bấm **Claude** để dùng Claude Code ngay trên điện thoại, không cầ
 hoặc đang chờ bạn mà bạn chưa xem.
 
 - **Danh sách:** chat nào đang chạy, chờ bạn trả lời, đã xong, và 20 chat đã đóng gần nhất. Bấm vào chat nào cũng nhắn tiếp được.
+  Từ 6 chat trở lên có ô tìm, gõ không dấu cũng ra.
 - **Chat mới:** chọn thư mục rồi nhắn.
 - **Nhắn:** chữ của Claude hiện dần khi đang viết. Đang chạy vẫn nhắn thêm được. 
 - **Dừng:** khi Claude đang chạy và ô nhắn trống, nút Gửi thành nút **Dừng**.
@@ -118,9 +120,10 @@ hoặc đang chờ bạn mà bạn chưa xem.
   Gõ vào ô nhắn rồi gửi thì Claude bỏ việc đó và làm theo lời bạn.
 - **Claude hỏi ý kiến, xin duyệt kế hoạch:** bấm câu trả lời ngay trong chat.
 - **Việc Claude đã làm:** chạm vào từng dòng để xem lệnh và kết quả.
+- **Đọc lại:** kéo lên xa thì hiện nút mũi tên để về tin mới nhất. Khối mã có nút **Chép**.
 - **Nút +** (Thêm vào tin): ảnh (tối đa 4), chụp ảnh, tệp (tối đa 10, mỗi tệp 25 MB), tệp có sẵn trong dự án, skill, lệnh, và bật
   **Lập kế hoạch trước**. Gõ `/` trong ô nhắn cũng ra danh sách lệnh và skill.
-- **Nút dưới ô nhắn** (Model, effort và quyền): chọn model, mức Claude nghĩ kỹ, và việc nào phải hỏi bạn. Chat đang chạy từ điện thoại
+- **Nút ghi tên model, cạnh nút +** (Model, effort và quyền): chọn model, mức Claude nghĩ kỹ, và việc nào phải hỏi bạn. Chat đang chạy từ điện thoại
   hoặc dùng chung thì đổi là có tác dụng ngay, chat khác thì từ tin nhắn kế tiếp. "Toàn quyền" chỉ bật được khi bạn đã bật
   "Allow Dangerously Skip Permissions" trong cài đặt Claude Code của VS Code.
 - **Tự chạy tiếp khi bị gián đoạn** (trong cùng bảng, mặc định tắt, bật riêng từng chat): rớt mạng, hết lượt dùng, hoặc máy tắt giữa
@@ -176,7 +179,7 @@ cửa sổ cũng luôn hỏi lại.
 
 ## Khoá và mở khoá máy
 
-- **Khoá:** chọn **Thêm → Khoá máy**, nói "khoá máy", hoặc khoá ở bàn như bình thường.
+- **Khoá:** chọn **Thêm → Khoá máy** rồi chạm lần nữa để đồng ý, nói "khoá máy", hoặc khoá ở bàn như bình thường.
 - **Mở:** nhập mật khẩu Ubuntu trên điện thoại. Màn hình ở bàn cũng mở theo, nên người ở bàn nhìn thấy.
 
 Chức năng tắt màn hình ở bàn trong lúc dùng từ điện thoại đang tạm tắt, vì nó làm Ubuntu bị đăng xuất đột ngột.

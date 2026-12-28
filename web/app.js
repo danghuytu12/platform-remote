@@ -52,11 +52,23 @@ function openSheet(id) {
   closeKeyboard(); chat.leave(); closeOvers(); for (const s of SHEETS) $(s).hidden = s !== id; seat();
   $("b-more").setAttribute("aria-expanded", id === "menu");
 }
-function closeSheets() { voice.hush(); chat.leave(); closeOvers(); for (const s of SHEETS) $(s).hidden = true; seat(); $("b-more").setAttribute("aria-expanded", "false");
+function closeSheets() { if (!$("help").hidden) store.set("daxem", "2"); voice.hush(); chat.leave(); closeOvers(); for (const s of SHEETS) $(s).hidden = true; seat(); $("b-more").setAttribute("aria-expanded", "false");
   if (solo) { setSolo(false); connect(); }     // đóng Claude lúc máy khoá: về màn mở khoá
 }
 for (const s of SHEETS) $(s).addEventListener("click", (e) => { if (e.target === $(s)) closeSheets(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (OVERS.some((o) => !$(o).hidden)) closeOvers(); else closeSheets(); } });
+
+/** Vuốt phần đầu của tấm xuống để đóng, như các tấm khác trên iPhone. */
+for (const h of document.querySelectorAll(".panel:not(.full) > header")) {
+  const p = h.parentElement, over = OVERS.includes(p.parentElement.id); let from = null, down = 0;
+  h.addEventListener("touchstart", (e) => { from = e.target.closest("button") ? null : e.touches[0].clientY; down = 0; }, { passive: true });
+  h.addEventListener("touchmove", (e) => {
+    if (from === null) return; e.preventDefault();      // không chặn thì cú vuốt nuốt mất lần chạm kế tiếp
+    down = Math.max(0, e.touches[0].clientY - from); p.style.transition = "none"; p.style.transform = `translateY(${down}px)`;
+  }, { passive: false });
+  const end = (e) => { if (from === null) return; from = null; p.style.transition = p.style.transform = ""; if (e.type === "touchend" && down > 80) { if (over) closeOvers(); else closeSheets(); } };
+  h.addEventListener("touchend", end); h.addEventListener("touchcancel", end);
+}
 
 // ---------- Màn chờ: đăng nhập, mở khoá, kết nối lại ----------
 const GATES = {
@@ -84,6 +96,7 @@ function showGate(kind, error) {
   $("gate").hidden = false; $("bar").hidden = $("b-zoom").hidden = true; panels(); awake(false);
   $("gate-title").textContent = g.title || "Máy Ubuntu"; $("gate-text").textContent = g.text; showPw(false);
   $("gate-field").hidden = !g.pw; $("gate-keep").hidden = kind !== "login"; if (changed) $("gate-pw").value = "";
+  $("gate").classList.toggle("busy", kind === "wait"); $("gate-pw").placeholder = kind === "locked" ? "Mật khẩu Ubuntu" : "Mật khẩu của công cụ";
   $("gate-pw").autocomplete = kind === "login" ? "current-password" : "off";
   $("gate-go").hidden = !g.go; $("gate-go").textContent = g.go || ""; $("gate-go").disabled = false;
   $("gate-claude").hidden = kind !== "locked"; $("gate-err").hidden = !error; $("gate-err").textContent = error || "";
@@ -149,8 +162,8 @@ async function connect(want) {
     st = await api("start", { monitor: want ?? monitor });
     showMonitor(st);
     if (st.hidden && !hiding) toast("Màn hình ở bàn đã tắt, chỉ điện thoại thấy");
-    $("m-hide").hidden = !st.can_hide; $("m-lock").textContent = st.can_hide ? "Khoá hẳn máy" : "Khoá máy";
-    hiding = st.hidden; $("m-hide").textContent = hiding ? "Mở lại màn hình ở bàn" : "Khoá máy, vẫn dùng từ điện thoại";
+    $("m-hide").hidden = !st.can_hide; $("m-lock").querySelector("b").textContent = st.can_hide ? "Khoá hẳn máy" : "Khoá máy";
+    hiding = st.hidden; $("m-hide").querySelector("b").textContent = hiding ? "Mở lại màn hình ở bàn" : "Khoá máy, vẫn dùng từ điện thoại";
     setSolo(false); gate = null; $("gate").hidden = true; $("bar").hidden = $("b-zoom").hidden = false; panels(); awake(true);
     startFrames(); if (sound.on) sound.run();
     if (store.get("daxem", "0") !== "2") openSheet("help");
@@ -622,6 +635,10 @@ const KEYROW = [
   ["Đổi cửa sổ", ["alt"], "Tab"], ["Đóng cửa sổ", ["alt"], "F4"], ["Home", [], "Home"], ["End", [], "End"],
   ["PgUp", [], "PageUp"], ["PgDn", [], "PageDown"], ["Del", [], "Delete"], ["F5", [], "F5"], ["F11", [], "F11"], ["F12", [], "F12"],
 ];
+// Giữ phím mũi tên hoặc phím xoá thì lặp lại, như bàn phím thật.
+const REPEAT = new Set(["Left", "Up", "Down", "Right", "Backspace", "Delete", "PageUp", "PageDown"]);
+let repeatTimer, repeated = false;
+function stopRepeat() { clearTimeout(repeatTimer); }
 function showMods() {
   for (const b of $("keys").querySelectorAll("[data-mod]")) {
     b.setAttribute("aria-pressed", held.has(b.dataset.mod));
@@ -645,9 +662,17 @@ for (const [label, mods, key] of KEYROW) {
       else { locked.delete(mods); held.delete(mods); }
       showMods();
     });
-  } else b.addEventListener("click", () => send(["k", [...new Set([...takeMods(), ...mods])], key]));
+  } else {
+    const press = () => send(["k", [...new Set([...takeMods(), ...mods])], key]);
+    b.addEventListener("click", () => { if (!repeated) press(); });
+    if (REPEAT.has(key)) b.addEventListener("pointerdown", () => { stopRepeat(); repeated = false; repeatTimer = setTimeout(function again() {
+      if (gate || document.hidden || !b.offsetParent) return; repeated = true; press(); repeatTimer = setTimeout(again, 70); }, 420); });
+    else b.addEventListener("pointerdown", () => { repeated = false; });
+  }
   $("keys").append(b);
 }
+for (const e of ["pointerup", "pointercancel", "blur"]) window.addEventListener(e, stopRepeat);
+document.addEventListener("visibilitychange", stopRepeat);
 /** Phần dưới hình: bàn di, bảng phím tắt, hoặc hàng phím phụ khi đang gõ (bàn phím iPhone không có Esc, Tab, Ctrl...). */
 function panels() {
   const type = typing(), up = tall.matches;
@@ -677,22 +702,34 @@ $("b-mon").addEventListener("click", () => {
   const i = monitors.findIndex((m) => m.id === monitor);
   switchTo(monitors[(i + 1) % monitors.length].id);
 });
-$("b-more").addEventListener("click", () => openSheet("menu"));
+$("b-more").addEventListener("click", () => { for (const calm of calms) calm(); openSheet("menu"); });
+$("m-close").addEventListener("click", closeSheets);
+/** Việc chạm nhầm thì phiền (phải nhập lại mật khẩu): chạm lần đầu để hỏi, lần hai mới làm. */
+const calms = [];
+function twice(id, sure, act) {
+  const b = $(id), t = b.querySelector("b"); let timer, was = null, at = 0;
+  const calm = () => { clearTimeout(timer); if (was !== null) t.textContent = was; was = null; b.classList.remove("sure"); };
+  calms.push(calm);
+  b.addEventListener("click", (e) => {
+    if (was === null) { was = t.textContent; t.textContent = sure; at = e.timeStamp; b.classList.add("sure"); timer = setTimeout(calm, 4000); }
+    else if (e.timeStamp - at > 400) { calm(); act(); }      // chạm đúp quá nhanh không tính là đồng ý
+  });
+}
 for (const r of document.querySelectorAll("[name=q]")) {
   r.checked = r.value === quality;
   r.addEventListener("change", () => { quality = r.value; store.set("net", quality); startFrames(); });
 }
 $("m-help").addEventListener("click", () => openSheet("help"));
-$("help-close").addEventListener("click", () => { closeSheets(); store.set("daxem", "2"); });
+$("help-close").addEventListener("click", closeSheets);
 $("m-hide").addEventListener("click", async () => {
   closeSheets(); stopFrames(); toast(hiding ? "Đang mở lại…" : "Đang khoá…", true);
   let why = ""; try { await api(hiding ? "show" : "hide", {}); } catch (err) { why = say(err); }
   toast(""); await connect(); if (why && !gate) toast(why);
 });
-$("m-lock").addEventListener("click", async () => {
+twice("m-lock", "Chạm lần nữa để khoá máy", async () => {
   closeSheets(); try { await api("lock", {}); } catch (err) { toast(say(err)); }
 });
-$("m-out").addEventListener("click", async () => {
+twice("m-out", "Chạm lần nữa để đăng xuất", async () => {
   stopFrames(); try { await api("logout", {}); showGate("login"); } catch (err) { handle(err); }
 });
 
@@ -705,6 +742,12 @@ $("m-move").addEventListener("click", async () => {
 });
 
 // ---------- Chữ qua lại ----------
+/** Chép chữ vào iPhone. from: ô đang chứa đúng chữ đó, nếu có. */
+async function copyOut(text, from) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* Safari không cho thì thử cách cũ */ }
+  const t = from || document.createElement("textarea"); if (!from) { t.value = text; t.readOnly = true; t.style.cssText = "position:fixed;opacity:0"; document.body.append(t); }
+  t.focus(); t.select(); const ok = document.execCommand("copy"); if (!from) t.remove(); return ok;
+}
 function note(id, text) { $(id).textContent = text; $(id).hidden = !text; }
 $("m-text").addEventListener("click", () => { note("t-note", ""); openSheet("text"); });
 $("t-close").addEventListener("click", closeSheets);
@@ -721,9 +764,7 @@ $("t-get").addEventListener("click", async () => {
 });
 $("t-copy").addEventListener("click", async () => {
   const box = $("t-box"); if (!box.value) return note("t-note", "Chưa có chữ nào để sao chép.");
-  let ok = false;
-  try { await navigator.clipboard.writeText(box.value); ok = true; } catch { box.focus(); box.select(); ok = document.execCommand("copy"); }
-  note("t-note", ok ? "Đã sao chép vào iPhone." : "Safari không cho sao chép. Hãy giữ tay vào chữ rồi chọn Sao chép.");
+  note("t-note", await copyOut(box.value, box) ? "Đã sao chép vào iPhone." : "Safari không cho sao chép. Hãy giữ tay vào chữ rồi chọn Sao chép.");
 });
 
 // ---------- Ra lệnh bằng lời ----------
@@ -763,7 +804,7 @@ async function vSend() {
     vBusy(false);
     if (got.kind === "done") { $("v-text").value = ""; closeSheets(); toast(got.say); if (got.refresh) { stopFrames(); connect(); } return; }
     vNote(""); $("v-say").textContent = got.say; $("v-cmd").textContent = got.command || "";
-    $("v-more").hidden = !got.command; $("v-more").open = false; $("v-plan").hidden = false;
+    $("v-more").hidden = !got.command; $("v-more").open = !!got.danger; $("v-plan").hidden = false;
     $("v-plan").classList.toggle("danger", !!got.danger);
     if (got.kind === "confirm") { vJob = got.id; $("v-send").hidden = true; $("v-yesno").hidden = false; }
   } catch (err) { if (me === vTurn) { vBusy(false); vNote(say(err)); } }
@@ -823,23 +864,28 @@ Object.assign(chat, {
   watching() { return $("chat").hidden ? null : this.id; },
   drawList() {
     const part = (title, rows) => (rows.length ? [el("h3", "", title), ...rows.map((c) => this.row(c))] : []);
-    const top = $("c-list").scrollTop;
-    $("c-list").replaceChildren(...part("Đang mở", this.rows.filter((c) => c.open)), ...part("Đã đóng gần đây", this.rows.filter((c) => !c.open)));
+    const top = $("c-list").scrollTop, q = plain($("c-find").value.trim()), rows = q ? this.rows.filter((c) => plain(`${c.name} ${c.folder} ${c.say}`).includes(q)) : this.rows;
+    $("c-find").hidden = this.rows.length < 6 && !q;
+    $("c-list").replaceChildren(...part("Đang mở", rows.filter((c) => c.open)), ...part("Đã đóng gần đây", rows.filter((c) => !c.open)));
     $("c-list").scrollTop = top;
+    if (this.mark && !rows.length) {
+      const d = el("div", "empty"); d.append(icon("chat"), el("b", "", q ? "Không có chat nào khớp" : "Chưa có chat nào"),
+        el("p", "", q ? "Thử tìm bằng tên chat hoặc tên thư mục." : "Bấm Chat mới để giao việc cho Claude. Chat mở trong VS Code cũng hiện ở đây.")); $("c-list").append(d);
+    }
+    if (!this.rows.length || q) return note("c-note", "");
     const run = this.rows.filter((c) => c.state === "run").length, wait = this.rows.filter((c) => c.state === "wait").length;
-    note("c-note", !this.rows.length ? "Chưa có chat Claude Code nào trên máy này."
-      : [run ? `${run} chat đang chạy` : "Không có chat nào đang chạy", wait ? `${wait} chat chờ bạn trả lời` : ""].filter(Boolean).join(", "));
+    note("c-note", [run ? `${run} chat đang chạy` : "Không có chat nào đang chạy", wait ? `${wait} chat chờ bạn trả lời` : ""].filter(Boolean).join(", "));
   },
   row(c) {
-    const b = el("button"), said = c.state === "run" && c.doing ? c.doing : c.say;
-    b.append(el("b", "", c.name), pill(c.open && this.unseen.has(c.id) && c.state === "done" ? "new" : c.state),
-      el("small", "", `${c.folder}, ${c.state === "run" ? "chạy được " + lasted(this.now - c.since) : ago(this.now, c.at)}`));
-    if (said) b.append(el("span", "say", said));
+    const b = el("button"), said = c.state === "run" && c.doing ? c.doing : c.say, foot = el("span", "foot"), state = c.open && this.unseen.has(c.id) && c.state === "done" ? "new" : c.state;
+    b.append(el("b", "", c.name)); if (said) b.append(el("span", "say", said));
+    if (state !== "done") foot.append(pill(state));      // xong rồi là chuyện thường, chỉ gắn nhãn cho chat cần để ý
+    foot.append(el("small", "", `${c.folder}, ${c.state === "run" ? "chạy được " + lasted(this.now - c.since) : ago(this.now, c.at)}`)); b.append(foot);
     b.addEventListener("click", () => this.open(c.id)); return b;
   },
   /** Đang mở danh sách thì máy báo ngay khi có thay đổi. */
   async list() {
-    openSheet("chats"); this.drawList(); if (!this.rows.length) note("c-note", "Đang tìm các chat…");
+    openSheet("chats"); $("c-find").value = ""; this.drawList(); if (!this.mark) note("c-note", "Đang tìm các chat…");
     const ctl = this.ctl = new AbortController(); let mark = "";
     while (this.ctl === ctl) {
       const got = await this.ask(ctl, `chats?wait=1&mark=${mark}`, "c-note"); if (!got) continue;
@@ -869,7 +915,7 @@ Object.assign(chat, {
     let have = 0, mark = "", steps = null;
     while (this.ctl === ctl) {
       const got = await this.ask(ctl, `chat?id=${id}&have=${have}&mark=${encodeURIComponent(mark)}`, "c-state"); if (!got) continue;
-      const low = !have || this.stick || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+      const fresh = !have, low = fresh || this.stick || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
       if (got.size - got.items.length !== have) { box.replaceChildren(live); steps = null; }
       if (box.childElementCount === 1 && got.cut) live.before(el("p", "note", "Phần cũ hơn chỉ xem được trên máy"));
       for (const i of got.items) {
@@ -877,9 +923,12 @@ Object.assign(chat, {
         if (!steps) live.before(steps = stepBox()); steps.add(id, i);
       }
       have = got.size; mark = got.mark; this.stick = false; this.head(got); this.drawLive(live, got); this.drawAuto(live, got.auto);
-      if (low) box.scrollTop = box.scrollHeight;
+      if (low) box.scrollTop = box.scrollHeight; else if (have && got.items.length && !fresh) $("c-down").lastElementChild.hidden = false;
+      this.jump();
     }
   },
+  /** Nút về cuối chỉ hiện khi đã kéo lên xa. */
+  jump() { const b = $("c-log"), far = b.scrollHeight - b.scrollTop - b.clientHeight > 160; $("c-down").hidden = !far; if (!far) $("c-down").lastElementChild.hidden = true; },
   /** Phần đang diễn ra: chữ Claude đang viết, tin vừa gửi, thông báo. */
   drawLive(live, c) {
     const l = c.live, out = [];
@@ -889,6 +938,7 @@ Object.assign(chat, {
       if (l.notice) out.push(bubble({ k: "ai", t: l.notice }));
       if (l.tasks.length) out.push(el("p", "note", `Đang chạy nền: ${l.tasks.join("; ")}`));
     }
+    if (c.state === "run") { const d = el("div", "dots"); d.setAttribute("aria-hidden", "true"); d.append(el("i"), el("i"), el("i")); out.push(d); }
     live.replaceChildren(...out); this.drawAsk(l?.asks[0], l?.asks.length || 0);
   },
   /** Lượt bị gián đoạn: nói rõ khi nào máy tự chạy tiếp. */
@@ -953,9 +1003,9 @@ Object.assign(chat, {
     $("c-show").hidden = far || solo || !this.id || c.where === "other";
     // Tab ở VS Code đứng yên trong lúc điện thoại giữ chat: phải nói ra, kẻo tưởng tin nhắn không tới.
     $("c-held").hidden = c.where !== "phone";
-    $("c-held").textContent = c.shared ? "Dùng chung với VS Code: tin hiện ở cả hai nơi." : solo ? "Đang ở điện thoại. Mở khoá máy mới đưa về VS Code được."
-      : c.state === "wait" ? "Đang ở điện thoại. Bấm VS Code để đưa về và từ chối việc này."
-      : "Đang ở điện thoại, VS Code chưa hiện tin mới. " + (c.state === "run" ? "Xong mới đưa về được." : "Bấm VS Code để đưa về.");
+    $("c-held").textContent = c.shared ? "Dùng chung với VS Code, tin hiện ở cả hai nơi." : solo ? "Đang ở điện thoại. Mở khoá máy mới đưa về VS Code được."
+      : c.state === "wait" ? "Bấm VS Code thì chat về máy, việc này bị từ chối."
+      : "VS Code chưa hiện tin mới. " + (c.state === "run" ? "Xong mới đưa về được." : "Bấm VS Code để đưa về.");
     if (c.state !== "wait") $("c-text").placeholder = c.state === "run" ? "Nhắn thêm" : "Nhắn Claude";
     this.drawGo(); if (!quiet) this.drawPicks();
     if (c.where === "phone" && c.live?.ready && !this.options.commands.length && !this.loading) { this.loading = true; this.loadOptions(this.ctl).finally(() => { this.loading = false; }); }
@@ -996,7 +1046,8 @@ Object.assign(chat, {
     const o = this.options, c = this.last, now = this.chosen(), ran = c.ran || {}, held = c.where === "phone";
     const nameOf = (list, v) => list.find((x) => x.value === v)?.name || "", effort = nameOf(o.efforts, now.effort), first = o.models.find((m) => m.value === "default");
     const model = now.model === "default" ? this.modelName(first?.full) || "Model mặc định" : this.modelName(this.modelOf(c.model)?.value === now.model ? c.model : now.model);
-    $("c-now").textContent = [model, effort && `effort ${effort.toLowerCase()}`, nameOf(o.modes, now.mode)].filter(Boolean).join(", ") || "Model, effort và quyền";
+    const how = [effort && `effort ${effort.toLowerCase()}`, nameOf(o.modes, now.mode).toLowerCase()].filter(Boolean).join(", ");
+    $("c-now").textContent = model; $("c-how").textContent = how && how[0].toUpperCase() + how.slice(1);
     $("n-plan").setAttribute("aria-checked", now.mode === "plan");
     const key = JSON.stringify([o.models, o.efforts, o.modes, now, ran, c.where, c.shared, c.folder, this.id, this.setting]); if ($("o-set").key === key) return; $("o-set").key = key;
     note("s-when", held ? "Đổi ở đây có tác dụng ngay." : !this.id ? "Dùng cho chat mới này." : c.where ? "Chat đang ở VS Code. Lựa chọn có tác dụng khi bạn chuyển chat sang điện thoại." : "Có tác dụng từ tin nhắn kế tiếp.");
@@ -1213,7 +1264,7 @@ function stepBox() {
   more.addEventListener("click", () => { box.classList.toggle("all"); label(); });
   const label = () => { const n = box.querySelectorAll(".do").length - 3; more.hidden = n < 1; more.textContent = box.classList.contains("all") ? "Thu gọn" : `Xem ${n} việc trước đó`; };
   box.add = (id, i) => {
-    const d = el("div", "do"), b = el("button", "", i.t); b.type = "button"; b.setAttribute("aria-expanded", "false"); d.append(b); box.append(d); label();
+    const d = el("div", "do"), b = el("button"); b.type = "button"; b.append(el("span", "", i.t), icon("down")); b.setAttribute("aria-expanded", "false"); d.append(b); box.append(d); label();
     b.addEventListener("click", async () => {
       if (b.getAttribute("aria-expanded") === "true") { b.setAttribute("aria-expanded", "false"); return b.nextSibling?.remove(); }
       b.setAttribute("aria-expanded", "true");
@@ -1225,6 +1276,13 @@ function stepBox() {
     });
   };
   return box;
+}
+/** Bỏ dấu để gõ "bao cao" cũng tìm ra "Báo cáo". */
+const plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
+/** Khối mã trong câu trả lời, có nút chép. */
+function codeBox(text) {
+  const d = el("div", "code"), b = el("button", "", "Chép"); b.type = "button"; d.append(el("pre", "", text), b);
+  b.addEventListener("click", async () => { b.textContent = (await copyOut(text)) ? "Đã chép" : "Không chép được"; setTimeout(() => { b.textContent = "Chép"; }, 1500); }); return d;
 }
 function icon(name) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + name); s.append(u); return s; }
 function doc(name, tag = "span") { const d = el(tag, "doc"); d.append(icon("clip"), el("span", "", name)); return d; }
@@ -1244,10 +1302,11 @@ function bubble(i) {
 }
 /** Chữ đậm, mã và liên kết trong một dòng. */
 function inline(node, text) {
-  for (const p of text.split(/(`[^`\n]+`|\*\*[^\n]+?\*\*|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\/[^\s)<>]+)/)) {
+  for (const p of text.split(/(`[^`\n]+`|\*\*[^\n]+?\*\*|\*[^*\s](?:[^*\n]*[^*\s])?\*(?!\w)|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\/[^\s)<>]+)/)) {
     if (!p) continue; const link = p.match(/^\[(.+)\]\((.+)\)$/) || (/^https?:/.test(p) && [p, p, p]);
     if (/^`.+`$/.test(p)) node.append(el("code", "", p.slice(1, -1)));
     else if (/^\*\*.+\*\*$/.test(p)) { const b = el("b"); inline(b, p.slice(2, -2)); node.append(b); }
+    else if (/^\*[^*]+\*$/.test(p)) node.append(el("i", "", p.slice(1, -1)));
     else if (link && /^https?:/.test(link[2])) { const a = el("a", "", link[1]); a.href = link[2]; a.target = "_blank"; a.rel = "noopener noreferrer"; node.append(a); }
     else node.append(link ? link[1] : p);
   }
@@ -1257,11 +1316,12 @@ function rich(text) {
   const out = [], lines = text.split("\n"); let para = [];
   const flushPara = () => { if (para.length) out.push(inline(el("p"), para.join("\n"))); para = []; };
   for (let i = 0; i < lines.length; i++) {
-    const l = lines[i], m = l.match(/^\s*(?:[-*]|\d+\.)\s+(.*)/);
+    const l = lines[i], m = l.match(/^(\s*)(?:[-*]|(\d+)\.)\s+(.*)/);
     if (/^\s*```/.test(l)) {
       flushPara(); const code = []; while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
-      out.push(el("pre", "", code.join("\n")));
-    } else if (/^#{1,6} /.test(l)) { flushPara(); out.push(inline(el("h4"), l.replace(/^#+ /, ""))); }
+      out.push(codeBox(code.join("\n")));
+    } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { flushPara(); out.push(el("hr")); }
+    else if (/^#{1,6} /.test(l)) { flushPara(); out.push(inline(el("h4"), l.replace(/^#+ /, ""))); }
     else if (/^\s*\|.*\|\s*$/.test(l)) {
       flushPara(); const t = el("table"), w = el("div", "wide"); let head = true; i--;
       while (++i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
@@ -1270,7 +1330,8 @@ function rich(text) {
       }
       i--; w.append(t); out.push(w);
     } else if (m) {
-      flushPara(); let u = out[out.length - 1]; if (u?.tagName !== "UL") out.push(u = el("ul")); u.append(inline(el("li"), m[1]));
+      flushPara(); const tag = m[2] ? "ol" : "ul"; let u = out[out.length - 1]; if (u?.tagName !== tag.toUpperCase()) out.push(u = el(tag));
+      const li = inline(el("li", m[1].length > 1 ? "in" : ""), m[3]); if (m[2]) li.value = +m[2]; u.append(li);
     } else if (!l.trim()) flushPara(); else para.push(l);
   }
   flushPara(); return out;
@@ -1296,6 +1357,9 @@ $("k-q").addEventListener("input", () => chat.drawFind());
 $("n-plan").addEventListener("click", () => chat.planFirst());
 $("s-auto").addEventListener("click", () => chat.pick("auto", !chat.chosen().auto));
 $("c-new").addEventListener("click", () => chat.open(null));
+$("c-find").addEventListener("input", () => chat.drawList());
+$("c-log").addEventListener("scroll", () => chat.jump(), { passive: true });
+$("c-down").addEventListener("click", () => { const b = $("c-log"); b.scrollTo({ top: b.scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); });
 for (const k of ["c-show", "c-far"]) $(k).addEventListener("click", () => chat.bring("show"));
 $("c-back").addEventListener("click", () => chat.list());
 $("c-close").addEventListener("click", closeSheets);
@@ -1333,11 +1397,11 @@ async function openFolder(to) {
     $("f-list").replaceChildren(...files.map((f) => {
       const li = document.createElement("li"), b = document.createElement("button");
       const name = document.createElement("b"), info = document.createElement("small");
-      name.textContent = f.name; info.textContent = f.dir ? "›" : mb(f.size); b.append(name, info); li.append(b);
+      name.textContent = f.name; info.textContent = f.dir ? "" : mb(f.size); b.append(icon(f.dir ? "file" : "doc"), name, f.dir ? icon("go") : info); li.append(b); if (f.dir) b.className = "dir";
       b.addEventListener("click", () => (f.dir ? openFolder([...to, f.name]) : getFile([...to, f.name].join("/"), f)));
       return li;
     }));
-    if (!files.length) $("f-list").textContent = "Thư mục trống.";
+    if (!files.length) { const d = el("li", "empty"); d.append(icon("file"), el("b", "", "Thư mục trống")); $("f-list").append(d); }
     $("f-list").scrollTop = 0;
   } catch (err) { say2(say(err)); }
 }

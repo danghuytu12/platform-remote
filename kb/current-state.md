@@ -17,7 +17,8 @@
 - Chat **chưa dùng chung**, đang chạy dở ở VS Code: mở đúng tab, người dùng nhìn hình rồi mới bấm Gửi (`kb/decisions/2026-12-28-nhan-vao-chat-claude.md`).
 - Khởi động lại công cụ làm dừng các chat đang chạy từ điện thoại: xem có chat nào đang chạy trước khi khởi động lại. Đừng cài hay khởi động lại công cụ từ một chat đang chạy ở điện thoại: chat đó nằm trong công cụ nên bị tắt giữa chừng. Làm từ VS Code.
 - Tiện ích `claude-code-harness` của người dùng tự đồng ý khi Claude sửa tệp, kể cả ở chế độ "Hỏi trước khi làm".
-- Giao diện theo màu Manchester United: đỏ cho khung và nút chính, vàng cho thứ đang bật, nền đen, màn đăng nhập có cổ áo chữ V. Không dùng huy hiệu câu lạc bộ. Màu đặt ở đầu `web/style.css`.
+- Giao diện sửa lại ngày 2026-12-28: tấm trượt vuốt xuống để đóng, **Khoá máy** và **Đăng xuất** phải chạm hai lần, giữ phím mũi tên hoặc ⌫ thì lặp, ô tìm chat, nút về tin mới nhất, nút chép mã. Đã thử bằng iPhone giả lập với dữ liệu giả, chưa thử trên iPhone thật.
+- Giao diện theo màu Manchester United: đỏ cho thanh nút dưới và nút chính, vàng cho thứ đang bật, nền đen, màn đăng nhập có cổ áo chữ V. Không dùng huy hiệu câu lạc bộ. Màu đặt ở đầu `web/style.css`.
 - Tắt màn hình ở bàn trong lúc dùng từ điện thoại: đã viết nhưng **đang tắt** (`HIDE_SCREENS = False` trong `server.py`) vì GNOME trên máy thật bị sập khi dùng.
 - Hai màn hình được quay cùng lúc khi đang xem, nên chuyển màn không phải mở lại phiên. Thao tác được gửi song song tối đa 4 gói, máy xếp lại đúng thứ tự.
 - Khi máy khoá, điện thoại phải nhập mật khẩu Ubuntu, và màn hình ở bàn mở theo.
