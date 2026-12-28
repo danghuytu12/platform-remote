@@ -26,7 +26,9 @@ Máy Ubuntu này đã có sẵn mọi thứ công cụ cần.
    Safari sẽ báo "Kết nối này không riêng tư" vì chứng chỉ do chính máy bạn tạo ra.
    Bấm **Hiển thị chi tiết**, rồi **truy cập trang web này**.
 
-4. Nhập mật khẩu ở bước 2.
+4. Nhập mật khẩu ở bước 2. Đánh dấu **Nhớ điện thoại này 30 ngày** nếu không muốn nhập lại, kể cả khi công cụ chạy lại.
+   Chỉ nên chọn trên điện thoại của bạn và có khoá màn hình. **Thêm → Đăng xuất** thì điện thoại đó bị quên;
+   đổi mật khẩu thì mọi điện thoại bị quên.
 
 Những lần sau chỉ cần `./server.py`. Dừng bằng `Ctrl+C`.
 
@@ -55,7 +57,7 @@ Tailscale tạo một mạng riêng, được mã hoá, chỉ gồm các thiết
    cạnh máy Ubuntu và chọn **Disable Key Expiry**.
 
 Gói Personal miễn phí chỉ dành cho việc cá nhân, không dùng cho công việc kinh doanh. Mạng quá yếu thì chọn **Thêm → Nhẹ mạng**.
-Mất iPhone thì xoá nó khỏi trang quản lý ở bước 5, rồi đổi mật khẩu công cụ.
+Mất iPhone thì xoá nó khỏi trang quản lý ở bước 5, rồi đổi mật khẩu công cụ ngay, nhất là khi đã chọn nhớ điện thoại đó.
 
 ## Tự chạy (không bắt buộc)
 
@@ -66,25 +68,42 @@ Mất iPhone thì xoá nó khỏi trang quản lý ở bước 5, rồi đổi m
 
 ## Cách điều khiển
 
-| Trên iPhone | Trên máy Ubuntu |
+**Cầm dọc:** hình ở trên, bàn di ở dưới, dùng cùng lúc.
+
+| Trên hình | Trên máy Ubuntu |
 |---|---|
-| Chạm | Bấm chuột trái |
+| Chạm khi hình đang nhỏ | Chỉ phóng to chỗ đó, chưa bấm gì |
+| Chạm khi đã phóng to | Bấm chuột trái |
 | Giữ rồi thả, hoặc chạm hai ngón | Bấm chuột phải |
 | Giữ rồi kéo | Kéo thả, bôi đen chữ |
+| Kéo một ngón | Xem chỗ khác khi đã phóng to, nếu chưa thì cuộn trang |
 | Kéo hai ngón | Cuộn trang |
 | Chụm hai ngón | Phóng to, thu nhỏ |
-| Kéo một ngón, chế độ **Chạm** | Di chuyển vùng nhìn khi đã phóng to, nếu chưa thì cuộn trang |
-| Kéo một ngón, chế độ **Bàn di** | Di chuyển con trỏ, hợp khi cần bấm chỗ nhỏ |
+
+| Trên bàn di | Trên máy Ubuntu |
+|---|---|
+| Kéo | Di chuyển con trỏ. Kéo chậm thì đi từng chút, kéo nhanh thì đi xa |
+| Chạm, hoặc nút **Chuột trái** | Bấm chuột trái tại con trỏ |
+| Giữ rồi thả, hoặc nút **Chuột phải** | Bấm chuột phải tại con trỏ |
+| Giữ **Chuột trái**, ngón kia kéo trên bàn di | Kéo thả |
+| Kéo trên cột **Cuộn** | Cuộn trang |
+
+Con trỏ đang khuất ngoài hình thì lần chạm đầu trên bàn di chỉ đưa hình về chỗ con trỏ, để bạn không bấm nhầm chỗ không thấy.
+Bấm **Bàn di** để ẩn hoặc hiện bàn di.
+
+**Xoay ngang:** hình lớn nhất, không có ô bàn di riêng. Bấm **Bàn di** thì cả hình thành bàn di.
 
 **Phím tắt** có Esc, Tab, Ctrl, Alt, mũi tên... Bấm Ctrl rồi gõ `c` là Ctrl+C.
 
 **Ctrl, Shift, Alt kèm chuột:** bấm Ctrl một lần thì lần chạm kế tiếp là Ctrl+bấm chuột. Bấm Ctrl hai lần thì giữ luôn
 (tên phím được gạch chân), tiện để chọn nhiều tệp; bấm lần nữa để thả.
 
-**Phóng to:** nút kính lúp ở góc trên bên phải phóng to quanh con trỏ, bấm lần nữa để xem lại cả màn hình. Khi đang phóng to,
+**Phóng to:** nút kính lúp phóng to quanh con trỏ, bấm lần nữa để xem lại cả màn hình. Khi đang phóng to,
 một bản đồ nhỏ hiện ra lúc bạn di chuyển, cho biết đang xem chỗ nào.
 
-**Khi mở bàn phím,** hàng phím Esc, Tab, Ctrl... tự hiện ngay phía trên.
+**Khi mở bàn phím,** hình tự phóng to quanh con trỏ và hàng phím Esc, Tab, Ctrl... tự hiện. Đóng bàn phím thì hình trở lại như cũ.
+
+**Màn hình iPhone** không tự tắt khi đang dùng. Sau 5 phút không chạm thì iPhone tắt như bình thường.
 
 ## Ra lệnh bằng lời
 
@@ -158,4 +177,4 @@ Chức năng tắt màn hình ở bàn trong lúc dùng từ điện thoại đa
 - `tests.py`: tự kiểm tra phần mật khẩu, khoá máy, tệp và ra lệnh.
 - `web/`: trang hiện trên iPhone.
 
-Mật khẩu (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`, ngoài thư mục này.
+Mật khẩu (đã băm), danh sách điện thoại được nhớ (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`, ngoài thư mục này.

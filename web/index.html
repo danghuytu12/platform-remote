@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#da291c">
 <title>Máy Ubuntu</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<meta name="apple-mobile-web-app-title" content="Máy Ubuntu">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <svg hidden>
   <symbol id="i-kb" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M8 14.2h8"/></symbol>
   <symbol id="i-keys" viewBox="0 0 24 24"><path d="M9 9h6v6H9zM9 9H6.5A2.5 2.5 0 1 1 9 6.5zM15 9V6.5A2.5 2.5 0 1 1 17.500 9zM15 15h2.500A2.500 2.500 0 1 1 15 17.500zM9 15v2.500A2.500 2.500 0 1 1 6.500 15z"/></symbol>
-  <symbol id="i-touch" viewBox="0 0 24 24"><path d="M9 11V5.500a1.750 1.750 0 0 1 3.500 0V11l4.700 1.100a2.300 2.300 0 0 1 1.750 2.600l-.7 4.300a2.500 2.500 0 0 1-2.450 2.100h-4a3 3 0 0 1-2.400-1.200L5.600 15.200a1.700 1.700 0 0 1 2.600-2.200l.8.800z"/></symbol>
   <symbol id="i-pad" viewBox="0 0 24 24"><path d="M6 3.500 18.500 11l-5.700 1.400L10 18z"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
@@ -22,6 +23,7 @@
   <symbol id="i-text" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 15.500V6a2 2 0 0 1 2-2h9.500"/></symbol>
   <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></symbol>
   <symbol id="i-move" viewBox="0 0 24 24"><rect x="2.500" y="6" width="8" height="11" rx="1.500"/><rect x="13.500" y="6" width="8" height="11" rx="1.500"/><path d="M6.500 11.500h10m-2.500-2.500 2.500 2.500-2.500 2.500"/></symbol>
+  <symbol id="i-roll" viewBox="0 0 24 24"><path d="m7 8 5-5 5 5M7 16l5 5 5-5"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6m-5.500 5L12 5.500l5.500 5.500"/></symbol>
 </svg>
@@ -36,12 +38,18 @@
   </main>
   <button id="b-zoom" hidden aria-label="Phóng to"><svg><use href="#i-in"/></svg></button>
 
+  <section id="pad" aria-label="Bàn di" hidden>
+    <div id="pad-area"><p id="pad-hint">Kéo để đưa con trỏ tới nơi, chạm để bấm</p></div>
+    <div id="pad-roll" role="img" aria-label="Kéo lên xuống để cuộn trang"><svg><use href="#i-roll"/></svg><span>Cuộn</span></div>
+    <button id="pad-l">Chuột trái</button>
+    <button id="pad-r">Chuột phải</button>
+  </section>
   <div id="keys" hidden></div>
 
   <nav id="bar" hidden aria-label="Điều khiển">
     <button id="b-kb" aria-pressed="false"><svg><use href="#i-kb"/></svg><span>Bàn phím</span></button>
     <button id="b-keys" aria-pressed="false"><svg><use href="#i-keys"/></svg><span>Phím tắt</span></button>
-    <button id="b-mode"><svg><use href="#i-touch"/></svg><span>Chạm</span></button>
+    <button id="b-mode" aria-pressed="false"><svg><use href="#i-pad"/></svg><span>Bàn di</span></button>
     <button id="b-mon" hidden><i id="mons" aria-hidden="true"></i><span>Màn 1</span></button>
     <button id="b-voice"><svg><use href="#i-mic"/></svg><span>Nói</span></button>
     <button id="b-more" aria-expanded="false"><svg><use href="#i-more"/></svg><span>Thêm</span></button>
@@ -119,16 +127,22 @@
 
 <div id="help" class="sheet" role="dialog" aria-labelledby="h-help" hidden><div class="panel">
   <header><h2 id="h-help">Cách điều khiển</h2></header>
+  <h3>Trên hình</h3>
   <dl>
-    <dt>Chạm</dt><dd>Bấm chuột trái</dd>
+    <dt>Chạm</dt><dd>Hình đang nhỏ: phóng to chỗ đó. Đã phóng to: bấm chuột trái</dd>
     <dt>Giữ rồi thả</dt><dd>Bấm chuột phải</dd>
     <dt>Giữ rồi kéo</dt><dd>Kéo thả, bôi đen chữ</dd>
     <dt>Kéo hai ngón</dt><dd>Cuộn trang</dd>
     <dt>Chụm hai ngón</dt><dd>Phóng to, thu nhỏ</dd>
-    <dt>Kéo một ngón</dt><dd>Xem chỗ khác khi đang phóng to, nếu không thì cuộn trang</dd>
   </dl>
-  <p>Khó bấm trúng chỗ nhỏ? Bấm nút <b>Chạm</b> để đổi sang <b>Bàn di</b>: kéo một ngón để đưa con trỏ tới nơi, rồi chạm để bấm.</p>
-  <p>Bấm <b>Nói</b> để ra lệnh bằng lời, ví dụ “mở Chrome”. Việc phức tạp sẽ hỏi bạn trước khi chạy.</p>
+  <h3>Bàn di bên dưới</h3>
+  <dl>
+    <dt>Kéo</dt><dd>Đưa con trỏ tới nơi. Kéo chậm để đi từng chút</dd>
+    <dt>Chạm</dt><dd>Bấm chuột trái tại con trỏ</dd>
+    <dt>Cột Cuộn</dt><dd>Kéo lên xuống để cuộn trang</dd>
+    <dt>Giữ Chuột trái</dt><dd>Dùng ngón kia kéo trên bàn di để kéo thả</dd>
+  </dl>
+  <p>Xoay ngang điện thoại để hình lớn nhất. Khi đó nút <b>Bàn di</b> biến cả hình thành bàn di.</p>
   <p>Phím Ctrl, Shift, Alt: bấm một lần để dùng cho lần chạm kế tiếp, bấm hai lần để giữ luôn.</p>
   <button id="help-close" class="primary">Đã hiểu</button>
 </div></div>
@@ -143,6 +157,7 @@
       <input id="gate-pw" type="password" autocomplete="current-password" aria-label="Mật khẩu" autocapitalize="off">
       <button type="button" id="gate-eye" aria-pressed="false">Hiện</button>
     </div>
+    <label class="check" id="gate-keep" hidden><input id="gate-nho" type="checkbox"> Nhớ điện thoại này 30 ngày</label>
     <p id="gate-err" role="alert" hidden></p>
     <button id="gate-go" class="primary" hidden>Đăng nhập</button>
   </form>

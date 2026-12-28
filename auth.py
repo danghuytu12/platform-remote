@@ -13,11 +13,17 @@ import unicodedata
 
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"   # bỏ ký tự dễ nhầm: i l o 0 1
 SESSION_HOURS = 12
+REMEMBER_DAYS = 30     # khi người dùng chọn "Nhớ điện thoại này"
+REMEMBER_MAX = 10      # nhớ nhiều nhất chừng này điện thoại
 MIN_LENGTH = 8
 
 
 def _hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1).hex()
+
+
+def _digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def write_private(path, data):
@@ -89,7 +95,8 @@ class Throttle:
 class Sessions:
     def __init__(self, path):
         self.path, self.stamp = path, None
-        self.tokens, self.lock = {}, threading.Lock()
+        self.phones_file = path.with_name("phones.json")
+        self.tokens, self.phones, self.lock = {}, {}, threading.Lock()
         self._reload()
 
     def _reload(self):
@@ -101,6 +108,23 @@ class Sessions:
                 with open(self.path) as f:
                     self.cfg = json.load(f)
                 self.stamp, self.tokens = stamp, {}
+                self.phones = self._load_phones()
+
+    # Điện thoại được nhớ: chỉ lưu bản băm của mã phiên, kèm muối của mật khẩu lúc đó.
+    # Đổi mật khẩu thì muối đổi theo, nên mọi điện thoại đã nhớ tự hết hiệu lực.
+    def _load_phones(self):
+        try:
+            data = json.loads(self.phones_file.read_text())
+            if data["for"] != self.cfg["salt"]:
+                return {}
+            return {str(k): float(v) for k, v in data["phones"].items()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {}
+
+    def _save_phones(self):
+        tmp = self.phones_file.with_suffix(".tmp")
+        write_private(tmp, json.dumps({"for": self.cfg["salt"], "phones": self.phones}))
+        os.replace(tmp, self.phones_file)
 
     def check_password(self, password):
         self._reload()
@@ -109,22 +133,34 @@ class Sessions:
                     else password.strip().lower())
         return hmac.compare_digest(_hash(password, bytes.fromhex(cfg["salt"])), cfg["hash"])
 
-    def create(self):
+    def create(self, remember=False):
         token = secrets.token_urlsafe(32)
         with self.lock:
             now = time.time()
-            self.tokens = {t: e for t, e in self.tokens.items() if e > now}
-            self.tokens[token] = now + SESSION_HOURS * 3600
+            if remember:
+                keep = sorted(((e, k) for k, e in self.phones.items() if e > now), reverse=True)
+                self.phones = {k: e for e, k in keep[:REMEMBER_MAX - 1]}
+                self.phones[_digest(token)] = now + REMEMBER_DAYS * 86400
+                self._save_phones()
+            else:
+                self.tokens = {t: e for t, e in self.tokens.items() if e > now}
+                self.tokens[token] = now + SESSION_HOURS * 3600
         return token
+
+    def remembered(self, token):
+        with self.lock:
+            return self.phones.get(_digest(token), 0) > time.time()
 
     def valid(self, token):
         self._reload()
         with self.lock:
-            return self.tokens.get(token, 0) > time.time()
+            return max(self.tokens.get(token, 0), self.phones.get(_digest(token), 0)) > time.time()
 
     def drop(self, token):
         with self.lock:
             self.tokens.pop(token, None)
+            if self.phones.pop(_digest(token), None):
+                self._save_phones()
 
 
 # --- Mật khẩu Ubuntu (PAM): cùng cách màn hình khoá của máy kiểm tra ------------

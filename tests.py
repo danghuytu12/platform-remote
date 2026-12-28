@@ -85,6 +85,34 @@ class AuthTest(unittest.TestCase):
         self.sessions.drop(t)
         self.assertFalse(self.sessions.valid(t))
 
+    def test_remembered_phone_survives_restart(self):
+        t, short = self.sessions.create(remember=True), self.sessions.create()
+        again = auth.Sessions(self.file)
+        self.assertTrue(again.valid(t) and again.remembered(t))
+        self.assertFalse(again.valid(short))
+        self.assertFalse(again.valid(""))
+        saved = self.sessions.phones_file
+        self.assertNotIn(t, saved.read_text())
+        self.assertEqual(stat.S_IMODE(saved.stat().st_mode), 0o600)
+        again.drop(t)                                       # đăng xuất thì quên hẳn
+        self.assertFalse(auth.Sessions(self.file).valid(t))
+
+    def test_new_password_forgets_phones(self):
+        t = self.sessions.create(remember=True)
+        auth.set_password(self.file, "Mèo Con 88 xinh")
+        self.assertFalse(self.sessions.valid(t))            # lúc công cụ đang chạy
+        self.assertFalse(auth.Sessions(self.file).valid(t))  # và sau khi chạy lại
+
+    def test_remembered_phones_expire_and_are_limited(self):
+        old = self.sessions.create(remember=True)
+        self.sessions.phones[auth._digest(old)] = time.time() - 1
+        self.assertFalse(self.sessions.valid(old))
+        many = [self.sessions.create(remember=True) for _ in range(auth.REMEMBER_MAX + 3)]
+        self.assertEqual(len(self.sessions.phones), auth.REMEMBER_MAX)
+        self.assertTrue(self.sessions.valid(many[-1]))
+        self.sessions.phones_file.write_text("hỏng")
+        self.assertFalse(auth.Sessions(self.file).valid(many[-1]))
+
     def test_throttle(self):
         now = [0]
         t = auth.Throttle(clock=lambda: now[0])

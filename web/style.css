@@ -23,10 +23,11 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 
 /* ---------- Màn hình Ubuntu và thanh điều khiển ---------- */
 #app { position: fixed; left: 0; right: 0; top: var(--vt); height: var(--vh); display: grid;
-  grid-template: "stage" 1fr "keys" auto "bar" auto / 100%; background: var(--red);
+  grid-template: "stage" 1fr "pad" auto "keys" auto "bar" auto / 100%; background: var(--red);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 #stage { grid-area: stage; min-height: 0; position: relative; overflow: hidden; touch-action: none; background: var(--black); }
 #screen { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.glide #screen, .glide #cursor { transition: transform .2s ease-out; }
 #cursor { position: absolute; left: 0; top: 0; width: 18px; height: 24px; pointer-events: none;
   background: var(--red); clip-path: polygon(0 0, 0 78%, 28% 60%, 50% 100%, 66% 92%, 46% 54%, 84% 54%); }
 #ring { position: absolute; width: 72px; height: 72px; margin: -36px 0 0 -36px; border-radius: 50%;
@@ -36,12 +37,23 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .dot { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; pointer-events: none;
   background: var(--red); opacity: .7; animation: dot .35s ease-out forwards; }
 @keyframes dot { from { transform: scale(.3); } to { transform: scale(1.15); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .dot { animation-timing-function: steps(1, end); } }
+@media (prefers-reduced-motion: reduce) { .glide #screen, .glide #cursor { transition: none; } .dot { animation-timing-function: steps(1, end); } }
 #map { position: absolute; left: 10px; top: 10px; border-radius: 4px; pointer-events: none; box-shadow: 0 0 0 1px #fff5; }
 #toast { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: 92%;
   padding: 8px 14px; border-radius: 10px; background: var(--panel); font-size: 15px; pointer-events: none; }
 #b-zoom { grid-area: stage; justify-self: end; align-self: start; margin: 10px; width: 48px; height: 48px; padding: 0;
   display: grid; place-items: center; border-radius: 50%; background: var(--panel); z-index: 1; }
+
+/* ---------- Bàn di dưới hình (cầm dọc) ---------- */
+#pad { grid-area: pad; height: clamp(190px, calc(var(--vh) * .36), 300px); display: grid; gap: 6px; padding: 8px 8px 2px;
+  grid-template: "area area roll" 1fr "left right roll" 52px / 1fr 1fr 54px; }
+#pad-area, #pad-roll { background: var(--panel); border-radius: 14px; touch-action: none; display: grid; place-items: center; }
+#pad-area { grid-area: area; }
+#pad-hint { max-width: 22ch; text-align: center; color: var(--dim); pointer-events: none; }
+#pad-roll { grid-area: roll; align-content: center; gap: 6px; font-size: 13px; }
+#pad-l, #pad-r { padding: 0; white-space: nowrap; border-radius: 14px; font-weight: 600; background: var(--panel); touch-action: none; }
+#pad-l { grid-area: left; } #pad-r { grid-area: right; }
+#pad .down { background: var(--on); color: var(--black); }
 
 #bar { grid-area: bar; display: flex; padding: 4px 4px max(4px, env(safe-area-inset-bottom)); }
 #bar button { flex: 1 1 0; min-width: 0; min-height: 54px; padding: 4px 0; background: none; font-size: 12px; font-weight: 500; white-space: nowrap;
@@ -57,11 +69,17 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 #keys::-webkit-scrollbar { display: none; }
 #keys button { flex: none; min-width: 46px; padding: 0 12px; font-size: 15px; }
 #keys [aria-pressed="true"] { background: var(--on); color: var(--black); }
+/* Cầm dọc, không gõ chữ: đủ chỗ nên bày hết phím, khỏi phải kéo ngang đi tìm. */
+#keys.all { flex-wrap: wrap; } #keys.all button { flex: 1 1 auto; min-width: 15%; padding: 0 8px; }
 button[data-lock] { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
 /* Ô nhận chữ: phải có thật trên trang thì iPhone mới mở bàn phím, nhưng không cần nhìn thấy. */
 #typer { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0;
   opacity: 0; font-size: 16px; resize: none; pointer-events: none; }
 
+@media (orientation: portrait) {
+  #b-zoom { align-self: end; }                        /* vừa tầm ngón cái */
+  #toast { bottom: 14px; max-width: calc(100% - 140px); text-align: center; }
+}
 /* iPhone xoay ngang: dồn nút sang phải để dành chiều cao cho màn hình. */
 @media (orientation: landscape) and (max-height: 500px) {
   #app:not(.typing) { grid-template: "stage bar" 1fr "keys bar" auto / 1fr 76px; }
@@ -77,6 +95,7 @@ button[data-lock] { text-decoration: underline; text-decoration-thickness: 3px; 
   padding: 18px 18px max(18px, env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; }
 .panel header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
 .panel h2 { font-size: 22px; line-height: 1.2; font-weight: 800; }
+.panel h3 { font-size: 17px; font-weight: 700; margin-bottom: -6px; }
 .panel p { color: var(--dim); } .panel p b { color: var(--text); }
 .x { width: 44px; padding: 0; display: grid; place-items: center; border-radius: 50%; flex: none; }
 .tiles, .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -124,6 +143,7 @@ summary { min-height: 44px; display: flex; align-items: center; color: var(--dim
 #f-list button { width: 100%; display: flex; justify-content: space-between; gap: 12px; align-items: center; color: var(--text);
   text-align: left; background: none; border-radius: 0; border-bottom: 1px solid var(--key); padding: 8px 2px; }
 #f-list b { font-weight: 500; overflow-wrap: anywhere; } #f-list small { color: var(--dim); white-space: nowrap; }
+#help-close { position: sticky; bottom: 0; box-shadow: 0 18px 0 14px var(--panel); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 18px; }
 dt { font-weight: 600; } dd { margin: 0; color: var(--dim); }
 
@@ -137,6 +157,7 @@ dt { font-weight: 600; } dd { margin: 0; color: var(--dim); }
 #gate-form { width: min(380px, 100%); display: grid; gap: 16px; }
 #gate h1 { font-size: 38px; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; }
 #gate #gate-err { padding: 10px 14px; border-radius: 10px; background: #8c140b; font-weight: 600; }
+#gate-keep input { accent-color: var(--black); }
 #gate .primary { background: var(--black); } #gate .primary:active { background: var(--key); }
 #gate #gate-field { background: var(--text); color: var(--black); border-color: var(--text); }
 #gate-field { display: flex; align-items: center; }

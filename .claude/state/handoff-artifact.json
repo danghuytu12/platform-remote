@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "legacy_version": "1.0.0",
   "artifactType": "structured-handoff",
-  "timestamp": "2026-12-28T02:54:35Z",
+  "timestamp": "2026-12-28T04:43:31Z",
   "sessionId": "",
   "previous_state": {
     "summary": "Before compaction: no active WIP tasks detected",
@@ -22,13 +22,13 @@
   "failed_checks": null,
   "decision_log": [
     {
-      "timestamp": "2026-12-28T02:54:35Z",
+      "timestamp": "2026-12-28T04:43:31Z",
       "actor": "pre-compact-save",
       "decision": "canonical_handoff_artifact_written",
       "rationale": "Persist a stable JSON artifact in .claude/state for long-running session handoff."
     },
     {
-      "timestamp": "2026-12-28T02:54:35Z",
+      "timestamp": "2026-12-28T04:43:31Z",
       "actor": "pre-compact-save",
       "decision": "legacy_snapshot_mirrored",
       "rationale": "Keep precompact-snapshot.json for backward compatibility with older hooks."

@@ -40,6 +40,7 @@ STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/icon.png": ("icon.png", "image/png"),
 }
 TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 MAX_BODY = 256 * 1024
@@ -244,11 +245,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.guarded(("login", self.client_address[0]),
                         lambda: self.app.sessions.check_password(pw), "Mật khẩu chưa đúng."):
             log.info("%s đã đăng nhập", self.client_address[0])
-            self.reply(200, {"ok": True}, headers=[("Set-Cookie", self.new_cookie())])
+            self.reply(200, {"ok": True}, headers=[("Set-Cookie", self.new_cookie(data.get("remember") is True))])
 
-    def new_cookie(self):
-        return (f"phien={self.app.sessions.create()}; Path=/; HttpOnly; Secure; "
-                f"SameSite=Strict; Max-Age={auth.SESSION_HOURS * 3600}")
+    def new_cookie(self, remember):
+        age = auth.REMEMBER_DAYS * 86400 if remember else auth.SESSION_HOURS * 3600
+        return (f"phien={self.app.sessions.create(remember)}; Path=/; HttpOnly; Secure; "
+                f"SameSite=Strict; Max-Age={age}")
 
     def post_logout(self, _):
         self.app.sessions.drop(self.token())
@@ -428,10 +430,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if why := auth.weakness(new):
             return self.error(400, why)
+        remember = self.app.sessions.remembered(self.token())
         auth.set_password(self.app.sessions.path, new)
         self.app.sessions.check_password(new)      # nạp mật khẩu mới, mọi phiên cũ hết hiệu lực
         log.info("%s đã đổi mật khẩu", self.client_address[0])
-        self.reply(200, {"ok": True}, headers=[("Set-Cookie", self.new_cookie())])
+        self.reply(200, {"ok": True}, headers=[("Set-Cookie", self.new_cookie(remember))])
 
 
 class Server(ThreadingHTTPServer):

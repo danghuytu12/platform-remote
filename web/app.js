@@ -8,7 +8,9 @@ const store = {
 };
 
 let quality = QUALITY[store.get("net", "auto")] ? store.get("net", "auto") : "auto";
-let trackpad = store.get("bandi", "0") === "1";
+// Cầm dọc: bàn di là ô riêng dưới hình. Xoay ngang: không đủ chỗ, nên cả hình thành bàn di khi bật.
+const tall = matchMedia("(orientation: portrait)");
+let padTall = store.get("bandi-doc", "1") === "1", padWide = store.get("bandi", "0") === "1";
 let monitors = [], monitor = null, hiding = false;
 
 // ---------- Gọi máy Ubuntu ----------
@@ -60,9 +62,9 @@ let gate = "wait";
 function showGate(kind, error) {
   const g = GATES[kind], changed = gate !== kind;
   gate = kind; stopFrames(); closeKeyboard(); closeSheets(); toast("");
-  $("gate").hidden = false; $("bar").hidden = $("keys").hidden = $("b-zoom").hidden = true;
+  $("gate").hidden = false; $("bar").hidden = $("b-zoom").hidden = true; panels(); awake(false);
   $("gate-title").textContent = g.title || "Máy Ubuntu"; $("gate-text").textContent = g.text; showPw(false);
-  $("gate-field").hidden = !g.pw; if (changed) $("gate-pw").value = "";
+  $("gate-field").hidden = !g.pw; $("gate-keep").hidden = kind !== "login"; if (changed) $("gate-pw").value = "";
   $("gate-pw").autocomplete = kind === "login" ? "current-password" : "off";
   $("gate-go").hidden = !g.go; $("gate-go").textContent = g.go || ""; $("gate-go").disabled = false;
   $("gate-err").hidden = !error; $("gate-err").textContent = error || "";
@@ -96,13 +98,15 @@ async function resumeSoon() {
 function showPw(on) {
   $("gate-pw").type = on ? "text" : "password"; $("gate-eye").textContent = on ? "Ẩn" : "Hiện"; $("gate-eye").setAttribute("aria-pressed", on);
 }
+$("gate-nho").checked = store.get("nho", "0") === "1";
 $("gate-eye").addEventListener("click", () => showPw($("gate-pw").type === "password"));
 $("gate-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const password = $("gate-pw").value, kind = gate;
   $("gate-go").disabled = true; $("gate-go").textContent = "Đang kiểm tra…"; showPw(false); $("gate-err").hidden = true;
   try {
-    if (kind === "login" || kind === "locked") await api(kind === "login" ? "login" : "unlock", { password });
+    if (kind === "login") { const remember = $("gate-nho").checked; store.set("nho", +remember); await api("login", { password, remember }); }
+    else if (kind === "locked") await api("unlock", { password });
     $("gate-pw").value = ""; $("gate-pw").blur();
     await connect();
   } catch (err) {
@@ -122,9 +126,9 @@ async function connect(want) {
     const i = monitors.findIndex((m) => m.id === monitor);
     $("b-mon").hidden = $("m-move").hidden = monitors.length < 2; $("b-mon").lastElementChild.textContent = `Màn ${i + 1}`;
     $("mons").replaceChildren(...monitors.map((m, k) => { const b = document.createElement("b"); b.className = k === i ? "on" : ""; return b; }));
-    gate = null; $("gate").hidden = true; $("bar").hidden = $("b-zoom").hidden = false; showKeys();
+    gate = null; $("gate").hidden = true; $("bar").hidden = $("b-zoom").hidden = false; panels(); awake(true);
     startFrames(); if (sound.on) sound.run();
-    if (store.get("daxem", "0") === "0") openSheet("help");
+    if (store.get("daxem", "0") !== "2") openSheet("help");
   } catch (err) { handle(err); }
 }
 function handle(err) {
@@ -251,8 +255,9 @@ const pointer = { x: 0.5, y: 0.5 };                        // vị trí con tr�
 function draw(bmp, w, h) {
   // Khung vẽ luôn theo cỡ thật của màn hình, nên đổi độ nét giữa chừng không làm vùng nhìn nhảy.
   if (view.w !== w || view.h !== h) {
+    const near = view.w && zoomed();     // đang phóng to thì sang màn kia vẫn phóng to
     canvas.width = view.w = w; canvas.height = view.h = h;
-    measure(); view.z = view.fit; place();
+    measure(); if (near) closeUp(); else { view.z = view.fit; place(); }
   }
   ctx.drawImage(bmp, 0, 0, w, h); bmp.close(); if (!$("map").hidden) drawMap();
 }
@@ -271,12 +276,21 @@ function drawMap() {
   c.drawImage(canvas, x / k, y / k, vw / k, vh / k, x, y, vw, vh);
   c.strokeStyle = "#fbe122"; c.lineWidth = 2; c.strokeRect(x + 1, y + 1, vw - 2, vh - 2);
 }
-/** Phóng tới mức đọc được chữ quanh con trỏ, hoặc thu về cả màn hình. */
-$("b-zoom").addEventListener("click", () => {
-  if (zoomed()) { view.z = view.fit; place(); return; }
-  view.z = Math.max(view.fit * 2, Math.min(stage.clientHeight / view.h, view.fit * 3.2));
-  view.x = stage.clientWidth / 2 - pointer.x * view.w * view.z; view.y = stage.clientHeight / 2 - pointer.y * view.h * view.z;
+/** Mức phóng đủ để đọc chữ và bấm trúng bằng ngón tay. */
+const closeZ = () => Math.min(Math.max(0.6, view.fit * 1.6), view.fit * 4);
+/** Đổi mức phóng mà điểm p trên khung nhìn đứng yên tại chỗ. */
+function zoomAt(p, z) {
+  const k = z / view.z; view.x = p.x - (p.x - view.x) * k; view.y = p.y - (p.y - view.y) * k; view.z = z; place();
+}
+/** Phóng to và đưa con trỏ vào giữa khung nhìn. */
+function closeUp() {
+  view.z = closeZ(); view.x = stage.clientWidth / 2 - pointer.x * view.w * view.z; view.y = stage.clientHeight / 2 - pointer.y * view.h * view.z;
   place(); showMap();
+}
+let glideTimer;
+function glide() { stage.classList.add("glide"); clearTimeout(glideTimer); glideTimer = setTimeout(() => stage.classList.remove("glide"), 220); }
+$("b-zoom").addEventListener("click", () => {
+  glide(); if (zoomed()) { view.z = view.fit; place(); } else closeUp();
 });
 function measure() { view.fit = Math.min(stage.clientWidth / view.w, stage.clientHeight / view.h) || 1; }
 const clampAxis = (pos, size, room) => (size <= room ? (room - size) / 2 : Math.min(0, Math.max(room - size, pos)));
@@ -287,22 +301,25 @@ function place() {
   canvas.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`;
   const z = zoomed(); $("b-zoom").firstElementChild.firstElementChild.setAttribute("href", z ? "#i-out" : "#i-in");
   $("b-zoom").setAttribute("aria-label", z ? "Thu về cả màn hình" : "Phóng to"); if (!z) $("map").hidden = true;
-  $("cursor").hidden = !trackpad || !view.w;
+  $("cursor").hidden = !view.w || !(tall.matches ? padTall : padWide);
   $("cursor").style.transform =
     `translate(${view.x + pointer.x * view.w * view.z}px,${view.y + pointer.y * view.h * view.z}px)`;
 }
+const typing = () => $("app").classList.contains("typing");
 function relayout() {
   if (!view.w) return;
   const wasFit = view.z <= view.fit * 1.01;
   measure(); if (wasFit) view.z = view.fit;
-  if (trackpad || document.body.classList.contains("typing")) follow(); else place();
+  if (typing() || !$("cursor").hidden) follow(); else place();
 }
 new ResizeObserver(relayout).observe(stage);
 /** Kéo vùng nhìn theo để con trỏ luôn thấy được. */
 function follow() {
-  const px = pointer.x * view.w * view.z, py = pointer.y * view.h * view.z, edge = 40;
-  view.x = Math.min(Math.max(view.x, edge - px), stage.clientWidth - edge - px);
-  view.y = Math.min(Math.max(view.y, edge - py), stage.clientHeight - edge - py);
+  // Chừa lề rộng để luôn thấy trước chỗ con trỏ sắp tới.
+  const W = stage.clientWidth, H = stage.clientHeight, ex = Math.min(90, W / 4), ey = Math.min(90, H / 4);
+  const px = pointer.x * view.w * view.z, py = pointer.y * view.h * view.z;
+  view.x = Math.min(Math.max(view.x, ex - px), W - ex - px);
+  view.y = Math.min(Math.max(view.y, ey - py), H - ey - py);
   place();
 }
 const zoomed = () => view.z > view.fit * 1.02;
@@ -343,7 +360,6 @@ function click(button) { holdMods(); send(["b", button, true], ["b", button, fal
 
 // ---------- Cử chỉ ----------
 let g = null;   // cử chỉ đang diễn ra
-const at = (t) => { const r = stage.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; };
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 function ring(p) {
@@ -358,78 +374,135 @@ function dot(p) {
   const d = document.createElement("div"); d.className = "dot"; d.style.left = p.x + "px"; d.style.top = p.y + "px";
   d.addEventListener("animationend", () => d.remove()); stage.append(d);
 }
-const spot = () => (trackpad ? { x: view.x + pointer.x * view.w * view.z, y: view.y + pointer.y * view.h * view.z } : g.start);
+const pointerSpot = () => ({ x: view.x + pointer.x * view.w * view.z, y: view.y + pointer.y * view.h * view.z });
+/** Con trỏ có đang nằm trong phần nhìn thấy không. */
+function inSight() { const p = pointerSpot(); return p.x >= 0 && p.y >= 0 && p.x <= stage.clientWidth && p.y <= stage.clientHeight; }
+/** Bấm tại con trỏ. Con trỏ đang khuất thì chỉ đưa vùng nhìn tới đó, không bấm vào chỗ người dùng không thấy. */
+function aim() { if (inSight()) { moveTo(pointer); return true; } glide(); follow(); return false; }
+const TINY = 0.4;    // hình nhỏ hơn mức này thì ngón tay không bấm trúng được gì
 
-stage.addEventListener("touchstart", (e) => {
-  e.preventDefault(); if (gate || !view.w) return;
-  if (e.targetTouches.length === 1) {
-    const p = at(e.targetTouches[0]);
-    g = { kind: "tap", start: p, last: p };
-    g.timer = setTimeout(() => { g.kind = "hold"; ring(p); }, 450);
-  } else if (e.targetTouches.length === 2 && g && g.kind !== "drag") {
-    clearTimeout(g.timer); ring(null);
-    const [a, b] = [at(e.targetTouches[0]), at(e.targetTouches[1])];
-    if (g.kind === "scroll") { send(["s", 0, 0, true]); freeMods(); }
-    g = { kind: "two", start: mid(a, b), last: mid(a, b), d0: dist(a, b), d: dist(a, b) };
-  }
-}, { passive: false });
+/** Gắn cử chỉ cho một vùng chạm. onPad: ô bàn di riêng; far(): tay điều khiển con trỏ từ xa thay vì chạm thẳng vào chỗ cần bấm. */
+function touchArea(el, onPad, far) {
+  const at = (t) => { const r = el.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; };
+  const spot = () => (g.far ? pointerSpot() : g.start);
+  /** Đưa chuột tới chỗ sắp bấm. Trả false nếu không nên bấm. */
+  const reach = () => { if (g.far) return aim(); moveTo(toScreen(g.start)); return true; };
 
-stage.addEventListener("touchmove", (e) => {
-  e.preventDefault(); if (!g) return;
-  const p = at(e.targetTouches[0]);
-  if (e.targetTouches.length === 2) {
-    const q = at(e.targetTouches[1]), m = mid(p, q), d = dist(p, q);
-    if (g.kind === "two") {
-      if (Math.abs(d - g.d0) > 24) { g.kind = "pinch"; g.d = d; }
-      else if (dist(m, g.start) > 10) { g.kind = "scroll2"; if (!trackpad) moveTo(toScreen(g.start)); holdMods(); }
+  el.addEventListener("touchstart", (e) => {
+    e.preventDefault(); if (gate || !view.w || (g && g.el !== el)) return;
+    if (e.targetTouches.length === 1) {
+      const p = at(e.targetTouches[0]);
+      g = { el, kind: "tap", start: p, last: p, far: far(), t: e.timeStamp, v: 0 };
+      g.timer = setTimeout(() => { g.kind = "hold"; if (!g.far || inSight()) ring(onPad ? pointerSpot() : p); }, 450);
+    } else if (e.targetTouches.length === 2 && g && g.kind !== "drag") {
+      clearTimeout(g.timer); ring(null);
+      const [a, b] = [at(e.targetTouches[0]), at(e.targetTouches[1])];
+      if (g.kind === "scroll") { send(["s", 0, 0, true]); freeMods(); }
+      g = { el, kind: "two", start: mid(a, b), last: mid(a, b), d0: dist(a, b), d: dist(a, b), far: g.far };
     }
-    if (g.kind === "pinch") {
-      const z = Math.min(Math.max(view.z * (d / g.d), view.fit), view.fit * 8), k = z / view.z;
-      view.x = m.x - (g.last.x - view.x) * k; view.y = m.y - (g.last.y - view.y) * k; view.z = z; place(); showMap();
-      g.d = d;
-    } else if (g.kind === "scroll2") scrollBy(m);
-    if (g.kind !== "two") g.last = m;
-    return;
-  }
-  if (g.kind === "tap" && dist(p, g.start) > 8) {
-    clearTimeout(g.timer);
-    g.kind = trackpad ? "point" : zoomed() ? "pan" : "scroll";
-    if (g.kind === "scroll") { moveTo(toScreen(g.start)); holdMods(); }
-  } else if (g.kind === "hold" && dist(p, g.start) > 8) {
-    g.kind = "drag"; ring(null);
-    if (!trackpad) moveTo(toScreen(g.start));
-    holdMods(); send(["b", 0, true]);
-  }
-  if (g.kind === "pan") { view.x += p.x - g.last.x; view.y += p.y - g.last.y; place(); showMap(); }
-  else if (g.kind === "scroll") scrollBy(p);
-  else if (g.kind === "point" || (g.kind === "drag" && trackpad)) nudge(p);
-  else if (g.kind === "drag") moveTo(toScreen(p));
-  if (g.kind !== "tap" && g.kind !== "hold") g.last = p;
-}, { passive: false });
+  }, { passive: false });
 
-function scrollBy(p) { send(["s", (g.last.x - p.x) * 1.5, (g.last.y - p.y) * 1.5, false]); }
-function nudge(p) {
-  const k = 1.3 / view.z;
-  moveTo({ x: unit(pointer.x + ((p.x - g.last.x) * k) / view.w), y: unit(pointer.y + ((p.y - g.last.y) * k) / view.h) });
+  el.addEventListener("touchmove", (e) => {
+    e.preventDefault(); if (!g || g.el !== el) return;
+    const p = at(e.targetTouches[0]);
+    if (e.targetTouches.length === 2) {
+      const q = at(e.targetTouches[1]), m = mid(p, q), d = dist(p, q);
+      if (g.kind === "two") {
+        if (Math.abs(d - g.d0) > 24) { g.kind = "pinch"; g.d = d; g.last = m; }
+        else if (dist(m, g.start) > 10) { g.kind = "scroll2"; if (!g.far) moveTo(toScreen(g.start)); holdMods(); }
+      }
+      if (g.kind === "pinch") {
+        if (!onPad) { view.x += m.x - g.last.x; view.y += m.y - g.last.y; }
+        zoomAt(onPad ? pointerSpot() : m, Math.min(Math.max(view.z * (d / g.d), view.fit), view.fit * 8)); showMap();
+        g.d = d;
+      } else if (g.kind === "scroll2") scrollBy(g.last, m, 1.5);
+      if (g.kind !== "two") g.last = m;
+      return;
+    }
+    if (g.kind === "tap" && dist(p, g.start) > (g.far ? 5 : 8)) {
+      clearTimeout(g.timer);
+      g.kind = g.far ? "point" : zoomed() ? "pan" : "scroll";
+      if (g.kind === "scroll") { moveTo(toScreen(g.start)); holdMods(); }
+      if (g.kind === "point") {
+        g.last = p;     // bỏ quãng rung tay đầu tiên để con trỏ không giật
+        // Vừa kéo hình đi chỗ khác thì con trỏ theo tới giữa chỗ đang xem.
+        if (!inSight()) moveTo(toScreen({ x: stage.clientWidth / 2, y: stage.clientHeight / 2 }));
+      }
+    } else if (g.kind === "hold" && dist(p, g.start) > 8) {
+      ring(null); if (!reach()) { g.kind = "none"; return; }
+      g.kind = "drag"; g.last = p; g.t = e.timeStamp; holdMods(); send(["b", 0, true]);
+    }
+    if (g.kind === "pan") { view.x += p.x - g.last.x; view.y += p.y - g.last.y; place(); showMap(); }
+    else if (g.kind === "scroll") scrollBy(g.last, p, 1.5);
+    else if (g.kind === "point" || (g.kind === "drag" && g.far)) nudge(p, e.timeStamp);
+    else if (g.kind === "drag") moveTo(toScreen(p));
+    if (g.kind !== "tap" && g.kind !== "hold") g.last = p;
+  }, { passive: false });
+
+  const finish = (e) => {
+    e.preventDefault(); if (!g || g.el !== el) return;
+    clearTimeout(g.timer); ring(null);
+    const cancelled = e.type === "touchcancel";
+    if (g.kind === "drag") { send(["b", 0, false]); freeMods(); }
+    else if (g.kind === "scroll" || g.kind === "scroll2") { send(["s", 0, 0, true]); freeMods(); }
+    else if (!cancelled && g.kind === "tap" && !g.far && view.z < TINY) {
+      moveTo(toScreen(g.start)); glide(); zoomAt(g.start, closeZ()); showMap();
+      const n = +store.get("daphong", "0"); if (n < 3) { store.set("daphong", n + 1); toast("Đã phóng to. Chạm lần nữa để bấm"); }
+    } else if (!cancelled && ["tap", "hold", "two"].includes(g.kind)) {
+      if (reach()) { dot(spot()); click(g.kind === "tap" ? 0 : 1); }
+    }
+    if (g.kind === "point" && onPad) { store.set("quenban", "1"); $("pad-hint").hidden = true; }
+    g = null;   // ngón còn lại (nếu có) phải nhấc lên rồi mới tính thao tác mới
+  };
+  el.addEventListener("touchend", finish, { passive: false });
+  el.addEventListener("touchcancel", finish, { passive: false });
+}
+function scrollBy(a, b, k) { send(["s", (a.x - b.x) * k, (a.y - b.y) * k, false]); }
+/** Kéo chậm thì con trỏ đi từng chút để bấm trúng chỗ nhỏ, kéo nhanh thì đi xa. */
+function nudge(p, t) {
+  const dx = p.x - g.last.x, dy = p.y - g.last.y;
+  g.v = g.v * 0.6 + (Math.hypot(dx, dy) / Math.max(4, t - g.t)) * 0.4; g.t = t;
+  const k = Math.min(3, 0.4 + g.v * 1.7) / view.z;
+  moveTo({ x: unit(pointer.x + (dx * k) / view.w), y: unit(pointer.y + (dy * k) / view.h) });
   follow();
 }
-function finish(e) {
-  e.preventDefault(); if (!g) return;
-  clearTimeout(g.timer); ring(null);
-  const cancelled = e.type === "touchcancel";
-  if (g.kind === "drag") { send(["b", 0, false]); freeMods(); }
-  else if (g.kind === "scroll" || g.kind === "scroll2") { send(["s", 0, 0, true]); freeMods(); }
-  else if (!cancelled && (g.kind === "tap" || g.kind === "hold")) {
-    if (!trackpad) moveTo(toScreen(g.start));
-    dot(spot()); click(g.kind === "tap" ? 0 : 1);
-  } else if (!cancelled && g.kind === "two") {
-    if (!trackpad) moveTo(toScreen(g.start));
-    dot(spot()); click(1);
-  }
-  g = null;   // ngón còn lại (nếu có) phải nhấc lên rồi mới tính thao tác mới
+touchArea(stage, false, () => !tall.matches && padWide);
+touchArea($("pad-area"), true, () => true);
+$("pad-hint").hidden = store.get("quenban", "0") === "1";
+
+// Hai nút chuột: giữ được, nên giữ Chuột trái rồi kéo trên bàn di là kéo thả.
+for (const [id, button] of [["pad-l", 0], ["pad-r", 1]]) {
+  const b = $(id); let down = false;
+  const up = (e) => { e.preventDefault(); b.classList.remove("down"); if (down) { down = false; send(["b", button, false]); freeMods(); } };
+  b.addEventListener("touchstart", (e) => {
+    e.preventDefault(); if (gate || down || !aim()) return;
+    down = true; b.classList.add("down"); holdMods(); send(["b", button, true]);
+  }, { passive: false });
+  b.addEventListener("touchend", up, { passive: false }); b.addEventListener("touchcancel", up, { passive: false });
+  b.addEventListener("click", () => { if (aim()) click(button); });   // VoiceOver hoặc chuột gắn ngoài
 }
-stage.addEventListener("touchend", finish, { passive: false });
-stage.addEventListener("touchcancel", finish, { passive: false });
+{
+  const roll = $("pad-roll"); let last = null;
+  const y = (e) => ({ x: 0, y: e.targetTouches[0].clientY });
+  const end = (e) => { e.preventDefault(); if (last) { send(["s", 0, 0, true]); freeMods(); } last = null; };
+  roll.addEventListener("touchstart", (e) => { e.preventDefault(); if (gate || last || !aim()) return; last = y(e); holdMods(); }, { passive: false });
+  roll.addEventListener("touchmove", (e) => { e.preventDefault(); if (!last) return; const p = y(e); scrollBy(last, p, 2.5); last = p; }, { passive: false });
+  roll.addEventListener("touchend", end, { passive: false }); roll.addEventListener("touchcancel", end, { passive: false });
+}
+
+// Đang dùng thì iPhone không tự tắt màn hình. 5 phút không chạm thì thôi, để máy không mở mãi khi bỏ quên.
+let wake = null, wakeTimer, waking = false;
+async function awake(on) {
+  clearTimeout(wakeTimer);
+  if (!on) { wake?.release().catch(() => {}); wake = null; return; }
+  wakeTimer = setTimeout(() => awake(false), 5 * 60e3);
+  if (wake || waking || !navigator.wakeLock) return;
+  waking = true;
+  try { const w = await navigator.wakeLock.request("screen"); w.addEventListener("release", () => { if (wake === w) wake = null; }); wake = w; }
+  catch { /* pin yếu hoặc Safari cũ: cứ để iPhone tự tắt như thường */ }
+  waking = false; if (gate) awake(false);
+}
+document.addEventListener("touchend", () => { if (!gate) awake(true); }, { capture: true, passive: true });
 document.addEventListener("gesturestart", (e) => e.preventDefault());
 
 // ---------- Gõ chữ ----------
@@ -458,11 +531,15 @@ typer.addEventListener("focus", () => { setTyping(true); resetTyper(); });
 typer.addEventListener("blur", () => setTyping(false));
 function setTyping(on) {
   document.body.classList.toggle("typing", on); $("app").classList.toggle("typing", on);
-  $("b-kb").setAttribute("aria-pressed", on); showKeys();
+  $("b-kb").setAttribute("aria-pressed", on); panels(); if (!view.w || gate) return;
+  // Bàn phím chiếm nửa màn hình: phóng to quanh con trỏ để thấy chữ đang gõ, gõ xong thì trả lại như cũ.
+  if (on && view.z < TINY) { typeZoom = closeZ(); closeUp(); }
+  else if (!on) { if (typeZoom && Math.abs(view.z - typeZoom) < 0.01) { view.z = view.fit; place(); } typeZoom = 0; }
 }
+let typeZoom = 0;
 function closeKeyboard() { typer.blur(); }
 // Bấm nút mà không làm mất bàn phím đang mở.
-for (const id of ["bar", "keys"]) $(id).addEventListener("mousedown", (e) => e.preventDefault());
+for (const id of ["bar", "keys", "pad"]) $(id).addEventListener("mousedown", (e) => e.preventDefault());
 $("b-kb").addEventListener("click", () => {
   if (document.activeElement === typer) closeKeyboard(); else typer.focus({ preventScroll: true });
 });
@@ -475,7 +552,7 @@ if (window.visualViewport) {
 }
 
 // ---------- Phím tắt ----------
-let keysOpen = store.get("phimtat", "0") === "1";
+let keysOpen = false;
 const KEYROW = [
   ["Esc", [], "Escape"], ["Tab", [], "Tab"], ["Ctrl", "ctrl"], ["Alt", "alt"], ["Shift", "shift"], ["Super", "super"],
   ["←", [], "Left"], ["↑", [], "Up"], ["↓", [], "Down"], ["→", [], "Right"], ["Enter", [], "Enter"], ["⌫", [], "Backspace"],
@@ -509,19 +586,31 @@ for (const [label, mods, key] of KEYROW) {
   } else b.addEventListener("click", () => send(["k", [...new Set([...takeMods(), ...mods])], key]));
   $("keys").append(b);
 }
-// Đang gõ thì luôn có hàng Esc, Tab, Ctrl... vì bàn phím iPhone không có các phím đó.
-function showKeys() { $("keys").hidden = !!gate || !(keysOpen || $("app").classList.contains("typing")); $("b-keys").setAttribute("aria-pressed", keysOpen); }
-$("b-keys").addEventListener("click", () => { keysOpen = !keysOpen; store.set("phimtat", +keysOpen); showKeys(); });
+/** Phần dưới hình: bàn di, bảng phím tắt, hoặc hàng phím phụ khi đang gõ (bàn phím iPhone không có Esc, Tab, Ctrl...). */
+function panels() {
+  const type = typing(), up = tall.matches;
+  $("keys").hidden = !!gate || !(keysOpen || type); $("keys").classList.toggle("all", up && !type);
+  $("pad").hidden = !!gate || !up || !padTall || type || keysOpen;
+  $("b-keys").setAttribute("aria-pressed", keysOpen && !(up && type));
+  $("b-mode").setAttribute("aria-pressed", up ? !$("pad").hidden : padWide);
+  if (view.w) place();
+}
+$("b-keys").addEventListener("click", () => {
+  if (tall.matches && typing()) { closeKeyboard(); keysOpen = true; } else keysOpen = !keysOpen;
+  panels();
+});
+$("b-mode").addEventListener("click", () => {
+  if (!tall.matches) {
+    padWide = !padWide; store.set("bandi", +padWide);
+    toast(padWide ? "Kéo một ngón trên hình để di chuyển con trỏ" : "Chạm đâu bấm ở đó");
+  } else {
+    padTall = $("pad").hidden; store.set("bandi-doc", +padTall); keysOpen = false; closeKeyboard();
+  }
+  panels();
+});
+tall.addEventListener("change", panels);
 
 // ---------- Các nút khác ----------
-function showMode() {
-  $("b-mode").lastElementChild.textContent = trackpad ? "Bàn di" : "Chạm";
-  $("b-mode").querySelector("use").setAttribute("href", trackpad ? "#i-pad" : "#i-touch"); if (view.w) place();
-}
-$("b-mode").addEventListener("click", () => {
-  trackpad = !trackpad; store.set("bandi", +trackpad); showMode();
-  toast(trackpad ? "Bàn di: kéo một ngón để di chuyển con trỏ" : "Chạm: chạm đâu bấm ở đó");
-});
 $("b-mon").addEventListener("click", () => {
   const i = monitors.findIndex((m) => m.id === monitor);
   stopFrames(); connect(monitors[(i + 1) % monitors.length].id);
@@ -532,7 +621,7 @@ for (const r of document.querySelectorAll("[name=q]")) {
   r.addEventListener("change", () => { quality = r.value; store.set("net", quality); startFrames(); });
 }
 $("m-help").addEventListener("click", () => openSheet("help"));
-$("help-close").addEventListener("click", () => { closeSheets(); store.set("daxem", "1"); });
+$("help-close").addEventListener("click", () => { closeSheets(); store.set("daxem", "2"); });
 $("m-hide").addEventListener("click", async () => {
   closeSheets(); stopFrames(); toast(hiding ? "Đang mở lại…" : "Đang khoá…", true);
   let why = ""; try { await api(hiding ? "show" : "hide", {}); } catch (err) { why = say(err); }
@@ -733,5 +822,5 @@ function upload(file, progress) {
   });
 }
 
-showMode(); showKeys();
+panels();
 connect();

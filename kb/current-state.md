@@ -3,6 +3,9 @@
 - Công cụ điều khiển máy Ubuntu này từ iPhone qua Safari chạy bằng `./server.py`, cổng 8765, chỉ nhận máy trong mạng nội bộ hoặc qua Tailscale.
 - Cách dùng và cách xử lý trục trặc: `README.md`.
 - Có: xem màn hình, chuột, bàn phím, gõ tiếng Việt, phím tắt, giữ Ctrl/Shift/Alt khi bấm chuột, hai màn hình.
+- Cầm dọc: hình ở trên, bàn di (kèm hai nút chuột và cột cuộn) ở dưới. Hình đang nhỏ thì chạm là phóng to, phóng to rồi chạm mới là bấm.
+- Xoay ngang: hình chiếm hết chỗ, nút Bàn di biến cả hình thành bàn di.
+- Đăng nhập có ô "Nhớ điện thoại này 30 ngày", mặc định không chọn; đăng xuất hoặc đổi mật khẩu thì hết nhớ.
 - Có: gửi và lấy tệp, sao chép chữ qua lại, nghe tiếng, chuyển cửa sổ sang màn kia, mở khoá và khoá máy.
 - Có: nút **Nói** để ra lệnh bằng lời (`commands.py`). Việc quen thuộc làm ngay; việc khác Claude viết lệnh, người dùng xem rồi mới chạy. Không có quyền quản trị.
 - Giao diện theo màu Manchester United: đỏ cho khung và nút chính, vàng cho thứ đang bật, nền đen, màn đăng nhập có cổ áo chữ V. Không dùng huy hiệu câu lạc bộ. Màu đặt ở đầu `web/style.css`.
@@ -11,7 +14,7 @@
 - Dùng ở ngoài mạng: Tailscale đã cài trên máy và thấy iPhone; trang mở được qua địa chỉ Tailscale khi thử từ chính máy này.
 - Hình gửi liên tục và tự chỉnh độ nét theo mạng (`stream.py`); trình duyệt không hỗ trợ thì tự lùi về cách hỏi từng hình.
 - Tự chạy khi đăng nhập: có sẵn lệnh `./server.py tu-chay`, chưa bật. Có thể chạy ngầm tạm thời bằng `systemd-run`, tên `remote-ubuntu-tam`, mất khi khởi động lại máy.
-- Mật khẩu tự đặt bằng `./server.py dat-mat-khau` hoặc trong nút Thêm trên iPhone, có hiệu lực ngay. Mật khẩu (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`.
+- Mật khẩu tự đặt bằng `./server.py dat-mat-khau` hoặc trong nút Thêm trên iPhone, có hiệu lực ngay. Mật khẩu (đã băm), điện thoại được nhớ (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`.
 
 ## Đã thử được
 
@@ -24,7 +27,7 @@
 ## Chưa thử
 
 - Làm đen màn hình ở bàn bằng bảng màu (`SetCrtcGamma`) thay cho màn hình ảo. Mới đọc được là hai màn đều có bảng màu.
-- Giao diện và cách gửi hình mới trên iPhone thật.
+- Bàn di, chạm để phóng to và ô nhớ điện thoại trên iPhone thật. Mới thử bằng iPhone giả lập.
 - Nút Nói với micro và Safari thật trên iPhone.
 - Âm thanh và lưu tệp về iPhone, trên iPhone thật.
 - Bật tự chạy rồi khởi động lại máy.
