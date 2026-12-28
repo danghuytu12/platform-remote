@@ -893,7 +893,8 @@ Object.assign(chat, {
   },
   /** Lượt bị gián đoạn: nói rõ khi nào máy tự chạy tiếp. */
   drawAuto(live, a) {
-    if (!a?.why) return; const at = new Date(a.at * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+    if (!a?.why) return; const d = new Date(a.at * 1000), today = d.toDateString() === new Date().toDateString();
+    const at = d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) + (today ? "" : ` ngày ${d.getDate()}/${d.getMonth() + 1}`);
     const why = { limit: "hết lượt dùng", net: "mất kết nối tới Claude", died: "Claude thoát giữa chừng", off: "máy hoặc công cụ bị tắt" }[a.why];
     live.append(el("p", "note", why ? `Bị gián đoạn vì ${why}. Máy sẽ tự chạy tiếp lúc ${at}.` : "Đã thử tự chạy tiếp nhiều lần nhưng không được. Hãy nhắn lại để làm tiếp."));
   },
@@ -968,7 +969,7 @@ Object.assign(chat, {
   options: { modes: [], models: [], commands: [], efforts: [] }, picks: new Map(),
   async loadOptions(ctl) {
     try {
-      const o = await api("chat_options?id=" + (this.id || "")); if (this.ctl !== ctl) return; this.options = o;
+      const o = await api("chat_options?id=" + (this.id || "")); if (this.ctl !== ctl) return; this.options = { ...o, efforts: o.efforts || [] };     // công cụ chưa khởi động lại thì chưa có efforts
       $("c-folder").replaceChildren(...o.folders.map((f) => new Option(f.name, f.path)));
       const kept = store.get("chat-folder", ""); if (o.folders.some((f) => f.path === kept)) $("c-folder").value = kept;
       this.drawPicks();
@@ -1026,7 +1027,7 @@ Object.assign(chat, {
     try {
       const got = await api("chat_set", { id, [kind]: value }); if (this.id !== id) return;
       Object.assign(this.last, { picked: got.picked, auto: got.auto }, got.mode && { mode: got.mode }, got.model && { model: got.model });
-      if (kind !== "auto") toast(this.chosen()[kind] === value ? `Đã đổi sang ${name}` : `Claude không nhận ${name}`);
+      if (this.chosen()[kind] !== value) toast(`Claude không nhận ${name}`);
     } catch (err) { if (!gate) toast(say(err)); } finally { this.setting = false; if (this.id === id) this.drawPicks(); }
   },
   /** Bật thì sang chế độ lập kế hoạch, tắt thì về đúng chế độ trước đó. */

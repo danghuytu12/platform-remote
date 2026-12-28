@@ -112,14 +112,21 @@ hoặc đang chờ bạn mà bạn chưa xem.
 
 - **Danh sách:** chat nào đang chạy, chờ bạn trả lời, đã xong, và 20 chat đã đóng gần nhất. Bấm vào chat nào cũng nhắn tiếp được.
 - **Chat mới:** chọn thư mục rồi nhắn.
-- **Nhắn:** chữ của Claude hiện dần khi đang viết. Đang chạy vẫn nhắn thêm được. Kèm được tối đa 4 ảnh mỗi lần.
+- **Nhắn:** chữ của Claude hiện dần khi đang viết. Đang chạy vẫn nhắn thêm được. 
 - **Dừng:** khi Claude đang chạy và ô nhắn trống, nút Gửi thành nút **Dừng**.
 - **Claude xin phép:** bạn thấy đúng lệnh sẽ chạy hoặc chữ sẽ sửa, rồi chọn **Cho phép**, **Từ chối** hoặc **Luôn cho phép**.
   Gõ vào ô nhắn rồi gửi thì Claude bỏ việc đó và làm theo lời bạn.
 - **Claude hỏi ý kiến, xin duyệt kế hoạch:** bấm câu trả lời ngay trong chat.
 - **Việc Claude đã làm:** chạm vào từng dòng để xem lệnh và kết quả.
-- **Hai ô dưới cùng:** cách hỏi quyền và mô hình. "Không hỏi gì" chỉ có khi bạn đã bật nó trong cài đặt Claude Code của VS Code.
-- **Lệnh có sẵn:** gõ `/` để chọn, ví dụ `/compact`. Danh sách có sau tin nhắn đầu tiên.
+- **Nút +** (Thêm vào tin): ảnh (tối đa 4), chụp ảnh, tệp (tối đa 10, mỗi tệp 25 MB), tệp có sẵn trong dự án, skill, lệnh, và bật
+  **Lập kế hoạch trước**. Gõ `/` trong ô nhắn cũng ra danh sách lệnh và skill.
+- **Nút dưới ô nhắn** (Model, effort và quyền): chọn model, mức Claude nghĩ kỹ, và việc nào phải hỏi bạn. Chat đang chạy từ điện thoại
+  hoặc dùng chung thì đổi là có tác dụng ngay, chat khác thì từ tin nhắn kế tiếp. "Toàn quyền" chỉ bật được khi bạn đã bật
+  "Allow Dangerously Skip Permissions" trong cài đặt Claude Code của VS Code.
+- **Tự chạy tiếp khi bị gián đoạn** (trong cùng bảng, mặc định tắt, bật riêng từng chat): rớt mạng, hết lượt dùng, hoặc máy tắt giữa
+  chừng thì máy tự nhắn Claude làm tiếp. Hết lượt thì chờ tới giờ có lại, lỗi khác thì thử lại thưa dần, tối đa 6 lần. Bạn bấm Dừng hoặc
+  tự nhắn tiếp thì thôi. Chat đang chạy ở chế độ nào thì chạy tiếp ở chế độ đó.
+- Tệp gửi cho Claude nằm ở `~/.local/share/remote-ubuntu/tep-gui-claude`, tự xoá sau 30 ngày.
 
 **Dùng chung với VS Code.** Khi đã bật phần dùng chung (xem ngay dưới), chat đang mở ở VS Code hiện ở cả hai nơi:
 
@@ -213,6 +220,7 @@ Chức năng tắt màn hình ở bàn trong lúc dùng từ điện thoại đa
 - `commands.py`: hiểu yêu cầu bằng lời, hỏi Claude và chạy lệnh đã được đồng ý.
 - `chats.py`: đọc các chat Claude Code và mở đúng tab trong VS Code.
 - `agent.py`: chạy chat Claude Code từ điện thoại.
+- `keep.py`: nhớ model, effort của từng chat và lượt đang dở để tự chạy tiếp.
 - `bridge.py`: nối điện thoại vào chat đang mở ở VS Code. VS Code tự gọi tệp này, không chạy tay.
 - `files.py`, `sound.py`: gửi và lấy tệp, âm thanh.
 - `auth.py`: mật khẩu và chống dò mật khẩu.
@@ -220,3 +228,4 @@ Chức năng tắt màn hình ở bàn trong lúc dùng từ điện thoại đa
 - `web/`: trang hiện trên iPhone.
 
 Mật khẩu (đã băm), danh sách điện thoại được nhớ (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`, ngoài thư mục này.
+Lựa chọn của từng chat Claude cũng ở đó (`chats.json`), không kèm nội dung chat.
