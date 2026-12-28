@@ -19,6 +19,11 @@
 - Quy tắc nhận hay chặn địa chỉ: bằng mạng ảo.
 - Phần mật khẩu, tự khoá lại, chứng chỉ và tệp: `./tests.py`.
 
+## Đang làm
+
+- Khoá máy mà vẫn dùng từ điện thoại: đã viết và đạt trên màn hình ẩn, chưa đưa vào dùng. Chờ người dùng đồng ý thử trên hai màn hình thật.
+- Bản đang làm nằm ở /tmp/claude-1000/s/767952543646/scratchpad/new2, mất nếu khởi động lại máy.
+
 ## Chưa thử
 
 - Giao diện và cách gửi hình mới trên iPhone thật.
