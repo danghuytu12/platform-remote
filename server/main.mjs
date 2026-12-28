@@ -1,0 +1,95 @@
+// Được phần Mac mở kèm. Đọc hình và trạng thái từ stdin, gửi lệnh ra stdout, ghi nhật ký ra stderr.
+import { createServer } from 'node:https';
+import { join } from 'node:path';
+import { createApp } from './app.mjs';
+import { Auth } from './auth.mjs';
+import { Chats } from './chats.mjs';
+import { machineStats, setBusy } from './machine.mjs';
+import { PasswordGate, clearPassword } from './password.mjs';
+import { Commands, loginPath } from './commands.mjs';
+import { Push } from './push.mjs';
+import { Shortcuts } from './store.mjs';
+import { serveCertificate } from './certificate.mjs';
+import { OS, WINDOWS, dataDir, localName } from './system.mjs';
+import { Certs } from './tls.mjs';
+import { Transfer } from './transfer.mjs';
+import { NO_KEYBOARD, TypingSession, keyboardTool } from './typing.mjs';
+import { FrameParser } from './wire.mjs';
+
+const port = Number(process.env.DKM_PORT ?? 8443);
+const hostname = localName();
+const tools = process.env.DKM_TOOLS ?? join(import.meta.dirname, { mac: '../bin/tools', ubuntu: '../tools.py', windows: '../DieuKhien.exe' }[OS]);
+const send = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`);
+
+const auth = new Auth(dataDir);
+const typing = new TypingSession(OS !== 'mac' ? NO_KEYBOARD : keyboardTool(process.env.DKM_KEYBOARD ?? join(import.meta.dirname, '../bin/keyboard')));
+process.on('exit', () => typing.endNow());
+const certs = new Certs(dataDir, hostname);
+const push = new Push(dataDir);
+const transfer = new Transfer({ tools });
+const commands = new Commands({
+  offer: (path) => transfer.offer(path),
+  notify: (title, body) => push.send(title, body),
+  lastSeen: () => app.lastSeen(),
+  tools,
+  about: () => app.about(),
+  screen: { list: () => app.screen.list(), front: () => app.screen.front(), terminal: () => app.screen.terminal(), shot: (d) => app.screen.shot(d), input: (e) => app.screen.input(e) },
+  lock: () => app.canControl() && (send({ t: 'lock' }), true),
+});
+const chats = new Chats({ dir: dataDir, path: loginPath, notify: (title, body) => push.send(title, body), lastSeen: () => app.lastSeen() }).start();
+const app = createApp({
+  chats, os: OS,
+  auth, password: new PasswordGate(dataDir), typing, commands, transfer, push, shortcuts: new Shortcuts(dataDir), send, machineStats,
+  publicDir: join(import.meta.dirname, '../public'),
+  onClients: (viewing) => send({ t: 'viewing', on: viewing }),
+});
+
+const { key, cert } = certs.current();
+const server = createServer({ key, cert, minVersion: 'TLSv1.2' }, app.listener);
+server.requestTimeout = 60 * 60_000; // file lớn qua mạng chậm
+server.on('error', (err) => { console.error('Không mở được cổng', port, err.message); process.exit(1); });
+server.listen(port, '0.0.0.0', () => {
+  send({ t: 'ready', url: `https://${hostname}:${port}`, ca: certs.caPath, devices: auth.deviceCount });
+  console.error(new Date().toISOString(), `Đang chạy ở https://${hostname}:${port}`);
+});
+setInterval(() => {
+  try {
+    const c = certs.current();
+    if (c.changed) server.setSecureContext({ key: c.key, cert: c.cert, minVersion: 'TLSv1.2' });
+  } catch (err) { console.error('Không làm mới được chứng chỉ:', err.message); }
+}, 60_000).unref();
+if (OS !== 'mac') serveCertificate(certs.caPath, `:${port}`);
+
+const parser = new FrameParser((type, body) => {
+  if (type === 1) return app.onFrame(body.readUInt32BE(0), body.subarray(4));
+  if (type === 3) return app.onSound(body);
+  const msg = JSON.parse(body.toString('utf8'));
+  if (msg.t === 'pair') send({ t: 'code', ...auth.startPairing() });
+  else if (msg.t === 'revoke') {
+    auth.revokeAll();
+    push.clear();
+    clearPassword(dataDir); // điện thoại bị mất có thể đã lưu mật khẩu
+    send({ t: 'revoked' });
+  }
+  else if (msg.t === 'busy') setBusy(msg.ps);
+  else app.onMac(msg);
+});
+let fresh = WINDOWS;
+process.stdin.on('data', (c) => {
+  // .NET có khi tự chèn ba byte đánh dấu UTF-8 vào đầu ống dẫn.
+  if (fresh && c[0] === 0xef) c = c.subarray(3);
+  fresh = false;
+  parser.push(c);
+});
+/** Nhả cổng ngay để bản mới mở được, rồi cho các chat đang chạy vài giây ghi nốt nhật ký. */
+let leaving = false;
+function leave() {
+  if (leaving) return;
+  leaving = true;
+  server.close();
+  server.closeAllConnections();
+  setTimeout(() => process.exit(0), 5000);
+  chats.close().finally(() => process.exit(0));
+}
+process.on('SIGTERM', leave);
+process.stdin.on('end', leave);

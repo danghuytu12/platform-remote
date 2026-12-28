@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Máy Mac</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Máy Mac">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#101013">
+<link rel="apple-touch-icon" href="/mu.png">
+<link rel="icon" href="/mu.png">
+<link rel="manifest" href="/app.webmanifest">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<svg width="0" height="0" aria-hidden="true" class="defs">
+  <symbol id="shirt" viewBox="0 0 64 60">
+    <path class="cloth" d="M22 3 L8 9 L1 25 L12 30 L15 25 L15 57 H49 L49 25 L52 30 L63 25 L56 9 L42 3 Q32 13 22 3Z"/>
+    <path class="collar" d="M22 3 Q32 13 42 3 L45 4.300 Q32 19 19 4.300Z"/>
+    <path class="cuff" d="M1 25 L12 30 L13.500 27.200 L2.300 22Z M63 25 L52 30 L50.500 27.200 L61.700 22Z"/>
+    <path class="band" d="M4.200 17.700 L15 22.500 L15 17.200 L6.300 13Z"/>
+  </symbol>
+</svg>
+
+<main id="pair" class="pair" hidden>
+  <div class="stadium" aria-hidden="true"></div>
+  <div class="login">
+    <div class="club"><img src="/mu.png" width="40" height="40" alt="">Manchester United</div>
+    <h1>Vào máy Mac</h1>
+    <p id="pair-help"></p>
+    <form id="pair-form">
+      <div id="by-password" class="field">
+        <input class="for-keychain" name="username" autocomplete="username" value="Máy Mac" readonly tabindex="-1" aria-hidden="true">
+        <label for="password">Mật khẩu</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200">
+      </div>
+      <div id="by-code" class="field">
+        <label for="code">Mã 8 số</label>
+        <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9">
+      </div>
+      <p id="pair-error" class="error" role="alert"></p>
+      <button class="primary">Kết nối <span aria-hidden="true">→</span></button>
+      <button type="button" id="pair-other" class="other"></button>
+    </form>
+  </div>
+</main>
+
+<div id="desk" class="desk" hidden>
+  <div id="stage" class="stage" aria-label="Màn hình máy Mac">
+    <canvas id="screen" role="img" aria-label="Hình trực tiếp của màn hình máy Mac" hidden></canvas>
+    <button type="button" id="pad-toggle" class="pad-toggle" aria-pressed="false" hidden>Bàn di</button>
+    <p id="notice" class="notice" role="status">Đang nối tới máy Mac</p>
+  </div>
+
+  <div class="rest" id="command" hidden>
+    <section class="kit-shirt">
+      <form id="command-form" class="type">
+        <input id="ask" aria-label="Hỏi hoặc ra lệnh cho máy Mac" placeholder="Hỏi hoặc ra lệnh" autocapitalize="off" autocomplete="off" enterkeyhint="go" maxlength="1000">
+        <button type="button" id="mic" class="mic" aria-label="Đọc bằng giọng nói" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21"/></svg></button>
+        <button class="primary">Gửi</button>
+      </form>
+      <p class="hint" id="mic-hint" role="status" hidden></p>
+      <p class="hint" id="ask-hint">Nói việc cần làm, máy tự làm tới xong. Ví dụ: mở YouTube tìm bàn thắng của MU, tạo file ghi chú họp trên Desktop, cái gì đang làm máy chậm.</p>
+      <div id="shortcuts" class="shortcuts"></div>
+      <ol id="replies" class="replies" aria-live="polite"></ol>
+    </section>
+    <section class="kit-shorts">
+      <h2>Bật tắt nhanh</h2>
+      <div id="switches" class="switches"></div>
+      <div id="listen" class="switches" hidden></div>
+      <div id="notify" class="switches"></div>
+      <p class="hint" id="notify-hint" hidden></p>
+      <h2>Gửi qua lại</h2>
+      <div class="switches">
+        <div class="row"><span>Ảnh, file</span><span class="actions"><button type="button" id="file-send">Sang Mac</button><button type="button" id="file-get">Về iPhone</button></span></div>
+        <div class="row"><span>Chữ đã chép</span><span class="actions"><button type="button" id="clip-send">Sang Mac</button><button type="button" id="clip-get">Về iPhone</button></span></div>
+      </div>
+      <input type="file" id="file-pick" multiple hidden>
+      <div id="transfers" class="switches" aria-live="polite"></div>
+    </section>
+    <section class="kit-socks">
+      <div>
+        <h2>Ứng dụng hay dùng</h2>
+        <input id="app-filter" class="filter" type="search" aria-label="Tìm ứng dụng" placeholder="Tìm ứng dụng khác" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false">
+        <div id="all-apps" class="switches"></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="rest" id="info">
+    <section class="kit-shirt now">
+      <div>
+        <h1 id="doing">Đang hỏi máy Mac</h1>
+        <p id="doing-more"></p>
+        <form id="unlock" class="type" hidden>
+          <input id="unlock-password" type="password" aria-label="Mật khẩu máy Mac" placeholder="Mật khẩu máy" autocomplete="off" autocapitalize="off" maxlength="200">
+          <button class="primary">Mở khóa</button>
+        </form>
+      </div>
+      <p id="clock" class="clock" hidden></p>
+    </section>
+
+    <section class="kit-shorts" id="squad">
+      <h2>Đội hình đang mở</h2>
+      <ul id="apps" class="squad"></ul>
+    </section>
+
+    <div class="kit-socks">
+      <section>
+        <h2>Diễn biến</h2>
+        <ol id="history" class="history"></ol>
+      </section>
+      <section>
+        <h2>Thể lực máy</h2>
+        <dl id="machine" class="machine"></dl>
+        <p id="heavy" class="hint"></p>
+      </section>
+      <button id="lock" class="lock" hidden>Khóa máy Mac</button>
+      <button id="show-guide" class="other">Xem lại cách chạm</button>
+      <p class="chant">Glory Glory Man United</p>
+    </div>
+  </div>
+
+  <div class="rest pad" id="pad" hidden>
+    <div id="pad-area" class="pad-area" aria-label="Bàn di chuột"><p id="pad-hint">Kéo để đưa con trỏ đi. Chạm để bấm, giữ để bấm chuột phải.</p></div>
+    <div id="pad-wheel" class="pad-wheel" aria-label="Cuộn trang">Cuộn</div>
+    <button type="button" id="pad-left">Chuột trái</button>
+    <button type="button" id="pad-right">Chuột phải</button>
+  </div>
+
+  <div id="claude" class="claude" hidden>
+    <section id="chat-list" class="chat-page">
+      <header><h1>Claude</h1><button type="button" id="chat-close" class="plain-button">Đóng</button></header>
+      <input id="chat-filter" class="filter" type="search" aria-label="Tìm chat" placeholder="Tìm chat" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" hidden>
+      <p id="chat-note" class="hint" role="status"></p>
+      <div id="chat-rows" class="chat-rows"></div>
+      <button type="button" id="chat-new" class="primary">Chat mới</button>
+    </section>
+    <section id="chat" class="chat-page" hidden>
+      <header><button type="button" id="chat-back" class="plain-button">Quay lại</button><div><b id="chat-name"></b><small id="chat-state" role="status"></small></div><button type="button" id="chat-code" class="plain-button">VS Code</button></header>
+      <p id="chat-held" class="chat-held" hidden></p>
+      <label id="chat-folder-row" class="chat-folder">Làm việc trong thư mục<select id="chat-folder"></select></label>
+      <div id="chat-log" class="chat-log" tabindex="0" aria-label="Nội dung chat"></div>
+      <button type="button" id="chat-down" class="chat-down" hidden>Về cuối</button>
+      <div id="chat-ask" class="chat-ask" aria-live="polite"></div>
+      <p id="chat-say" class="chat-held" role="alert" hidden></p>
+      <form id="chat-form" class="chat-form">
+        <div id="chat-tray" class="chat-tray" hidden></div>
+        <textarea id="chat-text" rows="1" aria-label="Nhắn cho Claude" placeholder="Nhắn Claude"></textarea>
+        <button type="button" id="chat-plus" class="mic" aria-label="Thêm vào tin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button type="button" id="chat-how" class="chat-how" aria-label="Model và quyền"></button>
+        <button id="chat-go" class="primary">Gửi</button>
+        <input type="file" id="chat-pics" accept="image/*" multiple hidden>
+        <input type="file" id="chat-cam" accept="image/*" capture="environment" hidden>
+        <input type="file" id="chat-docs" multiple hidden>
+      </form>
+    </section>
+  </div>
+
+  <div class="dock">
+    <div id="toast" class="toast" role="status" hidden>
+      <span id="toast-text"></span>
+      <button id="toast-action" hidden>Bật điều khiển</button>
+    </div>
+    <div id="panel-type" class="panel" hidden>
+      <form id="type-form" class="type">
+        <input id="type" aria-label="Chữ cần gõ vào máy Mac" placeholder="Gõ là hiện ngay trên Mac" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="enter">
+        <button class="primary">Enter</button>
+      </form>
+      <div class="keys" id="type-keys"></div>
+      <div class="keys" id="keys" hidden></div>
+    </div>
+    <div class="tabs">
+      <button id="tab-control" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3l13 9-6 1.200L16 20l-3 1-3-6.500L6 19z"/></svg>Điều khiển</button>
+      <button id="tab-type" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 6h19v12h-19zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Gõ chữ</button>
+      <button id="tab-command" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2.500L5 13.500h6l-1 8 9-11.500h-6.500z"/></svg>Ra lệnh</button>
+      <button id="tab-claude" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.500 11.500a7.500 7.500 0 0 1-11 6.600L4 19.500l1.400-4.900A7.500 7.500 0 1 1 20.500 11.500zM9.500 11.500h.01M13 11.500h.01M16.500 11.500h.01"/></svg>Claude<i id="chat-count" class="count" hidden></i></button>
+      <button id="tab-display" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 4h19v13h-19zM8 21h8M12 17v4"/><text id="display-number" x="12" y="14">1</text></svg>Đổi màn</button>
+      <button id="tab-full" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span id="full-label">Phóng to</span></button>
+    </div>
+  </div>
+</div>
+
+<dialog id="guide" class="guide" aria-labelledby="guide-title">
+  <h2 id="guide-title">Cách chạm vào máy Mac</h2>
+  <dl>
+    <dt>Chạm</dt><dd id="guide-tap">Bấm chuột</dd>
+    <dt>Chạm hai lần</dt><dd id="guide-double">Bấm đúp</dd>
+    <dt>Giữ rồi thả</dt><dd id="guide-hold">Chuột phải</dd>
+    <dt>Giữ rồi kéo</dt><dd>Kéo thả, bôi đen chữ</dd>
+    <dt>Vuốt một ngón</dt><dd>Cuộn trang. Khi đang phóng to thì di hình</dd>
+    <dt>Vuốt hai ngón</dt><dd>Cuộn trang ở mọi lúc</dd>
+    <dt>Chụm hai ngón</dt><dd>Phóng to, thu nhỏ</dd>
+  </dl>
+  <button id="guide-close" class="primary">Đã hiểu</button>
+</dialog>
+
+<dialog id="chat-set" class="guide" aria-labelledby="chat-set-title">
+  <h2 id="chat-set-title">Model và quyền</h2>
+  <div id="chat-choices" class="chat-choices"></div>
+  <button type="button" class="primary" data-close>Xong</button>
+</dialog>
+
+<dialog id="chat-add" class="guide" aria-labelledby="chat-add-title">
+  <h2 id="chat-add-title">Thêm vào tin</h2>
+  <div class="options">
+    <button type="button" class="option" id="chat-add-pic"><b>Ảnh</b><small>Tối đa 4 ảnh</small></button>
+    <button type="button" class="option" id="chat-add-cam"><b>Chụp ảnh</b></button>
+    <button type="button" class="option" id="chat-add-doc"><b>Tệp</b><small>Tối đa 10 tệp, mỗi tệp 25 MB</small></button>
+    <button type="button" class="option" id="chat-add-file"><b>Tệp trong dự án</b><small>Chèn đường dẫn để Claude đọc tệp đó</small></button>
+    <button type="button" class="option" id="chat-add-cmd"><b>Lệnh và skill</b></button>
+    <button type="button" class="row" id="chat-plan" role="switch" aria-checked="false"><span>Lập kế hoạch trước</span><span class="knob"></span></button>
+  </div>
+  <button type="button" class="primary" data-close>Đóng</button>
+</dialog>
+
+<dialog id="chat-find" class="guide" aria-labelledby="chat-find-title">
+  <h2 id="chat-find-title"></h2>
+  <input id="chat-q" class="filter" type="search" aria-label="Tìm" placeholder="Tìm theo tên" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false">
+  <div id="chat-found" class="options scroll"></div>
+  <button type="button" class="primary" data-close>Đóng</button>
+</dialog>
+
+<dialog id="shortcut" class="guide" aria-labelledby="shortcut-title">
+  <h2 id="shortcut-title">Nút lệnh</h2>
+  <form id="shortcut-form" method="dialog">
+    <label for="shortcut-name">Tên nút</label>
+    <input id="shortcut-name" maxlength="40" placeholder="Bắt đầu làm việc" autocomplete="off">
+    <label for="shortcut-text">Khi bấm thì máy làm gì</label>
+    <textarea id="shortcut-text" maxlength="1000" rows="3" placeholder="mở Chrome, mở Code, âm lượng 30"></textarea>
+    <button class="primary">Lưu</button>
+    <div class="actions"><button type="button" id="shortcut-cancel">Thôi</button><button type="button" id="shortcut-delete" class="danger">Xóa nút</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>

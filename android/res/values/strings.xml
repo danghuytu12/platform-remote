@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Điều Khiển Android</string>
+    <string name="touch_about">Cho phép iPhone đã đăng nhập chạm, vuốt và gõ chữ trên điện thoại này. Chỉ hoạt động khi bạn đang bật chia sẻ màn hình trong ứng dụng.</string>
+    <color name="red">#c8102e</color>
+</resources>

@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable, Writable } from 'node:stream';
+import { test } from 'node:test';
+import { Commands } from '../server/commands.mjs';
+import { Push, encrypt } from '../server/push.mjs';
+import { Shortcuts } from '../server/store.mjs';
+import { Transfer, safeName } from '../server/transfer.mjs';
+
+const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'dkm-')));
+const b = (s) => Buffer.from(s, 'base64url');
+
+test('mã hóa thông báo khớp ví dụ trong chuẩn RFC 8291', () => {
+  const out = encrypt('When I grow up, I want to be a watermelon',
+    { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' },
+    { salt: b('DGv6ra1nlYgDCS1FRnbzlw'), privateKey: b('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw') });
+  assert.equal(out.toString('base64url'), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+});
+
+test('gửi thông báo: điện thoại giải mã được, vé ký đúng, bỏ máy đã tắt, chỉ nhận địa chỉ Apple', async () => {
+  const dir = tmp(); const phone = createECDH('prime256v1'); phone.generateKeys(); const auth = randomBytes(16);
+  const keys = { p256dh: phone.getPublicKey('base64url'), auth: auth.toString('base64url') };
+  const sent = []; let status = 201;
+  const push = new Push(dir, { fetch: async (url, o) => { sent.push({ url, ...o }); return new Response(null, { status }); } });
+  for (const endpoint of ['http://web.push.apple.com/a', 'https://evil.com/a', 'https://push.apple.com.evil.com/a', 'https://127.0.0.1/a', 'https://web.push.apple.com:99/a']) assert.equal(push.add({ endpoint, keys }), false, endpoint);
+  assert.equal(push.add({ endpoint: 'https://web.push.apple.com/abc', keys: { ...keys, auth: 'x' } }), false);
+  assert.ok(push.add({ endpoint: 'https://web.push.apple.com/abc', keys })); push.add({ endpoint: 'https://web.push.apple.com/abc', keys });
+  assert.equal(push.count, 1); assert.equal(statSync(join(dir, 'push.json')).mode & 0o777, 0o600);
+  assert.equal(await push.send('Xong', 'Đã làm xong'), 1);
+  const body = sent[0].body; const salt = body.subarray(0, 16); const from = body.subarray(21, 86); const data = body.subarray(86);
+  const h = (s, k, i, n) => Buffer.from(hkdfSync('sha256', k, s, i, n));
+  const ikm = h(auth, phone.computeSecret(from), Buffer.concat([Buffer.from('WebPush: info\0'), phone.getPublicKey(), from]), 32);
+  const d = createDecipheriv('aes-128-gcm', h(salt, ikm, 'Content-Encoding: aes128gcm\0', 16), h(salt, ikm, 'Content-Encoding: nonce\0', 12));
+  d.setAuthTag(data.subarray(-16));
+  assert.deepEqual(JSON.parse(Buffer.concat([d.update(data.subarray(0, -16)), d.final()]).subarray(0, -1)), { title: 'Xong', body: 'Đã làm xong' });
+  const [, jwt, k] = /^vapid t=(\S+), k=(\S+)$/.exec(sent[0].headers.Authorization); const at = jwt.lastIndexOf('.');
+  const pub = createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: b(k).subarray(1, 33).toString('base64url'), y: b(k).subarray(33).toString('base64url') } });
+  assert.ok(verify('sha256', Buffer.from(jwt.slice(0, at)), { key: pub, dsaEncoding: 'ieee-p1363' }, b(jwt.slice(at + 1))));
+  assert.equal(new Push(dir).publicKey, push.publicKey);
+  status = 410; assert.equal(await push.send('a', 'b'), 0); assert.equal(push.count, 0);
+});
+
+test('chỉ báo khi không ai đang xem', async () => {
+  const go = async (seen, stopIt) => {
+    const notes = [];
+    const c = new Commands({ tools: 't', lock: () => true, run: async () => ({ code: 0, stdout: '[]' }), noticeMs: 60, waitMs: 20, notify: (t) => notes.push(t), lastSeen: seen,
+      brain: () => { let n = 0; return { ask: async () => { await new Promise((r) => setTimeout(r, 80)); return n++ ? { kind: 'answer', text: 'ok' } : { kind: 'run', text: 'Xóa a', danger: true, command: 'rm a' }; }, close() {} }; },
+      shell: async () => ({ ok: true, output: '' }) });
+    const r = await c.handle('/api/command', { text: 'xóa a giúp' });
+    await new Promise((s) => setTimeout(s, 200));
+    const p = await c.handle('/api/answer', { id: r.job });
+    await c.handle(stopIt ? '/api/stop' : '/api/run', { id: stopIt ? r.job : p.proposal.id });
+    await new Promise((s) => setTimeout(s, 250));
+    return notes;
+  };
+  const [away, here, stopped] = await Promise.all([go(() => 0), go(() => Date.now()), go(() => 0, true)]);
+  assert.deepEqual(away, ['Cần bạn đồng ý', 'Máy Mac đã làm xong']); assert.deepEqual(here, []); assert.deepEqual(stopped, ['Cần bạn đồng ý']);
+});
+
+const incoming = (text) => Object.assign(Readable.from([Buffer.from(text)]), { headers: { 'content-length': String(Buffer.byteLength(text)) } });
+
+test('nhận file từ iPhone: không ghi đè, không ra ngoài thư mục, ngắt giữa chừng thì dọn', async () => {
+  const home = tmp(); const t = new Transfer({ home });
+  assert.equal((await t.receive(incoming('một'), 'ảnh.jpg')).file.name, 'ảnh.jpg');
+  assert.equal((await t.receive(incoming('hai'), 'ảnh.jpg')).file.name, 'ảnh 2.jpg');
+  await t.receive(incoming('ba'), '../../.zshrc');
+  const bad = new Readable({ read() { this.push('x'); this.destroy(new Error('mất mạng')); } }); bad.headers = { 'content-length': '9' };
+  await assert.rejects(t.receive(bad, 'hong.txt'));
+  assert.equal(readdirSync(home).length, 1);
+  assert.deepEqual(readdirSync(join(home, 'Từ iPhone')).map((x) => x.normalize('NFC')).sort(), ['_.._.zshrc', 'ảnh 2.jpg', 'ảnh.jpg'].sort());
+  assert.equal(readFileSync(join(home, 'Từ iPhone', 'ảnh.jpg'), 'utf8'), 'một');
+  assert.equal(safeName('...'), 'file'); assert.equal(safeName('a/b:c\n.txt'), 'a_b_c_.txt');
+});
+
+test('lấy file từ Mac: file mới nhất đứng đầu, không lấy được file bí mật, tải đúng nội dung', async () => {
+  const home = tmp(); const t = new Transfer({ home });
+  for (const d of ['Desktop', 'Downloads', 'Library', '.ssh']) mkdirSync(join(home, d));
+  for (const f of ['Desktop/a b.txt', 'Library/x.txt', '.ssh/id_rsa', 'Desktop/.env', 'Desktop/may.pem']) writeFileSync(join(home, f), 'nội dung');
+  writeFileSync(join(home, 'Downloads/rong.txt'), '');
+  symlinkSync(join(home, '.ssh/id_rsa'), join(home, 'Desktop/vo-hai'));
+  for (const p of ['Library/x.txt', '.ssh/id_rsa', 'Desktop/.env', 'Desktop/may.pem', 'Desktop/vo-hai', 'Desktop']) assert.equal(await t.offer(join(home, p)), null, p);
+  assert.equal(await t.offer('/etc/passwd'), null); assert.ok(await t.offer('~/Desktop/a b.txt'));
+  const { files } = await t.recent();
+  assert.deepEqual(files.map((f) => f.name).sort(), ['a b.txt', 'rong.txt']);
+  for (const f of files) {
+    const got = []; let head; const res = new Writable({ write(c, e, n) { got.push(c); n(); } }); res.writeHead = (s, h) => { head = h; };
+    assert.ok(await t.download(f.id, res, {}));
+    assert.equal(Buffer.concat(got).toString(), f.size ? 'nội dung' : ''); assert.equal(head['Content-Length'], f.size);
+  }
+  assert.equal(await t.download('bịa', null, {}), false);
+});
+
+test('nút lệnh: lưu, đọc lại, từ chối dữ liệu hỏng', () => {
+  const s = new Shortcuts(tmp());
+  assert.deepEqual(s.list, []); assert.ok(s.save([{ name: ' Làm việc ', text: 'mở Chrome', thua: 1 }]));
+  assert.deepEqual(s.list, [{ name: 'Làm việc', text: 'mở Chrome' }]);
+  for (const bad of [null, [{ name: '', text: 'x' }], Array(21).fill({ name: 'a', text: 'b' })]) assert.equal(s.save(bad), false);
+});

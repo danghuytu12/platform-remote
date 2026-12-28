@@ -1,0 +1,309 @@
+// Máy chủ: nhận hình và trạng thái từ phần Mac, phục vụ điện thoại đã ghép đôi.
+import { readFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { ChatError } from './chatlog.mjs';
+import { cleanEvents } from './events.mjs';
+import { isLocalPeer } from './net.mjs';
+
+const COOKIE = '__Host-dkm';
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+const FILES = new Set(['/index.html', '/app.js', '/chat.js', '/sw.js', '/style.css', '/mu.png', '/app.webmanifest',
+  '/stadium.webp',
+  ...['latin-600', 'latin-800', 'vietnamese-600', 'vietnamese-800'].map((f) => `/fonts/saira-${f}.woff2`)]);
+const HEADERS = {
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Cache-Control': 'no-store',
+};
+
+export function createApp({ auth, password, typing, commands, transfer, push, shortcuts, chats, os, send, machineStats, publicDir, onClients = () => {},
+  frameWaitMs = 20_000, idleMs = 8_000, dragMs = 4_000 }) {
+  let seq = 0;
+  let mac = null;
+  const frames = new Map();   // display -> { seq, jpeg }
+  const waiters = new Set();  // { display, after, done }
+  const wanted = new Map();   // display -> lần cuối có người xem
+  const history = [];         // ứng dụng đã dùng, chỉ giữ trong bộ nhớ
+  let lastSeen = 0;
+  let clientShown = false;
+  let dragTimer = null;
+  let held = false; // đang giữ chuột trái từ bàn di
+  const sounds = [];         // vài mẩu tiếng gần nhất, mỗi mẩu khoảng 20 ms
+  const listeners = new Set();
+  let soundSeq = 0;
+  let heard = 0;             // lần cuối có người nghe, 0 là đang tắt
+
+  const syncWatch = () => {
+    const now = Date.now();
+    for (const w of waiters) wanted.set(w.display, now);
+    for (const [d, t] of wanted) if (now - t > idleMs) { wanted.delete(d); frames.delete(d); }
+    send({ t: 'watch', displays: [...wanted.keys()] });
+  };
+  const tick = setInterval(() => {
+    const viewing = Date.now() - lastSeen < idleMs || waiters.size > 0;
+    if (viewing !== clientShown) onClients(clientShown = viewing);
+    if (wanted.size) syncWatch(); // nhắc lại, để luồng hình bị ngắt tự mở lại
+    if (heard && !listeners.size && Date.now() - heard > idleMs) { heard = 0; sounds.length = 0; send({ t: 'sound', on: false }); }
+    else if (heard) send({ t: 'sound', on: true });
+  }, Math.min(3000, idleMs / 2));
+  tick.unref();
+
+  function onFrame(display, jpeg) {
+    const frame = { seq: ++seq, jpeg };
+    frames.set(display, frame);
+    for (const w of [...waiters]) if (w.display === display) w.done(frame);
+  }
+
+  function onSound(pcm) {
+    sounds.push({ seq: ++soundSeq, pcm });
+    if (sounds.length > 50) sounds.shift();
+    for (const go of [...listeners]) go();
+  }
+
+  function onMac(msg) {
+    if (msg.t !== 'status') return;
+    if (msg.perms.screen !== mac?.perms.screen || msg.perms.control !== mac?.perms.control) {
+      console.error(new Date().toISOString(), `Quyền: xem màn hình ${msg.perms.screen ? 'có' : 'chưa'}, điều khiển ${msg.perms.control ? 'có' : 'chưa'}`);
+    }
+    mac = msg;
+    const f = msg.locked ? { name: null, title: null } : msg.front;
+    if (!f) return;
+    const now = Date.now();
+    const top = history[0];
+    if (top && top.name === f.name) { top.title = f.title ?? top.title; top.last = now; return; }
+    history.unshift({ name: f.name, title: f.title ?? null, start: now, last: now });
+    history.length = Math.min(history.length, 40);
+  }
+
+  /** Màn hình, chuột và bàn phím cho Claude dùng khi làm việc. */
+  const screen = {
+    list: () => mac?.displays ?? [],
+    front: () => mac?.front?.name ?? null,
+    terminal: () => mac?.front?.terminal === true,
+    async shot(display, waitMs = 6000) {
+      if (!mac?.perms.screen || mac.locked || !mac.displays.some((d) => d.id === display)) return null;
+      wanted.set(display, Date.now());
+      const have = frames.get(display);
+      if (have) return have.jpeg;
+      const frame = await new Promise((resolve) => {
+        const w = { display, done(f) { clearTimeout(timer); waiters.delete(w); resolve(f); } };
+        const timer = setTimeout(() => w.done(null), waitMs);
+        waiters.add(w);
+        syncWatch();
+      });
+      return frame?.jpeg ?? null;
+    },
+    input(list) {
+      const events = mac?.perms.control && !mac.locked && cleanEvents(list);
+      if (events) input(events);
+      return Boolean(events);
+    },
+  };
+
+  /** Tình trạng máy bằng chữ, để Claude trả lời câu hỏi. */
+  async function about() {
+    const m = await machineStats();
+    const gb = (n) => `${(n / 1e9).toFixed(1)} GB`;
+    const at = (t) => new Date(t).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    const front = mac?.locked ? 'Máy đang khóa.' : mac?.front ? `Đang dùng: ${mac.front.name}${mac.front.title ? `, cửa sổ "${mac.front.title}"` : ''}.` : '';
+    return [`Bây giờ: ${new Date().toLocaleString('vi-VN', { dateStyle: 'full', timeStyle: 'short' })}.`, front,
+      `Bộ xử lý ${m.cpu}%, bộ nhớ dùng ${gb(m.mem.used)} trên ${gb(m.mem.total)}, ổ đĩa trống ${gb(m.disk.free)} trên ${gb(m.disk.total)}, bật máy được ${Math.round(m.uptime / 360) / 10} giờ.`,
+      m.heavy.length ? `Chạy nặng nhất: ${m.heavy.map((h) => `${h.name} ${h.cpu}%`).join(', ')}.` : '',
+      'Ứng dụng đã dùng, mới nhất trước (chỉ nhớ từ lúc chương trình này mở):',
+      ...history.map((h) => `${at(h.start)} đến ${at(h.last)}: ${h.name ? `${h.name}${h.title ? `, ${h.title}` : ''}` : 'máy khóa'}`)].filter(Boolean).join('\n');
+  }
+
+  const reply = (res, status, body, extra = {}) => {
+    res.writeHead(status, { ...HEADERS, ...(body !== undefined && { 'Content-Type': 'application/json' }), ...extra });
+    res.end(body === undefined ? undefined : JSON.stringify(body));
+  };
+  const cookieFor = (token) => `${COOKIE}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=34560000`;
+  const tokenOf = (req) => (req.headers.cookie ?? '').split(/;\s*/)
+    .find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
+
+  /** Chat Claude Code. Lỗi viết sẵn cho người dùng đọc thì đưa nguyên lời về điện thoại. */
+  async function serveChat(req, res, url) {
+    const { pathname, searchParams } = url;
+    try {
+      if (req.method === 'POST' && pathname === '/api/chat/file') return reply(res, 200, await chats.receive(searchParams.get('name'), req));
+      const body = req.method === 'POST' ? await readJson(req, /\/(new|say)$/.test(pathname) ? 12_000_000 : undefined) : undefined; // tin nhắn có thể kèm ảnh
+      const out = body === null ? null : await chats.handle(req.method, pathname, searchParams, body);
+      return out ? reply(res, 200, out) : reply(res, 400, { error: 'bad_chat' });
+    } catch (err) {
+      if (err instanceof ChatError) return reply(res, 400, { error: 'chat', say: err.message });
+      throw err;
+    }
+  }
+
+  async function readJson(req, limit = 65_536) {
+    const chunks = [];
+    let size = 0;
+    for await (const c of req) {
+      if ((size += c.length) > limit) return null;
+      chunks.push(c);
+    }
+    try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
+  }
+
+  function serveFrame(req, res, url) {
+    const display = Number(url.searchParams.get('display'));
+    const after = Number(url.searchParams.get('after') ?? 0);
+    if (!Number.isInteger(display) || display < 0 || !Number.isFinite(after)) return reply(res, 400, { error: 'bad_request' });
+    if (!mac?.displays.some((d) => d.id === display)) return reply(res, 404, { error: 'no_display' });
+    const fresh = !wanted.has(display);
+    wanted.set(display, Date.now());
+    if (fresh) syncWatch();
+    const write = (f) => {
+      res.writeHead(200, { ...HEADERS, 'Content-Type': 'image/jpeg', 'Content-Length': f.jpeg.length, 'X-Seq': f.seq });
+      res.end(f.jpeg);
+    };
+    const have = frames.get(display);
+    if (have && have.seq > after) return write(have);
+    const w = { display, done(frame) {
+      clearTimeout(timer);
+      waiters.delete(w);
+      wanted.set(display, Date.now());
+      if (res.destroyed) return;
+      if (frame) write(frame); else reply(res, 204);
+    } };
+    const timer = setTimeout(() => w.done(null), frameWaitMs);
+    waiters.add(w);
+    res.on('close', () => { clearTimeout(timer); waiters.delete(w); });
+  }
+
+  /** Tiếng máy đang phát: PCM 16 bit, 48 kHz, hai kênh. after = -1 là nghe từ lúc này trở đi. */
+  function serveSound(res, url) {
+    let after = Number(url.searchParams.get('after') ?? -1);
+    if (!Number.isInteger(after)) return reply(res, 400, { error: 'bad_request' });
+    if (!mac?.sound || mac.locked) return reply(res, 409, { error: 'no_sound' });
+    if (after < 0 || after > soundSeq) after = soundSeq;
+    if (!heard) send({ t: 'sound', on: true });
+    heard = Date.now();
+    const go = () => {
+      clearTimeout(timer);
+      listeners.delete(go);
+      heard = Date.now();
+      if (res.destroyed) return;
+      const pcm = Buffer.concat(sounds.filter((s) => s.seq > after).map((s) => s.pcm));
+      if (!pcm.length) return reply(res, 204);
+      res.writeHead(200, { ...HEADERS, 'Content-Type': 'application/octet-stream', 'Content-Length': pcm.length, 'X-Seq': soundSeq });
+      res.end(pcm);
+    };
+    const timer = setTimeout(go, Math.min(5000, frameWaitMs));
+    if (soundSeq > after) return go();
+    listeners.add(go);
+    res.on('close', () => { clearTimeout(timer); listeners.delete(go); });
+  }
+
+  function input(events) {
+    for (const e of events) {
+      if (e.t === 'typing') { if (e.on) typing.touch(); else typing.end(); continue; }
+      if (e.t === 'text') typing.touch();
+      send(e);
+      // Mất mạng giữa lúc kéo thả thì tự nhả chuột.
+      if (e.t === 'grab') held = true; else if (['up', 'down', 'tap', 'press'].includes(e.t)) held = false;
+      if (e.t === 'down' || e.t === 'drag' || e.t === 'grab' || (e.t === 'move' && held)) {
+        clearTimeout(dragTimer);
+        dragTimer = setTimeout(() => { dragTimer = null; held = false; send({ t: 'up' }); }, dragMs);
+      } else if (e.t === 'up') { clearTimeout(dragTimer); dragTimer = null; }
+    }
+  }
+
+  async function handle(req, res) {
+    if (!isLocalPeer(req.socket.remoteAddress)) return req.socket.destroy();
+    const url = new URL(req.url, 'https://x');
+    const path = url.pathname === '/' ? '/index.html' : url.pathname;
+
+    if (req.method === 'GET' && path === '/cai-ubuntu.sh') { // bộ cài cho máy Ubuntu, không chứa gì riêng tư
+      const body = await readFile(join(publicDir, path)).catch(() => null);
+      if (!body) return reply(res, 404, { error: 'not_found' });
+      res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': body.length });
+      return res.end(body);
+    }
+    if (req.method === 'GET' && FILES.has(path)) {
+      const body = await readFile(join(publicDir, path));
+      res.writeHead(200, { ...HEADERS, 'Content-Type': TYPES[extname(path)] });
+      return res.end(body);
+    }
+    if (!path.startsWith('/api/')) return reply(res, 404, { error: 'not_found' });
+
+    // Trang web khác không gửi lệnh thay điện thoại được.
+    if (req.method === 'POST' && req.headers.origin !== `https://${req.headers.host}`) return reply(res, 403, { error: 'bad_origin' });
+
+    if (req.method === 'POST' && path === '/api/pair') {
+      const body = await readJson(req);
+      if (typeof body?.password === 'string') {
+        const { ok, wait } = await password.check(body.password);
+        if (!ok) return reply(res, wait ? 429 : 403, { error: wait ? 'wait' : 'bad_password', wait });
+        return reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(auth.addDevice(body.name)) });
+      }
+      const token = auth.pair(body?.code ?? '', body?.name);
+      return token ? reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(token) }) : reply(res, 403, { error: 'bad_code' });
+    }
+
+    if (req.method === 'GET' && path === '/api/login') return reply(res, 200, { password: password.isSet });
+
+    const token = tokenOf(req);
+    if (!auth.verify(token)) return reply(res, 401, { error: 'not_paired' });
+    lastSeen = Date.now();
+
+    if (req.method === 'GET' && path === '/api/frame') return serveFrame(req, res, url);
+    if (req.method === 'GET' && path === '/api/sound') return serveSound(res, url);
+    if (req.method === 'GET' && path === '/api/status') {
+      return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound) }, machine: await machineStats(), now: Date.now() },
+        { 'Set-Cookie': cookieFor(token) });
+    }
+    if (req.method === 'GET' && path === '/api/switches') return reply(res, 200, await commands.state());
+    if (req.method === 'POST' && ['/api/command', '/api/answer', '/api/stop', '/api/run', '/api/app', '/api/switch'].includes(path)) {
+      const result = await commands.handle(path, await readJson(req));
+      return result ? reply(res, 200, result) : reply(res, 400, { error: 'bad_command' });
+    }
+    if (chats && /^\/api\/chats?(\/|$)/.test(path)) return serveChat(req, res, url);
+    if (req.method === 'POST' && path === '/api/upload') return reply(res, 200, await transfer.receive(req, url.searchParams.get('name')));
+    if (req.method === 'GET' && path === '/api/files') return reply(res, 200, await transfer.recent());
+    if (req.method === 'GET' && path === '/api/file') {
+      if (!await transfer.download(url.searchParams.get('id'), res, HEADERS)) reply(res, 404, { error: 'no_file' });
+      return;
+    }
+    if (req.method === 'POST' && path === '/api/reveal') return reply(res, 200, await transfer.reveal((await readJson(req))?.id));
+    if (req.method === 'POST' && path === '/api/clip') {
+      const body = await readJson(req, 2_000_000);
+      if (typeof body?.text === 'string' && body.text) return reply(res, 200, await transfer.setClip(body.text));
+      return body?.get === true ? reply(res, 200, await transfer.getClip()) : reply(res, 400, { error: 'bad_clip' });
+    }
+    if (path === '/api/shortcuts') {
+      if (req.method === 'POST' && !shortcuts.save((await readJson(req))?.list)) return reply(res, 400, { error: 'bad_shortcuts' });
+      return reply(res, 200, { list: shortcuts.list });
+    }
+    if (req.method === 'GET' && path === '/api/push') return reply(res, 200, { key: push.publicKey });
+    if (req.method === 'POST' && path === '/api/push') {
+      const body = await readJson(req);
+      if (typeof body?.off === 'string') { push.remove(body.off); return reply(res, 200, { ok: true }); }
+      if (!push.add(body?.sub)) return reply(res, 400, { error: 'bad_sub' });
+      const got = body.hello !== true || await push.send('Đã bật thông báo', 'Máy Mac sẽ báo khi làm xong việc hoặc cần bạn đồng ý.', [{ endpoint: body.sub.endpoint, ...body.sub.keys }]) > 0;
+      if (!got) push.remove(body.sub.endpoint);
+      return reply(res, 200, { ok: got });
+    }
+    if (req.method === 'POST' && path === '/api/input') {
+      const events = cleanEvents((await readJson(req))?.events);
+      if (!events) return reply(res, 400, { error: 'bad_events' });
+      if (!mac?.perms.control) return reply(res, 409, { error: 'no_control_permission' });
+      input(events);
+      return reply(res, 204);
+    }
+    return reply(res, 404, { error: 'not_found' });
+  }
+
+  return {
+    onFrame, onSound, onMac, about, screen,
+    lastSeen: () => lastSeen,
+    canControl: () => Boolean(mac?.perms.control),
+    close: () => { clearInterval(tick); clearTimeout(dragTimer); },
+    listener: (req, res) => handle(req, res).catch((err) => {
+      console.error(new Date().toISOString(), req.method, req.url, err);
+      if (!res.headersSent) reply(res, 500, { error: 'server_error' }); else res.destroy();
+    }),
+  };
+}

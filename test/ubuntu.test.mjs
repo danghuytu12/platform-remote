@@ -1,0 +1,83 @@
+// Phần riêng của Ubuntu mà kiểm được ngay trên Mac. Hộp khóa, chuột, gõ chữ phải thử trên Ubuntu thật.
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { isTailscale } from '../server/certificate.mjs';
+import { Commands } from '../server/commands.mjs';
+import { parseMemInfo, parseStat } from '../server/machine.mjs';
+import { folders, ubuntu, words } from '../server/system.mjs';
+
+const APPS = [{ name: 'Firefox', path: '/a/firefox.desktop', id: 'firefox.desktop', pid: 7, used: 1 }, { name: 'Text Editor', path: '/a/te.desktop', id: 'te.desktop', used: 0 }, { name: 'Clocks', path: '/a/c.desktop', id: 'c.desktop' }];
+
+function setup(steps = []) {
+  const calls = [];
+  const shells = [];
+  const commands = new Commands({ tools: 'T', system: ubuntu, lock: () => true, pace: 0, waitMs: 1500,
+    run: async (file, args) => {
+      calls.push([file, ...args].join(' '));
+      if (args[0] === 'apps') return { code: 0, stdout: JSON.stringify(APPS) };
+      if (args[0] === 'volume' && args.length === 1) return { code: 0, stdout: '{"volume":40,"muted":true}' };
+      if (args[1] === '-f') return { code: 0, stdout: 'ethernet:eno1\nwifi:wlp2s0\nloopback:lo\n' };
+      if (args[0] === 'route') return { code: 0, stdout: '1.1.1.1 via 192.168.1.1 dev wlp2s0 src 192.168.1.9' };
+      return { code: 0, stdout: args[0] === 'radio' ? 'enabled\n' : 'on\n' };
+    },
+    shell: async (command, _t, boxed) => { shells.push([command, boxed]); return { ok: true, output: '' }; },
+    brain: () => ({ ask: async () => steps.shift(), close: () => {} }) });
+  return { commands, calls, shells, ask: (text) => commands.handle('/api/command', { text }) };
+}
+
+test('bảng bật tắt đọc đúng trạng thái của Ubuntu', async () => {
+  const s = await setup().commands.state();
+  assert.deepEqual([s.volume, s.sound, s.dark, s.wifi], [40, false, true, true]);
+  assert.deepEqual(s.often, ['/a/te.desktop', '/a/firefox.desktop']);
+});
+
+test('câu quen gọi đúng công cụ, và không tắt Wi-Fi đang dùng', async () => {
+  const { ask, calls } = setup();
+  assert.match((await ask('mở firefox')).say, /Đã mở Firefox/);
+  await ask('tăng âm lượng 10');
+  await ask('tắt tiếng');
+  await ask('mở youtube.com');
+  for (const c of ['T open /a/firefox.desktop', 'T volume 50', 'T mute on', 'T open https://youtube.com']) assert.ok(calls.includes(c), c);
+  assert.equal((await ask('tắt wifi')).ok, false);
+  assert.ok(!calls.includes('/usr/bin/nmcli radio wifi off'));
+});
+
+test('lệnh "may" chạy thẳng, có ghép thêm thì phải vào hộp khóa', async () => {
+  const { ask, calls, shells } = setup([{ kind: 'run', text: 'x', danger: false, command: 'may open "/a/b c.txt"' }, { kind: 'run', text: 'x', danger: false, command: 'may open x; id' }, { kind: 'answer', text: 'xong', danger: false }]);
+  assert.equal((await ask('làm giúp việc này')).say, 'xong');
+  assert.ok(calls.includes('T open /a/b c.txt'));
+  assert.deepEqual(shells, [['may open x; id', true]]);
+});
+
+test('lệnh đổi hệ thống Ubuntu luôn phải hỏi', async () => {
+  for (const command of ['pkexec apt install vlc', 'systemctl --user stop dieu-khien', 'gsettings set a b c', 'snap remove x', 'rm a', 'systemd-run --user id']) {
+    const r = await setup([{ kind: 'run', text: 'x', danger: false, command }, { kind: 'answer', text: 'xong', danger: false }]).ask('làm giúp việc này');
+    assert.ok(r.proposal, command);
+  }
+});
+
+test('tách lệnh đơn giản, từ chối mọi ký hiệu của shell', () => {
+  assert.deepEqual(words(`may notify "xin chào" 'a b'`), ['may', 'notify', 'xin chào', 'a b']);
+  for (const s of ['a; b', 'a && b', 'a $(b)', 'a `b`', 'a > b', 'a "$HOME"', 'a | b', 'a\\ b', "a 'b"]) assert.equal(words(s), null, s);
+  assert.equal(ubuntu('T').own('may kill 5'), null);
+  assert.equal(ubuntu('T').own('may quit'), null);
+});
+
+test('đọc bộ nhớ và chương trình đang chạy từ /proc', () => {
+  assert.equal(parseMemInfo('MemTotal:       8000000 kB\nMemFree: 1 kB\nMemAvailable:   6000000 kB\n'), 2_000_000 * 1024);
+  assert.deepEqual(parseStat('12 (Web (a) b) S 1 2 3 4 5 6 7 8 9 10 50 7 0 0 20'), { name: 'Web (a) b', ticks: 57 });
+});
+
+test('thư mục theo tên tiếng Việt của Ubuntu', () => {
+  const home = mkdtempSync(join(tmpdir(), 'dkm-'));
+  mkdirSync(join(home, '.config'));
+  writeFileSync(join(home, '.config/user-dirs.dirs'), 'XDG_DESKTOP_DIR="$HOME/Màn hình nền"\nXDG_DOWNLOAD_DIR="$HOME/Tải về"\n');
+  assert.deepEqual(folders(home, true), ['Màn hình nền', 'Tải về', 'Documents'].map((n) => join(home, n)));
+});
+
+test('trang chứng chỉ chỉ dành cho địa chỉ Tailscale', () => {
+  assert.deepEqual(['100.64.0.1', '100.127.9.9', '100.128.0.1', '192.168.1.2', '10.0.0.1'].map(isTailscale), [true, true, false, false, false]);
+});

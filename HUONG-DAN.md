@@ -1,0 +1,198 @@
+# Điều khiển các máy từ iPhone
+
+Mở iPhone ra để xem màn hình máy của bạn, biết máy đang làm gì, và khi cần thì bấm chuột, gõ chữ, ra lệnh hay chat với Claude Code từ xa.
+
+Một bộ mã này dùng cho máy Mac, Ubuntu, Windows và điện thoại Android. Mỗi máy là một biểu tượng riêng trên iPhone, iPhone nối thẳng tới máy đó, nên máy khác tắt cũng không ảnh hưởng. Phần đầu viết cho máy Mac, các máy khác xem mục "Thêm máy ..." ở dưới.
+
+## Cài lần đầu
+
+**Trên máy Mac**
+
+1. Mở Terminal trong thư mục này, chạy `npm run cai-dat`. Biểu tượng điện thoại hiện trên thanh menu. Từ nay ứng dụng tự chạy mỗi khi bạn đăng nhập.
+2. Mở Cài đặt hệ thống, vào Quyền riêng tư & Bảo mật, bật **Điều Khiển Mac** ở hai mục:
+   - **Ghi màn hình** để điện thoại xem được hình.
+   - **Trợ năng** để điện thoại bấm chuột và gõ phím được.
+3. Bấm biểu tượng điện thoại, chọn **Khởi động lại**.
+
+**Trên iPhone** (cùng Wi-Fi với máy Mac)
+
+4. Trên Mac, bấm biểu tượng điện thoại, chọn **Lấy chứng chỉ cho iPhone**, rồi gửi file đó sang iPhone bằng AirDrop.
+5. Trên iPhone, mở Cài đặt, Cài đặt chung, VPN & Quản lý thiết bị, chọn chứng chỉ vừa nhận và cài đặt.
+6. Vào Cài đặt, Cài đặt chung, Giới thiệu, Cài đặt tin cậy chứng nhận, bật chứng chỉ đó.
+7. Mở Safari, vào địa chỉ ghi trong menu trên máy Mac. Bấm Chia sẻ, chọn **Thêm vào MH chính**.
+8. Mở biểu tượng mới trên màn hình chính và nhập mật khẩu (xem mục dưới). Chưa đặt mật khẩu thì trên Mac chọn **Ghép điện thoại mới** rồi nhập mã.
+
+## Mật khẩu cố định
+
+- Đặt hoặc đổi: chạy `npm run mat-khau`, rồi gõ mật khẩu vào hộp thoại hiện ra.
+- Xóa: `npm run mat-khau -- xoa`. Khi đó chỉ vào được bằng mã 8 số.
+- Sai 5 lần thì bị khóa 1 phút, mỗi lần sai tiếp theo khóa lâu gấp đôi, tối đa 1 giờ. Trong lúc đó vẫn vào được bằng mã 8 số.
+- Đổi mật khẩu không làm các điện thoại đang vào bị thoát.
+
+## Dùng hằng ngày
+
+Mở ra luôn ở chế độ chỉ xem, lỡ chạm cũng không sao. Chạm hai lần để phóng to một chỗ. Các nút ở cuối màn hình, nút đang mở thì chạm lần nữa để đóng:
+
+- **Điều khiển**: bật thì chạm được vào máy, thanh nút có vạch vàng.
+- **Gõ chữ**: gõ tới đâu, Mac hiện tới đó, kể cả khi thêm dấu hay xóa. Trước khi gõ, chạm vào ô chữ trên Mac. Trong lúc gõ, Mac tạm chuyển sang bàn phím thường rồi tự trả lại bộ gõ cũ.
+  Bấm "Thêm phím" để có mũi tên, chép, dán, hoàn tác.
+- **Ra lệnh**: bật tắt nhanh các ứng dụng hay dùng (dùng từ 3 ngày trở lên trong 30 ngày qua, ứng dụng khác thì gõ tên vào ô tìm), âm thanh, giao diện tối, Wi-Fi, màn hình, hoặc nói việc cần làm (xem dưới).
+- **Claude**: xem và nhắn vào các chat Claude Code trên máy (xem dưới).
+- **Đổi màn**: chuyển giữa các màn hình của máy Mac.
+- **Phóng to**: hình chiếm hết iPhone. Xoay ngang để thấy cả màn hình Mac.
+
+### Hỏi và ra lệnh
+
+Nói việc cần làm bằng lời thường, máy tự làm từng bước tới xong rồi báo lại. Khóa màn hình iPhone thì máy vẫn làm tiếp, mở lại trang trong 10 phút là thấy kết quả.
+
+- Đọc bằng giọng nói: bấm micro cạnh ô, đọc, chữ hiện vào ô, xem lại rồi bấm **Gửi**. Lần đầu iPhone hỏi quyền micro và nhận dạng giọng nói, chọn cho phép. Nếu micro này không chạy, chạm vào ô rồi dùng micro trên bàn phím iPhone. Giọng nói do iPhone xử lý, có thể đi qua Apple, không gửi tới máy Mac.
+- Câu quen làm ngay: "tắt Zalo", "mở ghi chú", "âm lượng 30", "tắt tiếng", "bật chế độ tối", "mở youtube.com", "khóa máy". Gõ không dấu cũng được.
+- Hỏi: "file mới tải về là gì", "cái gì đang làm máy chậm", "nãy giờ tôi dùng gì". Hỏi nối tiếp được trong 10 phút.
+- Việc khác: Claude trên máy Mac tự tra cứu, tìm trên mạng, chạy lệnh, nhìn màn hình và dùng chuột, bàn phím. Bấm **Dừng** để ngắt bất cứ lúc nào. Mỗi lúc chỉ làm một việc.
+- Máy **hỏi trước** khi xóa, ghi đè, di chuyển file, gửi tin hay đăng bài, trả tiền, cài hay gỡ phần mềm, đổi cài đặt hệ thống, tắt máy. Đọc rồi bấm **Đồng ý** hoặc **Thôi**, sau 15 phút không bấm thì việc tự dừng.
+- Lệnh máy tự chạy nằm trong hộp khóa của macOS: tạo mới được, nhưng không xóa hay đổi tên được file. Riêng thao tác bằng chuột và bàn phím thì hộp khóa không chặn được, máy chỉ hỏi trước khi Claude nhận ra đó là việc khó hoàn tác. Việc quan trọng thì nên nhìn màn hình trong lúc nó làm.
+- Không làm được: việc cần mật khẩu máy (`sudo`), nhập mật khẩu, mã OTP hay số thẻ thay bạn, dùng chuột khi máy đang khóa, tắt Tailscale hoặc ứng dụng này.
+- Khi Claude làm việc, câu của bạn, ảnh màn hình, ứng dụng và cửa sổ đang mở hoặc vừa dùng, và những gì máy tra được (có thể gồm nội dung file) được gửi tới Anthropic, tính vào tài khoản Claude trên máy.
+- Lần đầu đụng tới Desktop, Documents hay Downloads, macOS có thể hiện bảng xin quyền trên máy Mac. Chọn cho phép.
+- Gõ `$` rồi tới lệnh để dùng thẳng lệnh Terminal. Lệnh bị dừng sau 60 giây.
+
+### Nút lệnh, thông báo, gửi qua lại
+
+Cả ba nằm trong **Ra lệnh**.
+
+- **Nút lệnh:** bấm **Thêm nút**, đặt tên và ghi việc cần làm, ví dụ "mở Chrome, mở Code, âm lượng 30". Sau đó bấm một cái là chạy. **Sửa nút** để đổi hoặc xóa.
+- **Báo về iPhone:** bật một lần, máy sẽ báo khi làm xong việc hoặc cần bạn đồng ý mà bạn không mở trang. Phải mở trang từ biểu tượng trên màn hình chính, iOS 16.4 trở lên. Thông báo đi qua Apple nhưng đã mã hóa, Apple không đọc được. Nội dung có thể hiện trên màn hình khóa.
+- **Ảnh, file:** bấm **Sang Mac** thì file từ iPhone vào thư mục "Từ iPhone" trong thư mục nhà của máy Mac. Bấm **Về iPhone** thì chọn trong 12 file mới nhất ở Desktop, Downloads, Documents, hoặc ra lệnh "gửi file ... về điện thoại". Bấm **Tải**, xong bấm **Lưu**. Giữ trang mở trong lúc gửi.
+- **Chữ đã chép:** đưa chữ vừa chép từ máy này sang máy kia rồi dán.
+
+- **Nghe tiếng máy trên iPhone:** bật trong mục Bật tắt nhanh. Đây là tiếng máy đang phát, không phải micro. Không nghe thấy gì thì tắt chế độ im lặng trên iPhone.
+
+### Chat Claude Code
+
+Bấm **Claude** để thấy các chat Claude Code trên máy, mới nhất ở trên. Chat nào đang chờ bạn trả lời thì có dòng vàng.
+
+- **Chat mới**: chọn thư mục dự án rồi nhắn. Khóa iPhone thì Claude vẫn làm tiếp.
+- Claude xin phép thì bấm **Cho phép**, **Từ chối**, hoặc **Luôn cho phép** cho đúng loại lệnh đó. Muốn dặn làm khác thì gõ vào ô nhắn rồi gửi.
+- Dấu **+** để thêm ảnh, tệp từ iPhone, tệp trong dự án, lệnh và skill. Nút giữa để đổi model, độ nghĩ kỹ, quyền, và bật tự chạy tiếp khi bị gián đoạn.
+- Quyền **Toàn quyền** cho Claude chạy mọi lệnh không hỏi. Mặc định là hỏi trước.
+- Chat đang mở ở VS Code: lúc nó rảnh, iPhone hỏi bạn có muốn lấy về không. Nút **VS Code** để trả lại.
+
+**Dùng chung một chat ở cả VS Code và iPhone** (không bắt buộc, làm một lần). Trong VS Code, mở Settings, tìm `claude process wrapper`, dán đường dẫn này vào, rồi đóng và mở lại VS Code:
+
+- Máy Mac: `/Users/<tên của bạn>/Applications/Điều Khiển Mac.app/Contents/Resources/server/cau-noi`
+- Máy Ubuntu: `/home/<tên của bạn>/.local/share/dieu-khien/app/server/cau-noi`
+
+Từ đó tin nhắn, câu trả lời và câu xin phép hiện ở cả hai nơi, trả lời ở đâu cũng được. **Trước khi gỡ chương trình này, hãy xóa dòng đó trong VS Code**, nếu không Claude trong VS Code sẽ không mở được.
+
+### Bàn di
+
+Khi bật **Điều khiển**, bấm nút **Bàn di** ở góc hình để có bàn di như trên laptop: kéo để đưa con trỏ, chạm để bấm, giữ để bấm chuột phải, cột bên phải để cuộn. Giữ **Chuột trái** rồi kéo bằng ngón khác để kéo thả.
+
+Khi đang điều khiển bằng cách chạm thẳng vào hình:
+
+- Chạm là bấm chuột, chạm hai lần là bấm đúp.
+- Giữ tới khi hiện vòng vàng: thả ra là chuột phải, kéo đi là kéo thả hoặc bôi đen chữ.
+- Vuốt một ngón để cuộn trang. Khi đang phóng to thì một ngón di hình, hai ngón cuộn trang.
+- Chụm hai ngón để phóng to, thu nhỏ.
+- Chạm vào chiếc áo để đưa ứng dụng đó lên trước. Chạm vào áo viền vàng (ứng dụng đang hiện) để ẩn nó đi, chạm lần nữa để hiện lại. Ẩn không làm tắt ứng dụng.
+
+## Dùng khi ra ngoài
+
+Cài Tailscale trên máy Mac, địa chỉ có dạng **https://100.x.x.x:8443**. Địa chỉ này dùng được cả trong lẫn ngoài văn phòng.
+
+- iPhone cần cài Tailscale, đăng nhập cùng tài khoản và đang bật.
+- Lần đầu mở địa chỉ này, nhập lại mật khẩu một lần rồi thêm vào màn hình chính.
+- Tailscale bắt đăng nhập lại trên máy Mac sau khoảng 6 tháng. Muốn bỏ, vào trang quản lý Tailscale, mục Machines, chọn máy Mac, rồi Disable key expiry.
+- Máy Mac khởi động lại thì phải có người đăng nhập tại máy, sau đó mới kết nối được.
+
+Đừng mở cổng trên router hay đưa trang này lên internet công khai.
+
+## Thêm máy Ubuntu
+
+iPhone nối thẳng với máy Ubuntu, không đi qua máy Mac. Trên màn hình chính sẽ có thêm một biểu tượng **Máy Ubuntu**, cách dùng giống hệt máy Mac. Cần Ubuntu 24.04 trở lên, màn hình GNOME mặc định.
+
+**Trên máy Ubuntu**
+
+1. Lấy bộ cài. File nằm ở `build/cai-ubuntu.sh` trên máy Mac (chưa có thì chạy `npm run goi-ubuntu`), chép sang bằng USB, Zalo hay cách nào cũng được.
+2. Mở Terminal ở chỗ để file, chạy `bash cai-ubuntu.sh`. Máy hỏi gì thì trả lời: mật khẩu máy, mật khẩu mới để vào từ iPhone, đăng nhập Tailscale cùng tài khoản với iPhone, có cài Claude không.
+3. **Đăng xuất Ubuntu rồi đăng nhập lại** một lần.
+
+**Trên iPhone** (đang bật Tailscale)
+
+4. Mở Safari, vào địa chỉ `http://100.x.x.x:8442` mà bộ cài in ra, làm theo 4 bước trên trang đó.
+
+Khác với máy Mac:
+
+- Máy khóa thì Ubuntu không cho xem hình. iPhone hiện ô **Mật khẩu máy**, nhập vào rồi bấm **Mở khóa**. Ubuntu mặc định tự khóa sau 5 phút không dùng, đổi trong Cài đặt, Quyền riêng tư, Khóa màn hình.
+- Trong Terminal, nút Chép lấy phần đang bôi đen, không lỡ dừng lệnh đang chạy.
+- Ô chữ của vài ứng dụng cũ không nhận chữ trực tiếp thì máy dán hộ, xong trả lại chữ bạn đang chép (nếu đang chép ảnh thì phải chép lại).
+- Biểu tượng điện thoại ở thanh trên cùng: ghép điện thoại mới, gỡ mọi điện thoại, khởi động lại. Khi iPhone đang xem, Ubuntu hiện thêm dấu đang chia sẻ màn hình.
+- Lệnh trong Terminal của Ubuntu: `dieu-khien mat-khau` (đổi mật khẩu), `khoi-dong-lai`, `bat-lai` (khi iPhone nhắc), `nhat-ky`, `go-bo` (gỡ hết). Cập nhật thì chạy lại bộ cài mới, mật khẩu và iPhone đã ghép vẫn giữ.
+
+**Nếu máy Ubuntu đang dùng bản cũ (platform-remote):** hai bản dùng cổng khác nhau nên chạy song song được. Khi bản mới đã chạy tốt, vào thư mục bản cũ chạy `./server.py bo-tu-chay`, rồi đổi đường dẫn `claude process wrapper` trong VS Code sang đường dẫn mới ở mục Chat Claude Code. Làm xong hai việc đó mới xóa thư mục cũ.
+
+## Thêm máy Windows
+
+iPhone nối thẳng với máy Windows, không đi qua máy Mac. Cần Windows 10 (bản 1809 trở lên) hoặc Windows 11. **Phần này mới viết xong, chưa được thử trên máy Windows thật.**
+
+**Trên máy Windows**
+
+1. Lấy file `build/cai-windows.zip` trên máy Mac (chưa có thì chạy `npm run goi-windows`), chép sang máy Windows.
+2. Bấm chuột phải vào file, chọn **Giải nén tất cả**. Mở thư mục vừa giải nén, bấm đúp **cai-dat.cmd**. Nếu Windows báo "Windows đã bảo vệ PC của bạn", bấm **Thông tin thêm**, rồi **Vẫn chạy**.
+3. Làm theo các bước hiện ra: bấm **Có** khi Windows hỏi quyền mở tường lửa, đặt mật khẩu để vào từ iPhone, đăng nhập Tailscale cùng tài khoản với iPhone, chọn có cài Claude không.
+
+**Trên iPhone** (đang bật Tailscale)
+
+4. Mở Safari, vào địa chỉ `http://100.x.x.x:8442` mà bộ cài in ra, làm theo các bước trên trang đó.
+
+Khác với máy Mac:
+
+- Biểu tượng điện thoại nằm cạnh đồng hồ, có thể bị giấu sau mũi tên nhỏ. Bấm vào để ghép điện thoại, lấy chứng chỉ, đặt mật khẩu, gỡ mọi điện thoại, xem nhật ký, khởi động lại.
+- Máy đang khóa, hoặc đang hiện bảng hỏi quyền quản trị, thì iPhone không xem và không bấm được. Phải làm tại máy.
+- Cửa sổ chạy bằng quyền quản trị, ví dụ Task Manager, có thể không nhận chuột và phím từ iPhone.
+- Trong mục Ra lệnh, Claude muốn xem hay chạy lệnh gì đều hỏi bạn trước, vì Windows chưa có phần khóa an toàn như Mac và Ubuntu. Đọc lệnh rồi mới bấm **Đồng ý**.
+- Chưa có: nghe tiếng máy, bật tắt Wi-Fi, dùng chung một chat với VS Code. Chat Claude từ iPhone thì có.
+- Nếu dùng chung Wi-Fi mà không qua Tailscale, mạng đó phải được Windows đặt là **Mạng riêng tư**.
+- Cập nhật: chạy bộ cài mới, mật khẩu và iPhone đã ghép vẫn giữ. Gỡ: vào Cài đặt, Ứng dụng, chọn **Điều Khiển Windows**, Gỡ cài đặt.
+
+## Thêm điện thoại Android
+
+Xem và chạm vào điện thoại Android từ iPhone. Cần Android 11 trở lên. **Phần này mới viết xong, chưa được thử trên điện thoại thật.**
+
+1. **Cài ứng dụng.** File nằm ở `build/dieu-khien-android.apk` trên máy Mac (chưa có thì chạy `npm run goi-android`, lần đầu tải khoảng 400 MB vào thư mục `build`). Gửi file sang điện thoại qua cáp USB hoặc Google Drive, mở file và cho phép cài từ nguồn này.
+2. **Trên điện thoại Android**, mở ứng dụng Điều Khiển Android và làm lần lượt:
+   - Đặt mật khẩu.
+   - Bật quyền Trợ năng. Nếu máy báo cài đặt bị hạn chế, mở Thông tin ứng dụng, bấm dấu ba chấm, chọn cho phép rồi bật lại.
+   - Bấm **Bắt đầu chia sẻ** và đồng ý chia sẻ cả màn hình.
+3. **Trên iPhone**, bật Tailscale ở cả hai máy, dùng Safari mở địa chỉ `http://100.x.x.x:8442` ghi trong ứng dụng rồi làm theo trang đó. Không dùng Tailscale thì bấm **Gửi chứng chỉ sang iPhone**, rồi mở địa chỉ Wi-Fi ghi trong ứng dụng.
+
+Cách dùng: chạm là chạm, vuốt là cuộn, giữ rồi thả là nhấn giữ, giữ rồi kéo là kéo thả. Trong **Gõ chữ**, bấm "Thêm phím" để có Quay lại, Màn chính và Gần đây.
+
+Cần biết trước:
+
+- Mỗi lần dừng chia sẻ hoặc khởi động lại điện thoại, phải cầm máy đồng ý lại. Đây là quy định của Android.
+- Nhiều máy đời mới tự dừng chia sẻ khi khóa màn hình. Có thể bật "Giữ màn hình luôn sáng khi đang chia sẻ", nhưng sẽ tốn pin và ai cầm máy cũng dùng được.
+- Ô mật khẩu và ứng dụng chặn chụp màn hình, như ngân hàng, có thể hiện màu đen.
+- Chưa có: bàn di, nghe tiếng, Ra lệnh, Claude và gửi file.
+- Khi dùng mạng di động thì phải qua Tailscale.
+- Mất iPhone thì mở ứng dụng trên điện thoại Android và bấm **Gỡ mọi iPhone**.
+- Khóa ký ứng dụng nằm ở `Thư viện/Application Support/DieuKhienMac/android` trên máy Mac. Nên chép một bản cất đi: mất khóa thì muốn cập nhật phải gỡ ứng dụng ra cài lại.
+
+## Nên biết
+
+- Máy Mac được giữ thức để điện thoại luôn nối được. Màn hình vẫn tắt như thường. Nếu máy tắt nguồn thì không nối được.
+- Mất điện thoại: bấm biểu tượng trên thanh menu, chọn **Gỡ mọi điện thoại**. Mật khẩu cũng bị xóa theo, vì điện thoại có thể đã lưu nó, nên bạn cần đặt mật khẩu mới.
+- Biểu tượng trên thanh menu đổi hình khi có điện thoại đang xem.
+- Mục "Vừa làm" chỉ nằm trong bộ nhớ, tắt ứng dụng là mất, không ghi ra đĩa.
+- Sửa giao diện hoặc phần máy chủ xong thì chạy `npm run cap-nhat`, không phải cấp lại quyền. Chỉ khi sửa `mac/main.swift` mới cần `npm run cai-dat`, và lúc đó macOS sẽ hỏi lại hai quyền ở bước 2.
+- macOS thỉnh thoảng hỏi lại có cho ghi màn hình tiếp không. Chọn cho phép.
+- Gỡ hoàn toàn: `npm run go-bo`.
+
+## Trong thư mục có gì
+
+- `mac/`, `ubuntu/`, `windows/`, `android/`: phần chạy riêng trên từng loại máy (chụp màn hình, chuột, bàn phím, biểu tượng)
+- `scripts/`: các lệnh cài và gói
+- `server/`: phần dùng chung cho Mac, Ubuntu, Windows: nhận kết nối, kiểm tra điện thoại, ra lệnh, thông báo và chuyển file
+- `public/`: giao diện trên iPhone, dùng chung cho mọi máy
+- `test/`: kiểm tra tự động, chạy bằng `npm test`
+- `kb/`: sổ ghi hiện trạng, yêu cầu và các quyết định, để lần sau làm tiếp
