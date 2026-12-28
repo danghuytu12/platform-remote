@@ -236,11 +236,11 @@ function showMap() {
 function drawMap() {
   const m = $("map"), w = 128, h = Math.round((w * view.h) / view.w), k = w / view.w, c = m.getContext("2d");
   if (m.width !== w * 2 || m.height !== h * 2) { m.width = w * 2; m.height = h * 2; m.style.width = w + "px"; m.style.height = h + "px"; }
-  c.setTransform(2, 0, 0, 2, 0, 0); c.drawImage(canvas, 0, 0, w, h); c.fillStyle = "#1a061399"; c.fillRect(0, 0, w, h);
+  c.setTransform(2, 0, 0, 2, 0, 0); c.drawImage(canvas, 0, 0, w, h); c.fillStyle = "#00000099"; c.fillRect(0, 0, w, h);
   const x = Math.max(0, -view.x / view.z) * k, y = Math.max(0, -view.y / view.z) * k;
   const vw = Math.min(w - x, (stage.clientWidth / view.z) * k), vh = Math.min(h - y, (stage.clientHeight / view.z) * k);
   c.drawImage(canvas, x / k, y / k, vw / k, vh / k, x, y, vw, vh);
-  c.strokeStyle = "#ff7f4d"; c.lineWidth = 2; c.strokeRect(x + 1, y + 1, vw - 2, vh - 2);
+  c.strokeStyle = "#fbe122"; c.lineWidth = 2; c.strokeRect(x + 1, y + 1, vw - 2, vh - 2);
 }
 /** Phóng tới mức đọc được chữ quanh con trỏ, hoặc thu về cả màn hình. */
 $("b-zoom").addEventListener("click", () => {
