@@ -37,10 +37,39 @@
     <label><input type="radio" name="q" value="vua"> Vừa</label>
     <label><input type="radio" name="q" value="nhe"> Nhẹ mạng</label>
   </fieldset>
+  <button id="m-files">Gửi và lấy tệp</button>
+  <button id="m-text">Sao chép chữ qua lại</button>
+  <button id="m-sound" aria-pressed="false">Nghe tiếng của Ubuntu</button>
+  <button id="m-move" hidden>Chuyển cửa sổ sang màn kia</button>
   <button id="m-fit">Thu về vừa màn hình</button>
   <button id="m-help">Cách điều khiển</button>
   <button id="m-lock">Khoá máy Ubuntu</button>
   <button id="m-out">Đăng xuất</button>
+</div>
+
+<div id="files" class="cover" hidden>
+  <div class="card tall">
+    <h2>Tệp</h2>
+    <button id="f-up" class="primary">Gửi tệp từ iPhone</button>
+    <input id="f-pick" type="file" multiple hidden>
+    <p id="f-note" role="status">Tệp gửi sang nằm trong thư mục Downloads của Ubuntu.</p>
+    <a id="f-save" class="primary" hidden>Lưu vào iPhone</a>
+    <div class="row"><button id="f-back" aria-label="Lên thư mục trên">←</button><span id="f-path"></span></div>
+    <ul id="f-list"></ul>
+    <button id="f-close">Đóng</button>
+  </div>
+</div>
+
+<div id="text" class="cover" hidden>
+  <div class="card">
+    <h2>Sao chép chữ</h2>
+    <textarea id="t-box" rows="7" aria-label="Nội dung chữ" placeholder="Dán chữ từ iPhone vào đây, hoặc lấy chữ từ Ubuntu"></textarea>
+    <p id="t-note" role="status" hidden></p>
+    <button id="t-send" class="primary">Dán sang Ubuntu</button>
+    <button id="t-get">Lấy chữ vừa sao chép trên Ubuntu</button>
+    <button id="t-copy">Sao chép vào iPhone</button>
+    <button id="t-close">Đóng</button>
+  </div>
 </div>
 
 <div id="help" class="cover" hidden>
@@ -54,6 +83,7 @@
       <dt>Chụm hai ngón</dt><dd>Phóng to, thu nhỏ</dd>
       <dt>Một ngón kéo</dt><dd>Chế độ Chạm: di chuyển vùng nhìn khi đã phóng to, hoặc cuộn trang.
         Chế độ Bàn di: di chuyển con trỏ.</dd>
+      <dt>Ctrl, Shift, Alt</dt><dd>Bấm một lần: dùng cho lần chạm hoặc phím kế tiếp. Bấm hai lần: giữ luôn, bấm lần nữa để thả.</dd>
     </dl>
     <button id="help-close" class="primary">Đã hiểu</button>
   </div>

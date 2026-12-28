@@ -3,6 +3,9 @@
 
   ./server.py               chạy (dừng bằng Ctrl+C)
   ./server.py mat-khau-moi  tạo mật khẩu mới
+  ./server.py dia-chi       hiện địa chỉ và mã vuông để mở trên iPhone
+  ./server.py tu-chay       tự chạy mỗi khi đăng nhập vào máy
+  ./server.py bo-tu-chay    thôi tự chạy
 """
 import argparse
 import ipaddress
@@ -19,12 +22,14 @@ import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from gi.repository import GLib
 
 import auth
+import files
 from desktop import Desktop, DesktopError
+from sound import Sound
 
 WEB = Path(__file__).resolve().parent / "web"
 STATIC = {
@@ -34,13 +39,15 @@ STATIC = {
 }
 MAX_BODY = 256 * 1024
 STOP_AFTER = 30     # giây không ai xem thì ngừng quay màn hình
+MUTE_AFTER = 5      # giây không ai nghe thì ngừng lấy âm thanh
 RELOCK_AFTER = 120  # giây không ai xem thì khoá lại máy đã mở khoá từ xa
 log = logging.getLogger("server")
 
 
 class App:
-    def __init__(self, desktop, sessions):
-        self.desktop, self.sessions = desktop, sessions
+    def __init__(self, desktop, sessions, sound=None, root=None, inbox=None):
+        self.desktop, self.sessions, self.sound = desktop, sessions, sound
+        self.root, self.inbox = root or Path.home(), inbox
         self.throttle = auth.Throttle()
         self.last_seen, self.relock = 0.0, False
 
@@ -48,6 +55,8 @@ class App:
         """Mỗi 5 giây: không còn ai xem thì ngừng quay, rồi khoá lại nếu cần."""
         away = time.monotonic() - self.last_seen
         try:
+            if self.sound and time.monotonic() - self.sound.last_used > MUTE_AFTER:
+                self.sound.stop()
             if away > STOP_AFTER and self.desktop.running:
                 self.desktop.stop("idle")
             if self.relock and self.desktop.locked():
@@ -127,20 +136,24 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and url.path in STATIC:
                 name, ctype = STATIC[url.path]
                 return self.reply(200, (WEB / name).read_bytes(), ctype)
-            data = self.read_json() if method == "POST" else None
+            upload = method == "POST" and url.path == "/api/upload"
+            data = self.read_json() if method == "POST" and not upload else None
             if method == "POST" and url.path == "/api/login":
                 return self.login(data)
+            self.close_connection |= upload    # lỡ từ chối thì không đọc tiếp phần tệp gửi dở
             if not self.app.sessions.valid(self.token()):
                 return self.error(401, "Bạn cần đăng nhập lại.")
             self.app.last_seen = time.monotonic()
             fn = getattr(self, f"{method.lower()}_{url.path.removeprefix('/api/')}", None)
             if not url.path.startswith("/api/") or fn is None:
                 return self.error(404, "Không có mục này.")
-            fn(parse_qs(url.query) if method == "GET" else data)
+            fn(data if data is not None else parse_qs(url.query))
         except (BrokenPipeError, ConnectionResetError, TimeoutError, ssl.SSLError):
             self.close_connection = True
         except DesktopError as e:
             self.error(409, str(e), reason=self.app.desktop.reason)
+        except files.FileError as e:
+            self.error(400, str(e))
         except (ValueError, KeyError, TypeError, IndexError) as e:
             log.warning("yêu cầu không hợp lệ: %s", e)
             self.error(400, "Yêu cầu không hợp lệ.")
@@ -229,8 +242,77 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, got[1], "image/jpeg", [("X-Seq", str(got[0]))])
 
 
+    # --- Chữ, âm thanh, tệp ------------------------------------------------
+    def need_screen(self):
+        """Máy đang khoá hoặc không chia sẻ thì cũng không cho lấy chữ, tiếng hay tệp."""
+        d = self.app.desktop
+        if not d.running or d.locked():
+            raise DesktopError("Cần mở màn hình Ubuntu trước.")
+
+    def get_copied(self, _):
+        self.need_screen()
+        self.reply(200, {"text": self.app.desktop.copied_text()})
+
+    def get_sound(self, q):
+        self.need_screen()
+        try:
+            seq, pcm = self.app.sound.read(int(q.get("seq", ["-1"])[0]))
+        except OSError:
+            return self.error(503, "Không lấy được âm thanh của máy Ubuntu.")
+        if not pcm:
+            return self.reply(204)
+        self.reply(200, pcm, "application/octet-stream", [("X-Seq", str(seq))])
+
+    def get_files(self, q):
+        self.need_screen()
+        self.reply(200, {"files": files.listing(self.app.root, q.get("path", [""])[0])})
+
+    def get_download(self, q):
+        self.need_screen()
+        path = files.resolve(self.app.root, q["path"][0])
+        if not path.is_file():
+            raise files.FileError("Tệp này không còn nữa.")
+        try:
+            f = open(path, "rb")
+        except OSError as e:
+            raise files.FileError("Không đọc được tệp này.") from e
+        with f:
+            size = os.fstat(f.fileno()).st_size
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(size))
+            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(path.name)}")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            while size and (block := f.read(min(size, 1 << 18))):
+                self.wfile.write(block)
+                size -= len(block)
+                self.app.last_seen = time.monotonic()
+        if size:                       # tệp bị cắt ngắn trong lúc gửi
+            self.close_connection = True
+
+    def post_upload(self, q):
+        self.need_screen()
+        # Kiểu này trang web khác không gửi lén được (giống lý do ở read_json).
+        if self.headers.get("Content-Type") != "application/octet-stream":
+            raise ValueError("sai kiểu nội dung")
+        size = int(self.headers["Content-Length"])
+        if size < 0:
+            raise ValueError("sai kích thước")
+
+        def alive():
+            self.app.last_seen = time.monotonic()
+
+        path = files.save(self.app.inbox or files.download_dir(), q["name"][0], self.rfile, size, alive)
+        log.info("đã nhận tệp từ %s", self.client_address[0])
+        self.close_connection = False
+        self.reply(200, {"name": path.name, "folder": path.parent.name})
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 64
 
     def handle_error(self, request, client_address):
         log.debug("kết nối từ %s bị ngắt", client_address[0], exc_info=True)
@@ -244,6 +326,61 @@ def lan_ip():
             return s.getsockname()[0]
         except OSError:
             return "127.0.0.1"
+
+
+def wait_for_network(seconds=60):
+    """Lúc máy vừa bật, mạng có thể chưa sẵn sàng."""
+    for _ in range(seconds):
+        if (ip := lan_ip()) != "127.0.0.1":
+            return ip
+        time.sleep(1)
+    return "127.0.0.1"
+
+
+def show_address(ip, port):
+    url = f"https://{ip}:{port}"
+    print(f"\n  Mở Safari trên iPhone (cùng mạng): {url}\n", flush=True)
+    if sys.stdout.isatty():
+        subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2", url], check=False)
+
+
+UNIT = "remote-ubuntu.service"
+UNIT_TEXT = """[Unit]
+Description=Điều khiển máy Ubuntu từ iPhone
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 -u "{script}" --port {port}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
+"""
+
+
+def autostart(on, port):
+    unit = Path.home() / ".config/systemd/user" / UNIT
+    ctl = ["systemctl", "--user"]
+    if on:
+        unit.parent.mkdir(parents=True, exist_ok=True)
+        unit.write_text(UNIT_TEXT.format(script=Path(__file__).resolve(), port=port))
+        subprocess.run([*ctl, "daemon-reload"], check=True)
+        subprocess.run([*ctl, "enable", UNIT], check=True, capture_output=True)
+        with socket.socket() as s:
+            busy = s.connect_ex(("127.0.0.1", port)) == 0
+        if busy:
+            print("\n  Đã bật tự chạy, có hiệu lực từ lần đăng nhập máy sau.")
+            print("  Lúc này công cụ vẫn đang chạy ở cửa sổ khác.\n")
+        else:
+            subprocess.run([*ctl, "restart", UNIT], check=True)
+            print("\n  Đã bật tự chạy, và công cụ đang chạy ngầm. Đóng cửa sổ này cũng được.")
+    else:
+        subprocess.run([*ctl, "disable", "--now", UNIT], capture_output=True)
+        unit.unlink(missing_ok=True)
+        subprocess.run([*ctl, "daemon-reload"], check=True)
+        print("\n  Đã bỏ tự chạy và tắt bản đang chạy ngầm (nếu có).\n")
 
 
 def ensure_cert(folder, ip):
@@ -265,7 +402,7 @@ def ensure_cert(folder, ip):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("lenh", nargs="?", choices=["mat-khau-moi"])
+    p.add_argument("lenh", nargs="?", choices=["mat-khau-moi", "dia-chi", "tu-chay", "bo-tu-chay"])
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--config", type=Path, default=Path.home() / ".config/remote-ubuntu")
     p.add_argument("--verbose", action="store_true")
@@ -276,20 +413,28 @@ def main():
 
     a.config.mkdir(mode=0o700, parents=True, exist_ok=True)
     pw_file = a.config / "password.json"
-    if a.lenh or not pw_file.exists():
+    if a.lenh == "dia-chi":
+        return show_address(lan_ip(), a.port)
+    if a.lenh == "bo-tu-chay":
+        return autostart(False, a.port)
+    if a.lenh == "mat-khau-moi" or not pw_file.exists():
         print(f"\n  Mật khẩu đăng nhập: {auth.new_password(pw_file)}")
         print("  Hãy lưu lại ngay, mật khẩu chỉ hiện một lần này.")
-        if a.lenh:
-            print("  Nếu công cụ đang chạy, hãy tắt rồi chạy lại để dùng mật khẩu mới.\n")
+        if a.lenh == "mat-khau-moi":
+            print("  Nếu công cụ đang chạy, hãy tắt rồi chạy lại để dùng mật khẩu mới.")
+            print(f"  Nếu công cụ tự chạy ngầm: systemctl --user restart {UNIT}\n")
             return
+    if a.lenh == "tu-chay":
+        autostart(True, a.port)
+        return show_address(lan_ip(), a.port)
 
-    ip = lan_ip()
+    ip = wait_for_network()
     cert, key = ensure_cert(a.config, ip)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(cert, key)
 
-    app = App(Desktop(), auth.Sessions(pw_file))
+    app = App(Desktop(), auth.Sessions(pw_file), Sound())
     Handler.app = app
     try:
         srv = Server(("0.0.0.0", a.port), Handler)
@@ -298,10 +443,7 @@ def main():
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-    url = f"https://{ip}:{a.port}"
-    print(f"\n  Mở Safari trên iPhone (cùng mạng): {url}\n", flush=True)
-    if sys.stdout.isatty():
-        subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2", url], check=False)
+    show_address(ip, a.port)
     print("  Dừng công cụ: Ctrl+C\n", flush=True)
 
     loop = GLib.MainLoop()
@@ -309,6 +451,7 @@ def main():
     for s in (signal.SIGINT, signal.SIGTERM):
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, s, loop.quit)
     loop.run()
+    app.sound.stop()
     app.desktop.stop("idle")
     if app.relock:
         app.lock_now()

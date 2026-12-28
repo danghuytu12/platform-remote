@@ -1,5 +1,7 @@
 #!/usr/bin/python3
 """Kiểm tra phần mật khẩu và khoá máy: ./tests.py (không đụng tới màn hình thật)."""
+import io
+import os
 import stat
 import tempfile
 import time
@@ -7,6 +9,7 @@ import unittest
 from pathlib import Path
 
 import auth
+import files
 import server
 
 
@@ -98,6 +101,39 @@ class RelockTest(unittest.TestCase):
         self.d.is_locked = False
         self.away(500)
         self.assertNotIn("lock", self.d.calls)
+
+
+class FilesTest(unittest.TestCase):
+    def setUp(self):
+        self.outside = Path(tempfile.mkdtemp())
+        self.root = Path(tempfile.mkdtemp())
+        (self.outside / "x").write_text("x")
+        (self.root / "Ảnh").mkdir()
+        (self.root / "Ảnh" / "a.txt").write_text("a")
+        (self.root / ".ssh").mkdir()
+        os.symlink(self.outside, self.root / "ra-ngoai")
+        os.symlink(self.root / ".ssh", self.root / "toi-ssh")
+
+    def test_only_visible_files_inside_home(self):
+        self.assertEqual(files.resolve(self.root, "/Ảnh/a.txt").read_text(), "a")
+        for bad in ("../x", "Ảnh/../../x", ".ssh", "ra-ngoai/x", "toi-ssh", "a\0b"):
+            with self.assertRaises(files.FileError, msg=bad):
+                files.resolve(self.root, bad)
+        self.assertNotIn(".ssh", [f["name"] for f in files.listing(self.root, "")])
+
+    def test_names(self):
+        for raw, want in {"../../a b.txt": "a b.txt", ".bashrc": "bashrc", "": "tep-tu-iphone",
+                          "C:\\x\\y.png": "y.png", "a\nb.txt": "ab.txt"}.items():
+            self.assertEqual(files.clean_name(raw), want)
+        self.assertLessEqual(len(files.clean_name("ữ" * 300 + ".jpg").encode()), 200)
+
+    def test_save_never_overwrites_and_drops_partial(self):
+        one = files.save(self.root, "a.txt", io.BytesIO(b"1"), 1)
+        two = files.save(self.root, "a.txt", io.BytesIO(b"22"), 2)
+        self.assertEqual((one.name, two.name, one.read_bytes()), ("a.txt", "a (1).txt", b"1"))
+        with self.assertRaises(ConnectionResetError):
+            files.save(self.root, "dut.bin", io.BytesIO(b"123"), 10)
+        self.assertFalse((self.root / "dut.bin").exists())
 
 
 if __name__ == "__main__":

@@ -29,6 +29,13 @@ Máy Ubuntu này đã có sẵn mọi thứ công cụ cần.
 
 Những lần sau chỉ cần `./server.py`. Dừng bằng `Ctrl+C`.
 
+## Tự chạy (không bắt buộc)
+
+- `./server.py tu-chay`: công cụ tự chạy ngầm mỗi khi bạn đăng nhập vào máy, không cần mở cửa sổ lệnh.
+  Khi đó ai có mật khẩu và ở cùng mạng đều vào được bất cứ lúc nào máy đang mở khoá.
+- `./server.py bo-tu-chay`: thôi tự chạy và tắt bản đang chạy ngầm.
+- `./server.py dia-chi`: xem lại địa chỉ và mã vuông.
+
 ## Cách điều khiển
 
 | Trên iPhone | Trên máy Ubuntu |
@@ -42,6 +49,17 @@ Những lần sau chỉ cần `./server.py`. Dừng bằng `Ctrl+C`.
 | Kéo một ngón, chế độ **Bàn di** | Di chuyển con trỏ, hợp khi cần bấm chỗ nhỏ |
 
 **Phím tắt** có Esc, Tab, Ctrl, Alt, mũi tên... Bấm Ctrl rồi gõ `c` là Ctrl+C.
+
+**Ctrl, Shift, Alt kèm chuột:** bấm Ctrl một lần thì lần chạm kế tiếp là Ctrl+bấm chuột. Bấm Ctrl hai lần thì giữ luôn
+(tên phím được gạch chân), tiện để chọn nhiều tệp; bấm lần nữa để thả.
+
+**Trong nút Thêm:**
+
+- **Gửi và lấy tệp:** tệp từ iPhone vào thư mục Downloads, không đè lên tệp trùng tên. Lấy về được mọi tệp trong thư mục
+  cá nhân, trừ mục ẩn, mỗi tệp tối đa 300 MB.
+- **Sao chép chữ qua lại** giữa hai máy.
+- **Nghe tiếng của Ubuntu:** chỉ tiếng máy đang phát, không phải micro. iPhone phải tắt chế độ im lặng.
+- **Chuyển cửa sổ sang màn kia:** chuyển cửa sổ đang dùng, rồi vùng nhìn đi theo.
 
 ## Cần biết
 
@@ -64,7 +82,9 @@ Những lần sau chỉ cần `./server.py`. Dừng bằng `Ctrl+C`.
 
 - `server.py`: máy chủ web, đăng nhập.
 - `desktop.py`: lấy hình màn hình, điều khiển chuột và bàn phím.
+- `files.py`, `sound.py`: gửi và lấy tệp, âm thanh.
 - `auth.py`: mật khẩu và chống dò mật khẩu.
+- `tests.py`: tự kiểm tra phần mật khẩu, khoá máy và tệp.
 - `web/`: trang hiện trên iPhone.
 
 Mật khẩu (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`, ngoài thư mục này.

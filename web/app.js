@@ -43,7 +43,7 @@ const GATES = {
 let gate = "wait";
 function showGate(kind, error) {
   const g = GATES[kind], changed = gate !== kind;
-  gate = kind; stopFrames(); closeKeyboard(); $("menu").hidden = true;
+  gate = kind; stopFrames(); closeKeyboard(); $("menu").hidden = $("files").hidden = $("text").hidden = true;
   $("gate").hidden = false; $("bar").hidden = $("keys").hidden = true;
   $("gate-text").textContent = g.text;
   $("gate-pw").hidden = !g.pw; if (changed) $("gate-pw").value = "";
@@ -71,9 +71,9 @@ async function connect(want) {
     st = await api("start", { monitor: want ?? monitor });
     monitors = st.monitors; monitor = st.monitor;
     const i = monitors.findIndex((m) => m.id === monitor);
-    $("b-mon").hidden = monitors.length < 2; $("b-mon").textContent = `Màn ${i + 1}/${monitors.length}`;
+    $("b-mon").hidden = $("m-move").hidden = monitors.length < 2; $("b-mon").textContent = `Màn ${i + 1}/${monitors.length}`;
     gate = null; $("gate").hidden = true; $("bar").hidden = false; $("keys").hidden = !keysOpen;
-    startFrames();
+    startFrames(); if (sound.on) sound.run();
     if (store.get("daxem", "0") === "0") $("help").hidden = false;
   } catch (err) { handle(err); }
 }
@@ -83,9 +83,46 @@ function handle(err) {
   showGate("error", err.message);
 }
 
+// ---------- Âm thanh ----------
+const sound = {
+  on: false, turn: 0, ctx: null,
+  async toggle() {
+    this.on = !this.on; $("m-sound").setAttribute("aria-pressed", this.on);
+    if (!this.on) { this.turn++; this.ctx.suspend(); return; }
+    // Phải tạo ngay trong lúc bấm nút thì iPhone mới cho phát tiếng.
+    this.ctx ??= new AudioContext({ sampleRate: 48000 });
+    this.ctx.resume(); this.run();
+    toast("Không nghe thấy gì? Tắt chế độ im lặng trên iPhone");
+  },
+  async run() {
+    const me = ++this.turn, ctx = this.ctx; let seq = -1, at = 0, misses = 0;
+    if (ctx.state !== "running") ctx.resume();
+    while (me === this.turn && this.on) {
+      try {
+        const res = await fetch("/api/sound?seq=" + seq);
+        if (me !== this.turn) return;
+        if (res.status === 204) continue;
+        if (!res.ok) {
+          if (res.status === 503) { this.on = false; $("m-sound").setAttribute("aria-pressed", false); toast((await res.json()).error); }
+          return;    // 401, 409: phần nhận hình sẽ báo và tự nối lại
+        }
+        seq = Number(res.headers.get("X-Seq")); misses = 0;
+        const pcm = new Int16Array(await res.arrayBuffer()), n = pcm.length / 2;
+        const buf = ctx.createBuffer(2, n, 48000);
+        for (let c = 0; c < 2; c++) { const out = buf.getChannelData(c); for (let i = 0; i < n; i++) out[i] = pcm[2 * i + c] / 32768; }
+        // Hụt thì đệm lại một chút; trễ dồn quá nửa giây thì bỏ bớt để kịp hình.
+        if (at < ctx.currentTime) at = ctx.currentTime + 0.12;
+        if (at - ctx.currentTime > 0.5) continue;
+        const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); src.start(at); at += buf.duration;
+      } catch { if (++misses > 5) return; await sleep(500); }
+    }
+  },
+};
+$("m-sound").addEventListener("click", () => { closeMenu(); sound.toggle(); });
+
 // ---------- Nhận hình ----------
 let run = 0;
-function stopFrames() { run++; }
+function stopFrames() { run++; sound.turn++; }
 async function startFrames() {
   const me = ++run; let seq = -1, misses = 0;
   while (me === run) {
@@ -194,7 +231,10 @@ async function flush() {
   sending = false;
 }
 function moveTo(p) { pointer.x = p.x; pointer.y = p.y; send(["m", p.x, p.y]); }
-function click(button) { send(["b", button, true], ["b", button, false]); }
+let pressing = [];   // Ctrl/Shift/Alt đang giữ cho thao tác chuột hiện tại
+function holdMods() { pressing = takeMods(); if (pressing.length) send(["h", pressing, true]); }
+function freeMods() { if (pressing.length) send(["h", pressing, false]); pressing = []; }
+function click(button) { holdMods(); send(["b", button, true], ["b", button, false]); freeMods(); }
 
 // ---------- Cử chỉ ----------
 let g = null;   // cử chỉ đang diễn ra
@@ -213,7 +253,7 @@ stage.addEventListener("touchstart", (e) => {
   } else if (e.targetTouches.length === 2 && g && g.kind !== "drag") {
     clearTimeout(g.timer); ring(null);
     const [a, b] = [at(e.targetTouches[0]), at(e.targetTouches[1])];
-    if (g.kind === "scroll") send(["s", 0, 0, true]);
+    if (g.kind === "scroll") { send(["s", 0, 0, true]); freeMods(); }
     g = { kind: "two", start: mid(a, b), last: mid(a, b), d0: dist(a, b), d: dist(a, b) };
   }
 }, { passive: false });
@@ -225,7 +265,7 @@ stage.addEventListener("touchmove", (e) => {
     const q = at(e.targetTouches[1]), m = mid(p, q), d = dist(p, q);
     if (g.kind === "two") {
       if (Math.abs(d - g.d0) > 24) { g.kind = "pinch"; g.d = d; }
-      else if (dist(m, g.start) > 10) { g.kind = "scroll2"; if (!trackpad) moveTo(toScreen(g.start)); }
+      else if (dist(m, g.start) > 10) { g.kind = "scroll2"; if (!trackpad) moveTo(toScreen(g.start)); holdMods(); }
     }
     if (g.kind === "pinch") {
       const z = Math.min(Math.max(view.z * (d / g.d), view.fit), view.fit * 8), k = z / view.z;
@@ -238,11 +278,11 @@ stage.addEventListener("touchmove", (e) => {
   if (g.kind === "tap" && dist(p, g.start) > 8) {
     clearTimeout(g.timer);
     g.kind = trackpad ? "point" : zoomed() ? "pan" : "scroll";
-    if (g.kind === "scroll") moveTo(toScreen(g.start));
+    if (g.kind === "scroll") { moveTo(toScreen(g.start)); holdMods(); }
   } else if (g.kind === "hold" && dist(p, g.start) > 8) {
     g.kind = "drag"; ring(null);
     if (!trackpad) moveTo(toScreen(g.start));
-    send(["b", 0, true]);
+    holdMods(); send(["b", 0, true]);
   }
   if (g.kind === "pan") { view.x += p.x - g.last.x; view.y += p.y - g.last.y; place(); }
   else if (g.kind === "scroll") scrollBy(p);
@@ -261,8 +301,8 @@ function finish(e) {
   e.preventDefault(); if (!g) return;
   clearTimeout(g.timer); ring(null);
   const cancelled = e.type === "touchcancel";
-  if (g.kind === "drag") send(["b", 0, false]);
-  else if (g.kind === "scroll" || g.kind === "scroll2") send(["s", 0, 0, true]);
+  if (g.kind === "drag") { send(["b", 0, false]); freeMods(); }
+  else if (g.kind === "scroll" || g.kind === "scroll2") { send(["s", 0, 0, true]); freeMods(); }
   else if (!cancelled && (g.kind === "tap" || g.kind === "hold")) {
     if (!trackpad) moveTo(toScreen(g.start));
     click(g.kind === "tap" ? 0 : 1);
@@ -281,7 +321,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault());
 // rồi gửi đúng phần khác: xoá mấy ký tự, thêm chữ gì.
 const typer = $("typer"), PAD = "    ";   // khoảng trống có sẵn để nút xoá luôn có thứ mà xoá
 let typed = PAD, composing = false;
-const held = new Set();
+const held = new Set(), locked = new Set();   // phím giữ cho một lần, và phím giữ luôn
 function resetTyper() { typer.value = typed = PAD; typer.setSelectionRange(PAD.length, PAD.length); }
 function syncTyper() {
   const a = Array.from(typed), b = Array.from(typer.value);
@@ -326,19 +366,28 @@ const KEYROW = [
   ["Đổi cửa sổ", ["alt"], "Tab"], ["Đóng cửa sổ", ["alt"], "F4"], ["Home", [], "Home"], ["End", [], "End"],
   ["PgUp", [], "PageUp"], ["PgDn", [], "PageDown"], ["Del", [], "Delete"], ["F5", [], "F5"], ["F11", [], "F11"], ["F12", [], "F12"],
 ];
+function showMods() {
+  for (const b of $("keys").querySelectorAll("[data-mod]")) {
+    b.setAttribute("aria-pressed", held.has(b.dataset.mod));
+    b.toggleAttribute("data-lock", locked.has(b.dataset.mod));
+  }
+}
 function takeMods() {
-  const mods = [...held]; held.clear();
-  $("keys").querySelectorAll("[aria-pressed]").forEach((b) => b.setAttribute("aria-pressed", "false"));
-  return mods;
+  const mods = [...held];
+  for (const m of mods) if (!locked.has(m)) held.delete(m);
+  showMods(); return mods;
 }
 for (const [label, mods, key] of KEYROW) {
   const b = document.createElement("button"); b.textContent = label;
   if (!key) {
-    b.setAttribute("aria-pressed", "false");
+    b.dataset.mod = mods; b.setAttribute("aria-pressed", "false");
     b.addEventListener("click", () => {
-      // Bấm Super hai lần liền = mở bảng Activities.
-      if (held.has(mods)) { held.delete(mods); if (mods === "super") send(["k", [], "super"]); } else held.add(mods);
-      b.setAttribute("aria-pressed", held.has(mods));
+      // Một lần: giữ cho thao tác kế tiếp. Hai lần: giữ luôn (riêng Super: mở bảng Activities). Ba lần: thả.
+      if (!held.has(mods)) held.add(mods);
+      else if (mods === "super") { held.delete(mods); send(["k", [], "super"]); }
+      else if (!locked.has(mods)) locked.add(mods);
+      else { locked.delete(mods); held.delete(mods); }
+      showMods();
     });
   } else b.addEventListener("click", () => send(["k", [...new Set([...takeMods(), ...mods])], key]));
   $("keys").append(b);
@@ -373,6 +422,110 @@ $("m-lock").addEventListener("click", async () => {
 $("m-out").addEventListener("click", async () => {
   stopFrames(); try { await api("logout", {}); showGate("login"); } catch (err) { handle(err); }
 });
+
+$("m-move").addEventListener("click", async () => {
+  // Cửa sổ ở màn đang xem; GNOME chuyển nó sang trái hoặc phải, rồi vùng nhìn đi theo.
+  closeMenu();
+  const i = monitors.findIndex((m) => m.id === monitor), last = i === monitors.length - 1;
+  send(["k", ["super", "shift"], last ? "Left" : "Right"]);
+  await sleep(400); stopFrames(); connect(monitors[last ? i - 1 : i + 1].id);
+});
+
+// ---------- Chữ qua lại ----------
+function note(id, text) { $(id).textContent = text; $(id).hidden = !text; }
+$("m-text").addEventListener("click", () => { closeMenu(); closeKeyboard(); note("t-note", ""); $("text").hidden = false; });
+$("t-close").addEventListener("click", () => { $("text").hidden = true; });
+$("t-send").addEventListener("click", async () => {
+  const text = $("t-box").value; if (!text) return note("t-note", "Chưa có chữ nào để dán.");
+  try { await api("input", { events: [["p", text]] }); $("text").hidden = true; toast("Đã dán sang Ubuntu"); }
+  catch (err) { note("t-note", say(err)); }
+});
+$("t-get").addEventListener("click", async () => {
+  try {
+    const { text } = await api("copied"); if (text) $("t-box").value = text;
+    note("t-note", text ? "Đã lấy chữ từ Ubuntu." : "Trên Ubuntu chưa có chữ nào được sao chép.");
+  } catch (err) { note("t-note", say(err)); }
+});
+$("t-copy").addEventListener("click", async () => {
+  const box = $("t-box"); if (!box.value) return note("t-note", "Chưa có chữ nào để sao chép.");
+  let ok = false;
+  try { await navigator.clipboard.writeText(box.value); ok = true; } catch { box.focus(); box.select(); ok = document.execCommand("copy"); }
+  note("t-note", ok ? "Đã sao chép vào iPhone." : "Safari không cho sao chép. Hãy giữ tay vào chữ rồi chọn Sao chép.");
+});
+
+// ---------- Tệp ----------
+const MAX_GET = 300e6;   // Safari phải giữ cả tệp trong bộ nhớ trước khi lưu
+let folder = [], saveUrl = null, saveFile = null, busy = false;
+const mb = (n) => (n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + " KB" : (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + " MB");
+const say2 = (text) => { $("f-note").textContent = text; };
+$("m-files").addEventListener("click", () => { closeMenu(); closeKeyboard(); $("files").hidden = false; openFolder(folder); });
+$("f-close").addEventListener("click", () => { $("files").hidden = true; });
+$("f-back").addEventListener("click", () => openFolder(folder.slice(0, -1)));
+async function openFolder(to) {
+  try {
+    const { files } = await api("files?path=" + encodeURIComponent(to.join("/")));
+    folder = to; $("f-path").textContent = to.length ? to.join(" / ") : "Thư mục cá nhân"; $("f-back").disabled = !to.length;
+    $("f-list").replaceChildren(...files.map((f) => {
+      const li = document.createElement("li"), b = document.createElement("button");
+      const name = document.createElement("b"), info = document.createElement("small");
+      name.textContent = f.name; info.textContent = f.dir ? "›" : mb(f.size); b.append(name, info); li.append(b);
+      b.addEventListener("click", () => (f.dir ? openFolder([...to, f.name]) : getFile([...to, f.name].join("/"), f)));
+      return li;
+    }));
+    if (!files.length) $("f-list").textContent = "Thư mục trống.";
+    $("f-list").scrollTop = 0;
+  } catch (err) { say2(say(err)); }
+}
+async function getFile(path, f) {
+  if (busy) return;
+  if (f.size > MAX_GET) return say2(`${f.name} quá lớn để lấy về iPhone (tối đa ${mb(MAX_GET)}).`);
+  busy = true; $("f-save").hidden = true; say2(`Đang lấy ${f.name}…`);
+  try {
+    const res = await fetch("/api/download?path=" + encodeURIComponent(path));
+    if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
+    const blob = await res.blob();
+    if (saveUrl) URL.revokeObjectURL(saveUrl);
+    saveFile = new File([blob], f.name, { type: TYPES[f.name.split(".").pop().toLowerCase()] || "application/octet-stream" });
+    saveUrl = URL.createObjectURL(saveFile);
+    $("f-save").href = saveUrl; $("f-save").download = f.name; $("f-save").hidden = false;
+    say2(`Đã lấy xong ${f.name}. Bấm nút dưới để lưu.`);
+  } catch (err) { say2(say(err)); }
+  busy = false;
+}
+const TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", heic: "image/heic", pdf: "application/pdf",
+  mp4: "video/mp4", mov: "video/quicktime", mp3: "audio/mpeg", txt: "text/plain" };
+$("f-save").addEventListener("click", (e) => {
+  // Bảng chia sẻ của iPhone cho lưu vào Ảnh hoặc Tệp; không có thì tải về như thường.
+  if (navigator.canShare?.({ files: [saveFile] })) { e.preventDefault(); navigator.share({ files: [saveFile] }).catch(() => {}); }
+});
+$("f-up").addEventListener("click", () => { if (!busy) $("f-pick").click(); });
+$("f-pick").addEventListener("change", async () => {
+  const list = [...$("f-pick").files]; $("f-pick").value = ""; if (!list.length) return;
+  busy = true; let last = "";
+  try {
+    for (const [i, f] of list.entries()) {
+      last = f.name;
+      const got = await upload(f, (part) => say2(`Đang gửi ${list.length > 1 ? `${i + 1}/${list.length}: ` : ""}${f.name} (${part}%)`));
+      last = got.name;
+    }
+    say2(list.length > 1 ? `Đã gửi ${list.length} tệp vào Downloads.` : `Đã gửi vào Downloads: ${last}`);
+    openFolder(folder);
+  } catch (err) { say2(`Chưa gửi được ${last}. ${say(err)}`); }
+  busy = false;
+});
+function upload(file, progress) {
+  return new Promise((done, fail) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/upload?name=" + encodeURIComponent(file.name));
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = (e) => progress(Math.round((e.loaded / e.total) * 100) || 0);
+    x.onload = () => {
+      let body = {}; try { body = JSON.parse(x.responseText); } catch { /* không phải JSON */ }
+      if (x.status === 200) done(body); else fail(new ApiError(x.status, body));
+    };
+    x.onerror = () => fail(new Error("mất kết nối")); x.send(file);
+  });
+}
 
 showMode(); showKeys(); $("keys").hidden = true;
 connect();

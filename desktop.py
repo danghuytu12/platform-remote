@@ -28,6 +28,7 @@ KEYS = {
     "PageUp": 0xFF55, "PageDown": 0xFF56, "Print": 0xFF61, **MODS,
     **{f"F{i}": 0xFFBD + i for i in range(1, 13)},
 }
+MAX_COPIED = 200_000
 MAX_TYPED = 60  # đoạn dài hơn thì dán thay vì gõ từng phím
 
 
@@ -274,6 +275,10 @@ class Desktop:
                     self._combo(*args)
                 elif kind == "t":
                     self._text(*args)
+                elif kind == "p":
+                    self._paste(str(args[0]))
+                elif kind == "h":
+                    self._hold(*args)
                 else:
                     raise ValueError(f"thao tác lạ: {kind!r}")
 
@@ -305,6 +310,11 @@ class Desktop:
             self.rd(method, GLib.Variant(sig, (code, False)))
         self.pressed = []
 
+    def _hold(self, mods, down):
+        """Giữ Ctrl/Shift/Alt trong lúc bấm hoặc kéo chuột."""
+        for m in mods:
+            self._key(MODS[m], bool(down))
+
     def _combo(self, mods, name):
         syms = [MODS[m] for m in mods] + [keysym(name)]
         for s in syms:
@@ -324,13 +334,40 @@ class Desktop:
         elif text:
             self._paste(text)
 
+    def copied_text(self):
+        """Chữ đang được sao chép trên máy Ubuntu; chuỗi rỗng nếu không có chữ."""
+        try:
+            r = subprocess.run(["xclip", "-selection", "clipboard", "-o", "-t", "UTF8_STRING"],
+                               capture_output=True, timeout=3)
+        except (OSError, subprocess.SubprocessError) as e:
+            raise DesktopError("Bộ nhớ tạm của máy Ubuntu không trả lời.") from e
+        return r.stdout[:MAX_COPIED].decode(errors="ignore") if r.returncode == 0 else ""
+
     def _ibus_active(self):
         if not self.input_settings:
             return False
         recent = self.input_settings.get_value("mru-sources").unpack()
         return bool(recent) and recent[0][0] == "ibus"
 
+    def _clear_selection(self):
+        """Xoá phần đang bôi đen (nếu có) để chữ dán vào thay chỗ nó, như khi gõ bình thường.
+
+        Giành vùng nhớ PRIMARY làm nhiều ứng dụng tự bỏ bôi đen, nên phải xoá trước:
+        gõ một dấu cách để thay phần bôi đen, rồi xoá dấu cách đó.
+        """
+        try:
+            r = subprocess.run(["xclip", "-selection", "primary", "-o", "-t", "TARGETS"],
+                               capture_output=True, text=True, timeout=0.5)
+        except (OSError, subprocess.SubprocessError):
+            return
+        # Chỉ có các kiểu này nghĩa là PRIMARY đang do lần dán trước của ta giữ, không phải bôi đen.
+        if r.returncode == 0 and set(r.stdout.split()) - {"TARGETS", "UTF8_STRING", "STRING"}:
+            self._combo([], " ")
+            self._combo([], "Backspace")
+            time.sleep(0.03)
+
     def _paste(self, text):
+        self._clear_selection()
         # Đặt cả hai vùng nhớ: ứng dụng thường đọc CLIPBOARD, cửa sổ lệnh đọc PRIMARY.
         try:
             for sel in ("clipboard", "primary"):
