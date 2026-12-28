@@ -11,3 +11,6 @@ bàn phím ở bàn, khi màn hình thật bật lại, khi điện thoại rờ
 đăng nhập lại vào công cụ.
 
 **Đừng làm:** tự chỉnh đèn màn hình qua PowerSaveMode. Trên màn hình ẩn dùng để thử, việc này làm GNOME sập.
+
+**Đừng khoá bằng lệnh Lock của GNOME** (`org.gnome.ScreenSaver.Lock`) khi màn hình ở bàn đang tắt. Trên máy thật, lệnh này bị treo khoảng
+45 giây. Dùng `loginctl lock-session`: khoá ngay, không có hiệu ứng.

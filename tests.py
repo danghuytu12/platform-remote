@@ -119,7 +119,7 @@ class RelockTest(unittest.TestCase):
         self.assertEqual(self.d.calls, ["stop"])
         self.away(130)
         self.away(135)
-        self.assertEqual(self.d.calls, ["stop", "lock"])
+        self.assertEqual(self.d.calls, ["stop", "lock", "stop"])
 
     def test_never_locks_if_not_unlocked_remotely(self):
         self.away(500)
@@ -133,6 +133,14 @@ class RelockTest(unittest.TestCase):
         self.away(130)
         self.assertEqual(self.d.calls, ["hide", "stop"])     # stop của Desktop tự khoá trước khi bật màn hình lại
         self.assertFalse(self.app.relock)
+
+    def test_desk_user_is_not_locked_out_again(self):
+        """Có người chạm chuột nên máy khoá, rồi họ mở lại ngay: không được khoá thêm lần nữa."""
+        self.app.hide()
+        self.d.on_locked()
+        self.d.hidden = False
+        self.away(500)
+        self.assertNotIn("lock", self.d.calls)
 
     def test_locked_at_desk_cancels_relock(self):
         self.app.relock, self.d.is_locked = True, True

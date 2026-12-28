@@ -17,7 +17,8 @@
 - Mọi tính năng ở trên trừ khoá và mở khoá: bằng iPhone giả lập trên màn hình ẩn, với loa ảo và thư mục giả.
 - Ra lệnh bằng lời: với giọng nói giả lập. Claude thật viết lệnh đúng ý với 10 câu thử, chỉ xem lệnh, không chạy.
 - Tắt hai màn hình thật, lấy hình cả hai màn từ màn hình ảo, rồi bật lại như cũ.
-- Lấy hình từ hai màn hình thật. iPhone thật đã đăng nhập và xem được màn hình qua Tailscale. Mở khoá từ iPhone bằng mật khẩu Ubuntu chạy được.
+- Lấy hình từ hai màn hình thật. iPhone thật đã đăng nhập và xem được màn hình qua Tailscale.
+- Trên máy và iPhone thật: mở máy đang khoá mà màn hình ở bàn vẫn tắt. Chạm chuột hoặc bàn phím ở bàn thì máy khoá ngay.
 - Quy tắc nhận hay chặn địa chỉ: bằng mạng ảo.
 - Phần mật khẩu, tự khoá lại, chứng chỉ và tệp: `./tests.py`.
 
@@ -26,8 +27,6 @@
 - Giao diện và cách gửi hình mới trên iPhone thật.
 - Nút Nói với micro và Safari thật trên iPhone.
 - Âm thanh và lưu tệp về iPhone, trên iPhone thật.
-- Mở máy đang khoá thật từ iPhone mà màn hình ở bàn vẫn tắt (mới đạt trên màn hình ẩn, với phần khoá giả lập).
-- Chạm chuột hay bàn phím thật ở bàn để máy tự khoá.
 - Bật tự chạy rồi khởi động lại máy.
 
 ## Cần sửa trên máy

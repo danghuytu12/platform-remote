@@ -32,7 +32,7 @@ DC = "org.gnome.Mutter.DisplayConfig"
 DC_PATH = "/org/gnome/Mutter/DisplayConfig"
 SAVER = ("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver")
 LOCK_IF_KILLED = """trap "" TERM INT HUP
-read -r x && [ "$x" = ok ] || gdbus call --session -d org.gnome.ScreenSaver -o /org/gnome/ScreenSaver -m org.gnome.ScreenSaver.Lock"""
+read -r x && [ "$x" = ok ] || loginctl lock-session "$1" """
 MAX_COPIED = 200_000
 MAX_TYPED = 60  # đoạn dài hơn thì dán thay vì gõ từng phím
 
@@ -64,6 +64,7 @@ class Desktop:
         self.views, self.latest = {}, {}       # mỗi màn hình đang quay: (luồng, ống dẫn hình), và hình mới nhất
         self.hidden, self.layout = False, []   # đang tắt màn hình ở bàn, chỉ điện thoại thấy
         self.sent, self.sending, self.sentinel = 0.0, 0, None
+        self.on_locked = lambda: None          # gọi khi máy vừa khoá, để không ai khoá thêm lần nữa
         self.subs, self.pressed = [], []
         self.inhibit_cookie = None
         try:
@@ -102,21 +103,48 @@ class Desktop:
             log.warning("không đọc được trạng thái khoá: %s", e.message)
             return False
 
-    def lock_screen(self):
-        self.call(*SAVER, "Lock", timeout=15000)
-
-    def unlock_screen(self):
-        uid = str(GLib.get_user_name())
-        sid = subprocess.run(["loginctl", "show-user", uid, "-p", "Display", "--value"],
+    def _login_session(self):
+        sid = subprocess.run(["loginctl", "show-user", str(GLib.get_user_name()), "-p", "Display", "--value"],
                              capture_output=True, text=True, timeout=5).stdout.strip()
         if not sid:
             raise DesktopError("Không tìm thấy phiên đăng nhập trên máy Ubuntu.")
-        subprocess.run(["loginctl", "unlock-session", sid], check=True, timeout=5)
-        for _ in range(40):
-            if not self.locked():
+        return sid
+
+    def _wait_locked(self, want, seconds):
+        end = time.monotonic() + seconds
+        while self.locked() != want:
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.03)
+        return True
+
+    def lock_screen(self):
+        """Khoá ngay qua loginctl.
+
+        Không dùng lệnh Lock của GNOME: lệnh đó chạy hiệu ứng trượt trước, và hiệu ứng bị treo khi màn hình ảo
+        biến mất giữa chừng, nên máy mãi không báo là đã khoá.
+        """
+        for attempt in range(4):
+            try:
+                subprocess.run(["loginctl", "lock-session", self._login_session()], check=True, timeout=5)
+            except (OSError, subprocess.SubprocessError, DesktopError) as e:
+                log.warning("chưa khoá được máy: %s", e)
+            if self._wait_locked(True, 1.5):
                 return
-            time.sleep(0.1)
-        raise DesktopError("Máy Ubuntu không chịu mở khoá.")
+            # Một bảng chọn đang mở có thể giữ chuột và bàn phím, làm GNOME không khoá được: bấm Esc để đóng nó.
+            if self.rd_path:
+                try:
+                    self._combo([], "Escape")
+                except GLib.Error as e:
+                    log.debug("không gửi được Esc: %s", e.message)
+            log.warning("GNOME chưa khoá, thử lại lần %d", attempt + 2)
+        log.error("KHÔNG KHOÁ ĐƯỢC MÁY, màn hình ở bàn có thể đang mở")
+        raise DesktopError("Ubuntu không chịu khoá máy. Bạn nên tới khoá trực tiếp.")
+
+    def unlock_screen(self):
+        subprocess.run(["loginctl", "unlock-session", self._login_session()], check=True, timeout=5)
+        if not self._wait_locked(False, 5):
+            raise DesktopError("Máy Ubuntu không chịu mở khoá.")
 
     # --- Phiên chia sẻ màn hình ------------------------------------------
     def start(self, monitor=None):
@@ -261,11 +289,7 @@ class Desktop:
             scale = m[2] if any(abs(s - m[2]) < 0.01 for s in mode[5]) else 1.0
             config.append((m[0], m[1], scale, 0, m[4], [(new[0][0], mode[0], {})]))
         self.virtual = {c[5][0][0] for c in config}
-        # Kiểu 1 là tạm thời: phiên này kết thúc thì GNOME tự trả lại cách bố trí cũ.
-        self.call(DC, DC_PATH, DC, "ApplyMonitorsConfig", GLib.Variant(
-            "(uua(iiduba(ssa{sv}))a{sv})", (self.displays()[0], 1, config, {})), timeout=10000)
-        if not self._only_virtual():
-            raise DesktopError("Màn hình ở bàn vẫn sáng.")
+        self._apply(config)
         ids = [m["id"] for m in layout]
         self.layout, self.hidden, self.sent = layout, True, time.monotonic() + 1.5
         self.running, self.reason = True, ""
@@ -273,6 +297,22 @@ class Desktop:
         self._inhibit_idle()
         threading.Thread(target=self._watch_desk, args=(self.rd_path,), daemon=True).start()
         log.info("đã tắt màn hình ở bàn, chỉ điện thoại thấy")
+
+    def _apply(self, config):
+        """Chỉ dùng các màn hình ảo. Màn hình vừa mở khoá còn đang đổi trạng thái, nên có thể phải thử vài lần."""
+        for attempt in range(10):
+            try:
+                # Kiểu 1 là tạm thời: phiên này kết thúc thì GNOME tự trả lại cách bố trí cũ.
+                self.call(DC, DC_PATH, DC, "ApplyMonitorsConfig", GLib.Variant(
+                    "(uua(iiduba(ssa{sv}))a{sv})", (self.displays()[0], 1, config, {})), timeout=10000)
+                if self._only_virtual():
+                    return
+            except GLib.Error as e:
+                if "stale" not in e.message:
+                    raise
+            log.info("cách bố trí màn hình vừa đổi, thử lại lần %d", attempt + 2)
+            time.sleep(0.2)
+        raise DesktopError("Màn hình ở bàn vẫn sáng.")
 
     def _wait_for_new(self, known):
         for _ in range(60):
@@ -328,7 +368,7 @@ class Desktop:
         """Chốt an toàn: một tiến trình riêng khoá máy nếu công cụ này chết đột ngột."""
         if self.sentinel and self.sentinel.poll() is None:
             return
-        self.sentinel = subprocess.Popen(["bash", "-c", LOCK_IF_KILLED], stdin=subprocess.PIPE,
+        self.sentinel = subprocess.Popen(["bash", "-c", LOCK_IF_KILLED, "khoa", self._login_session()], stdin=subprocess.PIPE,
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
     def _disarm(self):
@@ -340,16 +380,11 @@ class Desktop:
                 log.warning("chốt an toàn không dừng: %s", e)
 
     def _lock_for_sure(self):
-        for _ in range(3):
-            try:
-                self.lock_screen()
-            except GLib.Error as e:
-                log.warning("chưa khoá được máy: %s", e.message)
-            for _ in range(10):
-                if self.locked():
-                    return
-                time.sleep(0.05)
-        log.error("KHÔNG KHOÁ ĐƯỢC MÁY, màn hình ở bàn có thể đang mở")
+        try:
+            self.lock_screen()
+            self.on_locked()
+        except DesktopError:
+            pass      # đã ghi nhật ký; vẫn phải dọn phiên cho xong
 
     def _on_closed(self, _c, _s, _p, _i, _n, _params, path):
         # GNOME tự đóng: máy vừa khoá, hoặc ai đó bấm dừng chia sẻ tại máy.
@@ -357,6 +392,8 @@ class Desktop:
             with self.lock:
                 if self.running and self.rd_path == path:
                     self.stop("closed", tell_gnome=False)
+                    if self._wait_locked(True, 1):
+                        self.on_locked()
         threading.Thread(target=work, daemon=True).start()
 
     def stop(self, reason="idle", tell_gnome=True):

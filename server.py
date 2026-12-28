@@ -55,6 +55,7 @@ class App:
         self.root, self.inbox = root or Path.home(), inbox
         self.throttle = auth.Throttle()
         self.last_seen, self.relock = 0.0, False
+        desktop.on_locked = self.forget_relock
         self.trusted = set()  # iPhone đã nhập đúng mật khẩu Ubuntu trong lần đăng nhập này
         self.commander = commands.Commander(desktop, self.hide, self.lock_now)
         self.flows = {}       # mỗi iPhone đang xem có một luồng hình
@@ -75,12 +76,15 @@ class App:
             log.exception("lỗi khi dọn phiên")
         return True
 
+    def forget_relock(self):
+        """Máy đã khoá rồi. Từ đây ai mở ở bàn thì cứ để họ dùng, đừng khoá lại sau lưng họ."""
+        self.relock = False
+
     def lock_now(self):
         """Khoá hẳn: màn hình ở bàn hiện màn hình khoá, điện thoại cũng không xem được."""
-        if self.desktop.hidden:
-            self.desktop.stop("locked")
-        else:
+        if not self.desktop.hidden:       # đang tắt màn hình ở bàn thì stop() tự khoá trước
             self.desktop.lock_screen()
+        self.desktop.stop("locked")
         self.relock = False
 
     def hide(self):
