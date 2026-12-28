@@ -18,6 +18,7 @@ import auth
 import chats
 import commands
 import files
+import keep
 import desk
 import server
 import stream
@@ -589,12 +590,21 @@ for line in sys.stdin:
         t = d["message"]["content"][-1].get("text", "")
         out(type="user", message=d["message"], uuid=d.get("uuid"), origin=d.get("origin"), isReplay=True)
         state("running")
-        if t == "chet": sys.exit(3)
+        if t == "chet" or t.startswith("(Tự chạy tiếp)") and "--resume-dies" in open(sys.argv[0] + ".mode").read(): sys.exit(3)
+        if t.startswith("het"):
+            out(type="rate_limit_event", rate_limit_info={"status": "rejected", "resetsAt": 4000000000})
+            out(type="assistant", error="rate_limit", message={"id": "e", "model": "<synthetic>", "content": [{"type": "text", "text": "het luot"}]})
+            out(type="result", is_error=True, result="het luot"); state("idle"); continue
+        if t.startswith("rot"): out(type="result", subtype="error_during_execution", is_error=True); state("idle"); continue
+        if t == "sai":
+            out(type="assistant", error="authentication_failed", message={"id": "e", "model": "<synthetic>", "content": [{"type": "text", "text": "dang nhap lai"}]})
+            out(type="result", is_error=True, result="dang nhap lai"); state("idle"); continue
         if t == "chay": out(type="control_request", request_id="q1", request={"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "rm x"},
             "permission_suggestions": [{"type": "addDirectories", "directories": ["/"]}, {"type": "addRules", "behavior": "allow", "rules": [{"toolName": "Bash", "ruleContent": "rm x"}]}]})
         elif t == "hoi": out(type="control_request", request_id="q2", request={"subtype": "can_use_tool", "tool_name": "AskUserQuestion",
             "input": {"questions": [{"question": "Mau?", "options": [{"label": "Do"}]}]}})
-        elif t != "lau": text("xin |chao"); state("idle")
+        elif t == "viet do": text("mot phan")
+        elif t not in ("lau", "tin xếp hàng"): text("xin |chao"); state("idle")
 """
 
 
@@ -604,7 +614,10 @@ class AgentTest(ChatHelp):
         self.program = self.home / "claude"
         self.program.write_text(FAKE_CLAUDE)
         self.program.chmod(0o755)
-        self.agents = agent.Agents(self.chats, str(self.program))
+        (self.home / "claude.mode").write_text("")
+        self.inbox = self.home / "tep-gui-claude"
+        self.inbox.mkdir()
+        self.agents = agent.Agents(self.chats, str(self.program), folder=self.home, inbox=self.inbox)
         self.addCleanup(self.agents.close)
         for name, value in (("may_skip", lambda: False), ("IDLE", 600)):
             old = getattr(agent, name)
@@ -757,6 +770,140 @@ class AgentTest(ChatHelp):
         self.until(lambda: self.agents.commands)
         self.assertEqual(self.agents.options(chat)["commands"][0]["name"], "compact")
 
+    # --- Effort, tệp, tệp dự án ---
+    def test_effort_is_changed_live_and_kept(self):
+        r = self.start("chào")
+        self.until(lambda: r.state == "done")
+        got = self.agents.set(self.A, effort="max", model="opus")
+        self.assertEqual((got["picked"], got["model"]), ({"model": "opus", "effort": "max"}, "opus"))
+        with self.assertRaises(chats.ChatError):
+            self.agents.set(self.A, effort="la")
+        r.close()
+        self.until(lambda: r.ended)
+        self.agents.say(self.A, "nữa")                  # mở lại sau khi rảnh lâu: vẫn đúng lựa chọn cũ
+        args = " ".join(map(str, self.agents.get(self.A).p.args))
+        self.assertIn("--model opus --effort max --add-dir", args)
+        self.until(lambda: self.agents.get(self.A).state == "done")
+        self.agents.release(self.A)                     # về VS Code thì để bên đó chọn
+        self.assertEqual(self.agents.chosen(self.A)["picked"], {"model": "", "effort": ""})
+
+    def test_files_go_with_the_message(self):
+        name = self.agents.receive("../báo cáo.txt", io.BytesIO(b"abc"), 3)
+        self.assertEqual((name, (self.inbox / name).read_bytes()), ("báo cáo.txt", b"abc"))
+        plain = self.agents.receive("a.txt", io.BytesIO(b"x"), 1)
+        self.assertEqual(self.agents._with_files("xem", [name, plain]), f'xem\n\n@"{self.inbox}/báo cáo.txt"\n@{self.inbox}/a.txt')
+        for bad in (["../claude"], ["khong-co"], [5], [plain] * 11):
+            with self.assertRaises(chats.ChatError):
+                self.agents._with_files("x", bad)
+        with self.assertRaises(chats.ChatError):
+            self.agents.receive("to.bin", io.BytesIO(b""), agent.MAX_FILE + 1)
+
+    def test_project_files(self):
+        root = self.home / "du an"
+        for f in ("app.py", "src/Bao cao.md", "src/app.js", ".env", ".git/x", "node_modules/app.js"):
+            (root / f).parent.mkdir(parents=True, exist_ok=True)
+            (root / f).write_text("")
+        self.assertEqual(agent.project_files(str(root), ""), ["app.py", "src/app.js", "src/Bao cao.md"])
+        self.assertEqual(agent.project_files(str(root), "APP"), ["app.py", "src/app.js"])
+        self.assertEqual(agent.project_files(str(root), "src cao"), ["src/Bao cao.md"])
+        self.assertEqual(agent.mention("src/Bao cao.md"), '@"src/Bao cao.md"')
+        with self.assertRaises(chats.ChatError):
+            self.agents.find("", "/etc", "")
+
+    # --- Tự chạy tiếp ---
+    def auto(self, word):
+        self.put(self.A, self.me("cũ"), self.ai("rồi"))
+        self.agents.set(self.A, auto=True)
+        self.agents.say(self.A, word)
+        r = self.agents.get(self.A)
+        self.until(lambda: r.state == "done")
+        return self.agents.keep.get(self.A)
+
+    def test_interrupted_turn_is_booked_only_when_asked(self):
+        k = self.auto("het")
+        self.assertEqual((k["why"], k["at"]), ("limit", 4000000060))
+        self.assertEqual(self.chats.read(self.A, 0, "")["auto"], {"on": True, "at": 4000000060, "why": "limit"})
+        k = self.auto("rot")
+        self.assertEqual((k["why"], 50 < k["at"] - time.time() < 70), ("net", True))
+        self.assertNotIn("at", self.auto("sai"))         # phải đăng nhập lại: chạy tiếp cũng vô ích
+        self.agents.set(self.A, auto=False)
+        self.agents.say(self.A, "rot")
+        self.until(lambda: self.agents.get(self.A).state == "done")
+        self.assertNotIn("at", self.agents.keep.get(self.A))
+
+    def due(self):
+        self.agents.keep.put(self.A, at=1)
+        self.agents.checking.acquire()
+        self.agents._go_on()
+
+    def test_goes_on_by_itself(self):
+        self.auto("rot")
+        self.due()
+        r = self.agents.get(self.A)
+        self.assertIn(keep.GO_ON, [m["t"] for m in r.mine])
+        self.until(lambda: r.state == "done")
+        self.assertEqual({k: v for k, v in self.agents.keep.get(self.A).items() if k in ("at", "tries", "why", "busy")}, {})
+
+    def test_keeps_trying_while_the_network_is_still_down(self):
+        self.auto("rot")
+        (self.home / "claude.mode").write_text("--resume-dies")
+        r = self.agents.get(self.A)
+        self.due()
+        self.until(lambda: r.ended)
+        k = self.agents.keep.get(self.A)
+        self.assertEqual((k["why"], k["tries"], k["at"] > time.time() + 100), ("died", 2, True))
+        self.assertNotIn("gửi lại", r.notice)
+
+    def test_dying_mid_turn_goes_on_unless_a_message_was_lost(self):
+        self.agents.keep.put(self.A, auto=True)
+        for more, want in ((None, "died"), ("tin xếp hàng", None)):
+            r = self.start("viet do")                    # Claude đã trả lời một phần, điện thoại không mở xem
+            self.until(lambda: r.texts)
+            if more:
+                r.say(more)
+            r.p.kill()
+            self.until(lambda: r.ended)
+            self.assertEqual(self.agents.keep.get(self.A).get("why"), want)
+            self.assertEqual("gửi lại" in r.notice, bool(more))
+
+    def test_does_not_go_on_after_the_user_took_over(self):
+        for row in (self.me("tự làm", timestamp="2099-01-01T00:00:00Z"), self.me("[Request interrupted by user]")):
+            self.auto("rot")
+            self.agents.keep.put(self.A, seen=self.chats.log(self.A).last("me")["at"])
+            self.put(self.A, row)
+            self.due()
+            self.assertNotIn("at", self.agents.keep.get(self.A))
+            self.assertNotIn(keep.GO_ON, [m["t"] for m in self.agents.get(self.A).mine])
+
+    def test_gives_up_after_many_tries(self):
+        self.auto("rot")
+        for _ in keep.WAITS:
+            self.agents.keep.broke(self.A, "net")
+        self.assertEqual({k: v for k, v in self.agents.keep.get(self.A).items() if k in ("at", "why")}, {"why": "gave"})
+
+    def test_stopping_by_hand_is_not_an_interruption(self):
+        self.agents.keep.put(self.A, auto=True)
+        r = self.start("lau")
+        self.until(lambda: r.state == "run")
+        r.halt()
+        self.until(lambda: r.state == "done")
+        self.assertNotIn("at", self.agents.keep.get(self.A))
+
+    def test_goes_on_after_the_machine_was_off(self):
+        self.agents.keep.put(self.A, auto=True)
+        self.agents.keep.put(self.B, auto=True)
+        self.start("lau")
+        self.put(self.A, self.me("lau"))
+        self.agents.close()                              # tắt giữa chừng
+        self.put(self.B, self.me("x"), self.ai("xong"))
+        self.agents.keep.put(self.B, busy=True)
+        later = agent.Agents(self.chats, str(self.program), folder=self.home, inbox=self.inbox)
+        self.addCleanup(later.close)
+        later.wake()
+        self.assertEqual((later.keep.get(self.A)["why"], later.keep.get(self.A)["at"] > time.time()), ("off", True))
+        self.assertNotIn("at", later.keep.get(self.B))   # đã xong trước khi tắt
+        self.assertEqual(stat.S_IMODE((self.home / "chats.json").stat().st_mode), 0o600)
+
     def test_bad_pictures_are_refused(self):
         for bad in (["data:text/html,x"], [5], ["QQ=="] * 5):
             with self.assertRaises(chats.ChatError):
@@ -768,12 +915,14 @@ class SharedTest(ChatHelp):
     """Điện thoại và VS Code dùng chung một tiến trình Claude qua cầu nối. Ở đây bài thử đóng vai VS Code."""
     def setUp(self):
         super().setUp()
-        old = os.environ.get("XDG_RUNTIME_DIR")
+        old, state = os.environ.get("XDG_RUNTIME_DIR"), os.environ.pop(bridge.STATE, None)     # chạy thử từ trong chat Claude thì có sẵn biến này
+        self.addCleanup(lambda: state and os.environ.update({bridge.STATE: state}))
         os.environ["XDG_RUNTIME_DIR"] = self.tmp.name
         self.addCleanup(lambda: os.environ.update(XDG_RUNTIME_DIR=old) if old else os.environ.pop("XDG_RUNTIME_DIR"))
         program = self.home / "claude"
         program.write_text(FAKE_CLAUDE)
         program.chmod(0o755)
+        (self.home / "claude.mode").write_text("")
         self.code = subprocess.Popen([Path(server.__file__).with_name("bridge.py"), program, "--input-format", "stream-json"],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (self.code.kill(), self.code.wait(), self.code.stdin.close(), self.code.stdout.close()))
@@ -817,6 +966,16 @@ class SharedTest(ChatHelp):
         self.assertTrue(self.chats.read(self.A, 0, "")["shared"])
         self.assertEqual([c["name"] for c in r.commands], ["compact"])
         self.assertEqual(self.got("system", subtype="session_state_changed"), [])   # VS Code không hỏi thì không thấy
+
+    def test_phone_may_change_effort_but_no_other_setting(self):
+        self.chats.read(self.A, 0, "")
+        self.assertEqual(self.agents.chosen(self.A)["picked"], {"model": "", "effort": None})
+        self.assertEqual(self.agents.set(self.A, effort="low")["picked"]["effort"], "low")
+        ok = {"subtype": "apply_flag_settings", "settings": {"effortLevel": None}}
+        self.assertTrue(bridge.may_ask(ok))
+        for bad in ({"effortLevel": "x"}, {"effortLevel": "low", "env": {}}, {"permissions": {}}, None):
+            self.assertFalse(bridge.may_ask({**ok, "settings": bad}))
+        self.assertFalse(bridge.may_ask({"subtype": "get_settings"}))
 
     def test_vs_code_message_shows_on_the_phone(self):
         self.chats.read(self.A, 0, "")

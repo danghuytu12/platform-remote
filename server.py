@@ -79,7 +79,7 @@ class Turns:
 
 
 class App:
-    def __init__(self, desktop, sessions, sound=None, root=None, inbox=None):
+    def __init__(self, desktop, sessions, sound=None, root=None, inbox=None, folder=None, claude_inbox=None):
         self.desktop, self.sessions, self.sound = desktop, sessions, sound
         self.root, self.inbox = root or Path.home(), inbox
         self.throttle = auth.Throttle()
@@ -90,7 +90,7 @@ class App:
         self.claude_ok = set()  # iPhone đã nhập đúng mật khẩu Ubuntu: được dùng Claude cả khi máy khoá
         self.commander = commands.Commander(desktop, self.hide if HIDE_SCREENS else None, self.lock_now)
         self.chats, self.chat_lock, self.chat_monitor = chats.Chats(), threading.Lock(), None
-        self.agents = agent.Agents(self.chats)
+        self.agents = agent.Agents(self.chats, folder=folder, inbox=claude_inbox)
         self.flows = {}       # mỗi iPhone đang xem có một luồng hình
         self.turns = OrderedDict()   # thứ tự thao tác của mỗi trang đang mở
         self.turns_lock = threading.Lock()
@@ -108,6 +108,7 @@ class App:
         away = time.monotonic() - self.last_seen
         try:
             self.agents.tidy()
+            self.agents.go_on()
             if self.sound and time.monotonic() - self.sound.last_used > MUTE_AFTER:
                 self.sound.stop()
             if away > STOP_AFTER and self.desktop.running and not self.desktop.hidden:
@@ -224,7 +225,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and url.path in STATIC:
                 name, ctype = STATIC[url.path]
                 return self.reply(200, (WEB / name).read_bytes(), ctype)
-            upload = method == "POST" and url.path == "/api/upload"
+            upload = method == "POST" and url.path in ("/api/upload", "/api/chat_file")
             signed = self.app.sessions.valid(self.token())
             big = signed and url.path in ("/api/chat_say", "/api/chat_new")
             data = self.read_json(MAX_CHAT if big else MAX_BODY) if method == "POST" and not upload else None
@@ -417,19 +418,21 @@ class Handler(BaseHTTPRequestHandler):
         if size:                       # tệp bị cắt ngắn trong lúc gửi
             self.close_connection = True
 
-    def post_upload(self, q):
-        self.need_screen()
+    def upload_size(self):
         # Kiểu này trang web khác không gửi lén được (giống lý do ở read_json).
         if self.headers.get("Content-Type") != "application/octet-stream":
             raise ValueError("sai kiểu nội dung")
         size = int(self.headers["Content-Length"])
         if size < 0:
             raise ValueError("sai kích thước")
+        return size
 
-        def alive():
-            self.app.last_seen = time.monotonic()
+    def still_here(self):
+        self.app.last_seen = time.monotonic()
 
-        path = files.save(self.app.inbox or files.download_dir(), q["name"][0], self.rfile, size, alive)
+    def post_upload(self, q):
+        self.need_screen()
+        path = files.save(self.app.inbox or files.download_dir(), q["name"][0], self.rfile, self.upload_size(), self.still_here)
         log.info("đã nhận tệp từ %s", self.client_address[0])
         self.close_connection = False
         self.reply(200, {"name": path.name, "folder": path.parent.name})
@@ -477,12 +480,23 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def said(data):
-        return {"text": str(data.get("text", "")).strip(), "pictures": list(data.get("pictures") or []),
-                "mode": str(data.get("mode") or ""), "model": str(data.get("model") or "")[:80]}
+        return {"text": str(data.get("text", "")).strip(), "pictures": list(data.get("pictures") or []), "names": list(data.get("files") or []),
+                "mode": str(data.get("mode") or ""), "model": str(data.get("model") or "")[:80], "effort": str(data.get("effort") or "")}
+
+    def post_chat_file(self, q):
+        """Nhận một tệp để kèm vào tin nhắn sắp gửi cho Claude."""
+        self.need_claude()
+        name = self.app.agents.receive(q["name"][0], self.rfile, self.upload_size(), self.still_here)
+        self.close_connection = False
+        self.reply(200, {"name": name})
+
+    def get_chat_find(self, q):
+        self.need_claude()
+        self.reply(200, {"files": self.app.agents.find(q.get("id", [""])[0], q.get("folder", [""])[0], q.get("q", [""])[0])})
 
     def post_chat_new(self, data):
         self.need_claude()
-        self.reply(200, {"id": self.app.agents.new(str(data["folder"]), **self.said(data))})
+        self.reply(200, {"id": self.app.agents.new(str(data["folder"]), auto=data.get("auto") is True, **self.said(data))})
 
     def post_chat_say(self, data):
         """Nhắn thẳng cho Claude. Trả `need` nếu phải hỏi người dùng trước hoặc phải nhắn qua màn hình."""
@@ -503,8 +517,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_chat_set(self, data):
         self.need_claude()
-        self.app.agents.running(str(data["id"])).set(str(data.get("mode") or ""), str(data.get("model") or "")[:80])
-        self.reply(200, {"ok": True})
+        auto = data.get("auto")
+        self.reply(200, self.app.agents.set(str(data["id"]), str(data.get("mode") or ""), str(data.get("model") or "")[:80],
+                                            str(data.get("effort") or ""), auto if isinstance(auto, bool) else None))
 
     def post_chat_open(self, data):
         """Đưa đúng tab ra trước. Chưa gõ gì: người dùng nhìn hình rồi mới quyết định gửi."""
@@ -762,7 +777,8 @@ def main():
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(cert, key)
 
-    app = App(Desktop(), auth.Sessions(pw_file), Sound())
+    app = App(Desktop(), auth.Sessions(pw_file), Sound(), folder=a.config, claude_inbox=Path.home() / ".local/share/remote-ubuntu/tep-gui-claude")
+    app.agents.inbox.mkdir(mode=0o700, parents=True, exist_ok=True)
     Handler.app = app
     try:
         srv = Server(("0.0.0.0", a.port), Handler)
@@ -774,6 +790,7 @@ def main():
     show_address(ip, a.port)
     print("  Dừng công cụ: Ctrl+C\n", flush=True)
 
+    app.agents.wake()
     loop = GLib.MainLoop()
     GLib.timeout_add_seconds(5, app.watch)
     for s in (signal.SIGINT, signal.SIGTERM):

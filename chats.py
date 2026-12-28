@@ -145,6 +145,7 @@ class Log:
         self.first = None
         self.steps = {}                  # chi tiết từng việc: [đã chạy gì, kết quả, có lỗi không]
         self.model = ""                  # mô hình đã trả lời gần nhất
+        self.effort = ""                 # mức suy nghĩ của câu trả lời gần nhất
         self.mode = ""                   # chế độ hỏi quyền ở tin gần nhất
         self.received = 0                # số tin người dùng mà chat đã nhận, kể cả tin đang xếp hàng
         self.update()
@@ -192,7 +193,7 @@ class Log:
         elif kind == "assistant":
             m = d["message"]
             if str(m.get("model", "")).startswith("claude-"):
-                self.model = m["model"]
+                self.model, self.effort = m["model"], str(d.get("effort") or "")
             for b in m["content"]:
                 if b["type"] == "text":
                     self._add("ai", b["text"].strip()[:MAX_TEXT], d)
@@ -230,7 +231,7 @@ class Log:
         if text.startswith("[Request interrupted"):
             self.open.clear()
             self.finished = True
-            return self._add("note", "Đã dừng giữa chừng", d)
+            return self._add("note", "Đã dừng giữa chừng", d, stop=True)
         if text and not text.startswith(("<task-notification", "<agent-message")):
             self._add("me", text, d)
             self.received += 1
@@ -430,9 +431,9 @@ class Chats:
             doing = opened or (r.doing if held else "")
             if r:
                 r.settle(items[:total])
-            live = r.view() if r else None
+            live, chosen = r.view() if r else None, self.agents.chosen(chat) if self.agents else {}
             mark = (f"{lg.path.stat().st_ino if lg else 0}.{state}.{hash(doing) & 0xFFFF:x}.{bool(s):d}{held:d}."
-                    f"{hash(json.dumps(live)) & 0xFFFFFFFF:x}")
+                    f"{hash(json.dumps([live, chosen])) & 0xFFFFFFFF:x}")
             if have > total:             # nhật ký đã được đọc lại từ đầu
                 have = 0
             if total > have or mark != seen or time.monotonic() > end:
@@ -440,7 +441,8 @@ class Chats:
                 return {"items": items[have:total], "size": total, "cut": bool(lg and lg.cut), "mark": mark, "state": state,
                         "open": bool(s) or held, "shared": held and r.shared, "where": "phone" if held else "" if not s else
                         "code" if s.get("entrypoint") == "claude-vscode" else "other",
-                        "name": self.name(s, lg.name() if lg else r.first.split("\n")[0][:70]), "doing": doing, "live": live,
+                        "name": self.name(s, lg.name() if lg else r.first.split("\n")[0][:70]), "doing": doing, "live": live, **chosen,
+                        "ran": {"model": lg.model, "effort": lg.effort} if lg else {"model": "", "effort": ""},
                         "mode": live["mode"] if held else lg.mode if lg else "",
                         "model": live["model"] if held else lg.model if lg else "", "folder": os.path.basename(lg.cwd if lg else r.cwd),
                         "since": since, "now": round(time.time())}

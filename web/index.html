@@ -28,6 +28,14 @@
   <symbol id="i-roll" viewBox="0 0 24 24"><path d="m7 8 5-5 5 5M7 16l5 5 5-5"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="i-pic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.500"/><circle cx="8.500" cy="10" r="1.500"/><path d="m4 17 5-4 3.500 2.500L16 12l5 4.500"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3.500L9 5.500h6L16.500 8H20a1.500 1.500 0 0 1 1.500 1.500v8A1.500 1.500 0 0 1 20 19H4a1.500 1.500 0 0 1-1.500-1.500v-8A1.500 1.500 0 0 1 4 8z"/><circle cx="12" cy="13" r="3.200"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="m20 11.500-8 8a5 5 0 0 1-7-7l8.500-8.500a3.300 3.300 0 0 1 4.700 4.700L9.800 17a1.600 1.600 0 0 1-2.300-2.300l7.500-7.500"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M11 3.500 13 9.500l6 2-6 2-2 6-2-6-6-2 6-2zM19 16v5M16.500 18.500h5"/></symbol>
+  <symbol id="i-cmd" viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="2"/><path d="m7 9.500 3 2.500-3 2.500M12.500 15H16"/></symbol>
+  <symbol id="i-plan" viewBox="0 0 24 24"><path d="m3.500 6.500 1.500 1.500 2.500-3M3.500 12.500 5 14l2.500-3M3.500 18.500 5 20l2.500-3M11 6.500h9.500M11 12.500h9.500M11 18.500h9.500"/></symbol>
+  <symbol id="i-go" viewBox="0 0 24 24"><path d="m9.500 5 7 7-7 7"/></symbol>
+  <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.700"/><circle cx="8" cy="17" r="2.700"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6m-5.500 5L12 5.500l5.500 5.500"/></symbol>
 </svg>
 
@@ -142,18 +150,61 @@
   <section id="c-ask" aria-live="polite" hidden></section>
   <div id="c-cmds" aria-label="Lệnh có sẵn" hidden></div>
   <div id="c-pics" hidden></div>
+  <div id="c-docs" class="docs" hidden></div>
   <div id="c-send">
-    <button type="button" id="c-pic" aria-label="Kèm ảnh"><svg><use href="#i-pic"/></svg></button>
-    <input id="c-file" type="file" accept="image/*" multiple hidden>
+    <button type="button" id="c-add" aria-label="Thêm vào tin"><svg><use href="#i-plus"/></svg></button>
+    <input id="c-pic" type="file" accept="image/*" multiple hidden>
+    <input id="c-cam" type="file" accept="image/*" capture="environment" hidden>
+    <input id="c-file" type="file" multiple hidden>
     <textarea id="c-text" rows="1" aria-label="Nhắn cho Claude" placeholder="Nhắn Claude"></textarea>
     <button class="primary" id="c-go">Gửi</button>
   </div>
   <div id="c-do">
-    <select id="c-mode" aria-label="Cách hỏi quyền"></select>
-    <select id="c-model" aria-label="Mô hình"></select>
+    <button type="button" id="c-set"><svg><use href="#i-set"/></svg><span id="c-now">Model, effort và quyền</span><svg><use href="#i-go"/></svg></button>
     <button type="button" id="c-far" class="primary">Mở VS Code để trả lời</button>
   </div>
 </form></div>
+
+<div id="o-set" class="sheet over" role="dialog" aria-labelledby="h-set" hidden><div class="panel long">
+  <header><h2 id="h-set">Model, effort và quyền</h2><button class="x" data-close aria-label="Đóng"><svg><use href="#i-x"/></svg></button></header>
+  <div class="scroll">
+    <p id="s-when"></p>
+    <p id="s-ran" hidden></p>
+    <h3 id="s-h1">Model</h3>
+    <div id="s-model" class="cards" role="radiogroup" aria-labelledby="s-h1"></div>
+    <details id="s-old"><summary>Các bản cũ hơn</summary><div id="s-model-old" class="cards" role="radiogroup" aria-label="Các bản cũ hơn"></div></details>
+    <h3 id="s-h2">Effort: Claude nghĩ kỹ tới đâu</h3>
+    <div id="s-effort" class="cards three" role="radiogroup" aria-labelledby="s-h2"></div>
+    <p>Model và effort càng cao thì càng tốn hạn mức.</p>
+    <h3 id="s-h3">Quyền của Claude</h3>
+    <div id="s-mode" class="group" role="radiogroup" aria-labelledby="s-h3"></div>
+    <div class="group"><button id="s-auto" class="item" role="switch" aria-checked="false"><span><b>Tự chạy tiếp khi bị gián đoạn</b><small>Rớt mạng, hết lượt dùng hoặc máy tắt giữa chừng thì máy tự nhắn Claude làm tiếp khi chạy lại được.</small></span><i class="switch"></i></button></div>
+    <p id="s-where"></p>
+  </div>
+  <button class="primary" data-close>Xong</button>
+</div></div>
+
+<div id="o-add" class="sheet over" role="dialog" aria-labelledby="h-add" hidden><div class="panel">
+  <header><h2 id="h-add">Thêm vào tin</h2><button class="x" data-close aria-label="Đóng"><svg><use href="#i-x"/></svg></button></header>
+  <div class="group">
+    <button id="n-pic" class="item"><svg><use href="#i-pic"/></svg><span><b>Ảnh</b><small>Tối đa 4 ảnh.</small></span></button>
+    <button id="n-cam" class="item"><svg><use href="#i-cam"/></svg><span><b>Chụp ảnh</b></span></button>
+    <button id="n-file" class="item"><svg><use href="#i-clip"/></svg><span><b>Tệp</b><small>Tối đa 10 tệp, mỗi tệp 25 MB.</small></span></button>
+  </div>
+  <div class="group">
+    <button id="n-proj" class="item"><svg><use href="#i-file"/></svg><span><b>Tệp trong dự án</b><small>Chèn đường dẫn để Claude đọc tệp đó.</small></span><svg><use href="#i-go"/></svg></button>
+    <button id="n-skill" class="item"><svg><use href="#i-star"/></svg><span><b>Skill</b></span><svg><use href="#i-go"/></svg></button>
+    <button id="n-cmd" class="item"><svg><use href="#i-cmd"/></svg><span><b>Lệnh</b></span><svg><use href="#i-go"/></svg></button>
+  </div>
+  <div class="group"><button id="n-plan" class="item" role="switch" aria-checked="false"><svg><use href="#i-plan"/></svg><span><b>Lập kế hoạch trước</b><small>Claude viết kế hoạch cho bạn duyệt rồi mới sửa.</small></span><i class="switch"></i></button></div>
+</div></div>
+
+<div id="o-find" class="sheet over" role="dialog" aria-labelledby="h-find" hidden><div class="panel full">
+  <header><button id="k-back" class="x" aria-label="Quay lại"><svg><use href="#i-back"/></svg></button><h2 id="h-find"></h2><button class="x" data-close aria-label="Đóng"><svg><use href="#i-x"/></svg></button></header>
+  <input id="k-q" type="search" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Tìm" placeholder="Tìm theo tên">
+  <p id="k-note" role="status" hidden></p>
+  <div id="k-list" class="grow"></div>
+</div></div>
 
 <div id="pass" class="sheet" role="dialog" aria-labelledby="h-pass" hidden><form class="panel" id="p-form">
   <header><h2 id="h-pass">Đổi mật khẩu</h2><button type="button" id="p-close" class="x" aria-label="Đóng"><svg><use href="#i-x"/></svg></button></header>

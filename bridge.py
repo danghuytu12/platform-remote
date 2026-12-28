@@ -17,6 +17,7 @@ import threading
 from pathlib import Path
 
 STATE = "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"
+EFFORTS = (None, "low", "medium", "high", "xhigh", "max")
 MAX_WAITING = 20_000        # điện thoại nghe không kịp chừng này dòng thì bỏ, không được làm VS Code chờ
 
 
@@ -34,6 +35,14 @@ def parse(line):
         return d if isinstance(d, dict) else {}
     except ValueError:
         return {}
+
+
+def may_ask(q):
+    """Điện thoại chỉ được dừng, đổi quyền, đổi model và đổi effort. Cài đặt khác của Claude thì không."""
+    if q.get("subtype") == "apply_flag_settings":
+        s = q.get("settings")
+        return isinstance(s, dict) and list(s) == ["effortLevel"] and s["effortLevel"] in EFFORTS
+    return q.get("subtype") in ("interrupt", "set_permission_mode", "set_model")
 
 
 class Phone:
@@ -140,7 +149,7 @@ class Bridge:
         kind = d.get("type")
         if kind == "user":
             self.down(line)
-        elif kind == "control_request" and (d.get("request") or {}).get("subtype") in ("interrupt", "set_permission_mode", "set_model"):
+        elif kind == "control_request" and may_ask(d.get("request") or {}):
             with self.lock:
                 self.asked[d["request_id"]] = phone
             self.down(line)

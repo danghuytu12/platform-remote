@@ -2,15 +2,15 @@
   "version": "2.0.0",
   "legacy_version": "1.0.0",
   "artifactType": "structured-handoff",
-  "timestamp": "2026-12-28T10:12:45Z",
+  "timestamp": "2026-12-28T10:41:26Z",
   "sessionId": "",
   "previous_state": {
-    "summary": "Before compaction: 2 recent edit(s)",
+    "summary": "Before compaction: 17 recent edit(s)",
     "plan_counts": {
       "total": 0,
       "wip": 0,
       "blocked": 0,
-      "recent_edits": 2
+      "recent_edits": 17
     }
   },
   "next_action": {
@@ -22,20 +22,20 @@
     {
       "severity": "medium",
       "kind": "verification",
-      "summary": "2 recent edit(s) should be re-validated after resume",
-      "detail": ".claude/sessions/active.json, .claude/state/instructions-loaded.jsonl"
+      "summary": "17 recent edit(s) should be re-validated after resume",
+      "detail": ".claude/sessions/.last_inbox_check, .claude/sessions/active.json, .claude/state/changed-files.jsonl, .claude/state/instructions-loaded.jsonl, .claude/state/session-skills-used.json"
     }
   ],
   "failed_checks": null,
   "decision_log": [
     {
-      "timestamp": "2026-12-28T10:12:45Z",
+      "timestamp": "2026-12-28T10:41:26Z",
       "actor": "pre-compact-save",
       "decision": "canonical_handoff_artifact_written",
       "rationale": "Persist a stable JSON artifact in .claude/state for long-running session handoff."
     },
     {
-      "timestamp": "2026-12-28T10:12:45Z",
+      "timestamp": "2026-12-28T10:41:26Z",
       "actor": "pre-compact-save",
       "decision": "legacy_snapshot_mirrored",
       "rationale": "Keep precompact-snapshot.json for backward compatibility with older hooks."
@@ -53,9 +53,11 @@
         "sessionAgeMinutes": 120
       }
     },
-    "recommended": false,
-    "summary": "Context reset not required (auto)",
-    "reasons": null,
+    "recommended": true,
+    "summary": "Context reset recommended (auto): 17 recent edit count exceed threshold 8",
+    "reasons": [
+      "17 recent edit count exceed threshold 8"
+    ],
     "candidates": [
       {
         "key": "wip_tasks",
@@ -74,9 +76,9 @@
       {
         "key": "recent_edits",
         "label": "recent edit count",
-        "actual": 2,
+        "actual": 17,
         "threshold": 8,
-        "triggered": false
+        "triggered": true
       },
       {
         "key": "failed_checks",
@@ -96,7 +98,7 @@
     "counters": {
       "wipTasks": 0,
       "blockedTasks": 0,
-      "recentEdits": 2,
+      "recentEdits": 17,
       "failedChecks": 0,
       "sessionAgeMinutes": null
     }
@@ -110,7 +112,22 @@
   "planItems": null,
   "wipTasks": null,
   "recentEdits": [
+    ".claude/sessions/.last_inbox_check",
     ".claude/sessions/active.json",
-    ".claude/state/instructions-loaded.jsonl"
+    ".claude/state/changed-files.jsonl",
+    ".claude/state/instructions-loaded.jsonl",
+    ".claude/state/session-skills-used.json",
+    ".claude/state/usage-stats.jsonl",
+    "agent.py",
+    "bridge.py",
+    "chats.py",
+    "server.py",
+    "tests.py",
+    "web/app.js",
+    "web/index.html",
+    "web/style.css",
+    ".claude/sessions/.last_inbox_read_3285e781-a3cc-43e7-b546-79ca69b34f1c",
+    ".claude/sessions/leases/d6b3142adcd798369ed424c17cb2fdd580d1506537ead3fe6354ff7bd4f25565.lock",
+    "keep.py"
   ]
 }

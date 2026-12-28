@@ -28,7 +28,7 @@ const OFFLINE = "Không liên lạc được với máy Ubuntu. Khi ở ngoài, 
 const say = (e) => (e instanceof ApiError ? e.message : OFFLINE);
 
 let toastTimer;
-function seat() { (SHEETS.map($).find((s) => !s.hidden) || stage).append($("toast")); }
+function seat() { ([...OVERS, ...SHEETS].map($).find((s) => !s.hidden) || stage).append($("toast")); }
 function toast(text, stay) {
   seat();
   $("toast").textContent = text; $("toast").hidden = !text;
@@ -44,15 +44,19 @@ const voice = {
 
 // ---------- Tấm trượt ----------
 const SHEETS = ["menu", "files", "text", "voice", "chats", "chat", "pass", "help"];
+const OVERS = ["o-set", "o-add", "o-find"];     // mở đè lên chat, không làm chat ngừng theo dõi
+function openOver(id) { document.activeElement?.blur(); for (const o of OVERS) $(o).hidden = o !== id; seat(); }
+function closeOvers() { for (const o of OVERS) $(o).hidden = true; seat(); }
+for (const o of OVERS) $(o).addEventListener("click", (e) => { if (e.target === $(o) || e.target.closest("[data-close]")) closeOvers(); });
 function openSheet(id) {
-  closeKeyboard(); chat.leave(); for (const s of SHEETS) $(s).hidden = s !== id; seat();
+  closeKeyboard(); chat.leave(); closeOvers(); for (const s of SHEETS) $(s).hidden = s !== id; seat();
   $("b-more").setAttribute("aria-expanded", id === "menu");
 }
-function closeSheets() { voice.hush(); chat.leave(); for (const s of SHEETS) $(s).hidden = true; seat(); $("b-more").setAttribute("aria-expanded", "false");
+function closeSheets() { voice.hush(); chat.leave(); closeOvers(); for (const s of SHEETS) $(s).hidden = true; seat(); $("b-more").setAttribute("aria-expanded", "false");
   if (solo) { setSolo(false); connect(); }     // đóng Claude lúc máy khoá: về màn mở khoá
 }
 for (const s of SHEETS) $(s).addEventListener("click", (e) => { if (e.target === $(s)) closeSheets(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (OVERS.some((o) => !$(o).hidden)) closeOvers(); else closeSheets(); } });
 
 // ---------- Màn chờ: đăng nhập, mở khoá, kết nối lại ----------
 const GATES = {
@@ -857,7 +861,7 @@ Object.assign(chat, {
   async open(id) {
     openSheet("chat"); this.id = id; this.unseen.delete(id);
     const row = this.rows.find((c) => c.id === id), box = $("c-log"), live = el("div"); live.id = "c-live"; box.replaceChildren(live);
-    this.last = {}; this.asked = null; $("c-ask").hidden = true; $("c-ask").replaceChildren(); this.showPics();
+    this.last = {}; this.asked = null; $("c-ask").hidden = true; $("c-ask").replaceChildren(); if (this.kept !== id) { this.pics = []; this.docs = []; } this.kept = id; this.showPics();
     $("h-chat").textContent = id ? row?.name || "" : "Chat mới"; $("c-state").textContent = id ? "Đang đọc…" : ""; $("c-where").hidden = !!id;
     $("c-text").value = this.drafts.get(id) || ""; grow(); this.head({ state: row?.state || "done", where: row?.phone ? "phone" : "" }, true);
     const ctl = this.ctl = new AbortController(); this.loadOptions(ctl);
@@ -872,7 +876,7 @@ Object.assign(chat, {
         if (i.k !== "do") { steps = null; live.before(bubble(i)); continue; }
         if (!steps) live.before(steps = stepBox()); steps.add(id, i);
       }
-      have = got.size; mark = got.mark; this.stick = false; this.head(got); this.drawLive(live, got);
+      have = got.size; mark = got.mark; this.stick = false; this.head(got); this.drawLive(live, got); this.drawAuto(live, got.auto);
       if (low) box.scrollTop = box.scrollHeight;
     }
   },
@@ -881,11 +885,17 @@ Object.assign(chat, {
     const l = c.live, out = [];
     if (l) {
       for (const t of l.texts) out.push(bubble({ k: "ai", t }));
-      for (const t of l.mine) out.push(el("div", "me soon", t));
+      for (const t of l.mine) { const m = bubble({ k: "me", t }); m.classList.add("soon"); out.push(m); }
       if (l.notice) out.push(bubble({ k: "ai", t: l.notice }));
       if (l.tasks.length) out.push(el("p", "note", `Đang chạy nền: ${l.tasks.join("; ")}`));
     }
     live.replaceChildren(...out); this.drawAsk(l?.asks[0], l?.asks.length || 0);
+  },
+  /** Lượt bị gián đoạn: nói rõ khi nào máy tự chạy tiếp. */
+  drawAuto(live, a) {
+    if (!a?.why) return; const at = new Date(a.at * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+    const why = { limit: "hết lượt dùng", net: "mất kết nối tới Claude", died: "Claude thoát giữa chừng", off: "máy hoặc công cụ bị tắt" }[a.why];
+    live.append(el("p", "note", why ? `Bị gián đoạn vì ${why}. Máy sẽ tự chạy tiếp lúc ${at}.` : "Đã thử tự chạy tiếp nhiều lần nhưng không được. Hãy nhắn lại để làm tiếp."));
   },
   /** Claude hỏi quyền, hỏi ý kiến hoặc xin duyệt kế hoạch. Chỉ vẽ lại khi sang câu khác để không mất lựa chọn đang bấm. */
   drawAsk(a, count) {
@@ -938,7 +948,7 @@ Object.assign(chat, {
         : c.state === "wait" && c.where !== "phone" ? `Chat này đang mở trong VS Code${solo ? ". Mở khoá máy để trả lời" : ""}` : c.folder);
     }
     this.name = $("h-chat").textContent; const far = c.state === "wait" && c.where !== "phone";
-    $("c-send").hidden = $("c-mode").hidden = $("c-model").hidden = far; $("c-far").hidden = !far || solo;
+    $("c-send").hidden = $("c-set").hidden = far; $("c-far").hidden = !far || solo;
     $("c-show").hidden = far || solo || !this.id || c.where === "other";
     // Tab ở VS Code đứng yên trong lúc điện thoại giữ chat: phải nói ra, kẻo tưởng tin nhắn không tới.
     $("c-held").hidden = c.where !== "phone";
@@ -951,11 +961,11 @@ Object.assign(chat, {
   },
   /** Ô nhắn trống mà Claude đang chạy thì nút Gửi thành nút Dừng, như trong Claude Code. */
   drawGo() {
-    const stop = this.last.state === "run" && !$("c-text").value.trim() && !this.pics.length;
+    const stop = this.last.state === "run" && !$("c-text").value.trim() && !this.pics.length && !this.docs.length;
     $("c-go").textContent = stop ? "Dừng" : "Gửi"; $("c-go").classList.toggle("stop", stop); return stop;
   },
-  // --- Chế độ, mô hình, lệnh có sẵn ---
-  options: { modes: [], models: [], commands: [] }, picks: new Map(),
+  // --- Model, effort, quyền ---
+  options: { modes: [], models: [], commands: [], efforts: [] }, picks: new Map(),
   async loadOptions(ctl) {
     try {
       const o = await api("chat_options?id=" + (this.id || "")); if (this.ctl !== ctl) return; this.options = o;
@@ -964,22 +974,95 @@ Object.assign(chat, {
       this.drawPicks();
     } catch (err) { if (!gate && this.ctl === ctl) toast(say(err)); }
   },
-  drawPicks() {
-    const p = this.picks.get(this.id) || {}, o = this.options, c = this.last;
-    const fill = (box, list, now) => {
-      if (document.activeElement === box) return; const key = JSON.stringify([list, now]); if (box.key === key) return; box.key = key;
-      box.replaceChildren(...list.map((m) => new Option(m.name, m.value))); box.value = now;
-    };
-    fill($("c-mode"), o.modes, p.mode || (o.modes.some((m) => m.value === c.mode) ? c.mode : "default"));
-    const own = o.models.find((m) => m.value === c.model || (m.full && m.full === c.model)), models = [...o.models];
-    if (!own && c.model) models.unshift({ value: c.model, name: c.model.replace(/^claude-/, "") });
-    fill($("c-model"), models, p.model || own?.value || c.model || models[0]?.value || "");
+  /** Model trong danh sách ứng với tên Claude báo. Chưa có danh sách thật thì so theo dòng máy (opus, sonnet…). */
+  modelOf(v, real) {
+    const all = this.options.models.filter((m) => !real || m.value !== "default");
+    return v ? all.find((m) => m.value === v || (m.full && m.full === v)) || all.find((m) => !m.full && v.split("-").includes(m.value)) : undefined;
   },
-  async pick(kind, value) {
-    const id = this.id, name = $("c-" + kind).selectedOptions[0]?.text;
-    if (this.last.where === "phone") {
-      try { await api("chat_set", { id, [kind]: value }); toast(`Đã đổi sang ${name}`); } catch (err) { if (!gate) toast(say(err)); $("c-" + kind).key = ""; }
-    } else this.picks.set(id, { ...this.picks.get(id), [kind]: value });
+  /** Tên model để đọc: "claude-opus-5-6" thành "Opus 5.6". */
+  modelName(v) {
+    const m = this.modelOf(v, true); if (m && (m.full || m.value === v)) return m.name;
+    const w = String(v || "").replace(/^claude-/, "").replace(/-\d{8}$/, "").split("-"); return w[0] ? w[0][0].toUpperCase() + w[0].slice(1) + (w[1] ? " " + w.slice(1).join(".") : "") : "";
+  },
+  /** Đang chọn gì. Thứ chưa ai chọn thì lấy theo lượt gần nhất. */
+  chosen() {
+    const p = this.picks.get(this.id) || {}, o = this.options, c = this.last, k = c.picked || {}, ran = c.ran || {};
+    const model = p.model || k.model || this.modelOf(c.model)?.value || c.model || "default";
+    return { model, effort: p.effort || k.effort || (k.effort === null && ran.effort) || "default", auto: p.auto ?? !!c.auto?.on,
+      mode: p.mode || (o.modes.some((m) => m.value === c.mode && !m.off) ? c.mode : "default") };
+  },
+  drawPicks() {
+    const o = this.options, c = this.last, now = this.chosen(), ran = c.ran || {}, held = c.where === "phone";
+    const nameOf = (list, v) => list.find((x) => x.value === v)?.name || "", effort = nameOf(o.efforts, now.effort), first = o.models.find((m) => m.value === "default");
+    const model = now.model === "default" ? this.modelName(first?.full) || "Model mặc định" : this.modelName(this.modelOf(c.model)?.value === now.model ? c.model : now.model);
+    $("c-now").textContent = [model, effort && `effort ${effort.toLowerCase()}`, nameOf(o.modes, now.mode)].filter(Boolean).join(", ") || "Model, effort và quyền";
+    $("n-plan").setAttribute("aria-checked", now.mode === "plan");
+    const key = JSON.stringify([o.models, o.efforts, o.modes, now, ran, c.where, c.shared, c.folder, this.id, this.setting]); if ($("o-set").key === key) return; $("o-set").key = key;
+    note("s-when", held ? "Đổi ở đây có tác dụng ngay." : !this.id ? "Dùng cho chat mới này." : c.where ? "Chat đang ở VS Code. Lựa chọn có tác dụng khi bạn chuyển chat sang điện thoại." : "Có tác dụng từ tin nhắn kế tiếp.");
+    note("s-ran", ran.model ? `Lượt gần nhất chạy bằng ${this.modelName(ran.model)}${ran.effort ? `, effort ${nameOf(o.efforts, ran.effort).toLowerCase()}` : ""}.` : "");
+    const card = (kind, x, name, small, wide) => {
+      const b = el("button", wide ? "wide" : ""); b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", now[kind] === x.value); b.disabled = !!x.off || this.setting;
+      b.append(el("b", "", name)); if (small) b.append(el("small", "", small)); b.addEventListener("click", () => this.pick(kind, x.value, name)); return b;
+    };
+    const models = [...o.models]; if (!models.some((m) => m.value === now.model)) models.push({ value: now.model, name: this.modelName(now.model) });
+    const main = models.filter((m) => !m.old || m.value === now.model), old = models.filter((m) => !main.includes(m));
+    const modelCard = (m) => (m.value === "default" ? card("model", m, "Mặc định của máy", this.modelName(m.full), true) : card("model", m, m.name));
+    $("s-model").replaceChildren(...main.map(modelCard)); $("s-model-old").replaceChildren(...old.map(modelCard)); $("s-old").hidden = !old.length;
+    const levels = models.find((m) => m.value === now.model)?.levels;
+    $("s-effort").replaceChildren(card("effort", { value: "default" }, "Mặc định"), ...o.efforts.map((e) => card("effort", { ...e, off: levels && !levels.includes(e.value) }, e.name, e.value)));
+    $("s-mode").replaceChildren(...o.modes.map((m) => {
+      const b = el("button", "item"), s = el("span"); b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", now.mode === m.value); b.disabled = m.off || this.setting;
+      s.append(el("b", "", m.name), el("small", "", m.say)); if (m.off) s.append(el("small", "", "Đang tắt. Muốn dùng thì bật “Allow Dangerously Skip Permissions” trong cài đặt Claude Code của VS Code."));
+      b.append(el("i", "radio"), s); b.addEventListener("click", () => this.pick("mode", m.value, m.name)); return b;
+    }));
+    $("s-auto").setAttribute("aria-checked", now.auto); $("s-auto").disabled = !!this.setting;
+    note("s-where", this.id ? `Chạy trong thư mục ${c.folder || ""}.${c.shared ? " Chat dùng chung với VS Code nên làm tiếp ở máy được ngay." : held ? " Muốn làm tiếp ở máy thì bấm VS Code ở đầu chat." : ""}` : "");
+  },
+  setting: false,
+  async pick(kind, value, name) {
+    const id = this.id, live = id && (this.last.where === "phone" || kind === "auto");
+    if (!live) { this.picks.set(id, { ...this.picks.get(id), [kind]: value }); return this.drawPicks(); }
+    this.setting = true; this.drawPicks();
+    try {
+      const got = await api("chat_set", { id, [kind]: value }); if (this.id !== id) return;
+      Object.assign(this.last, { picked: got.picked, auto: got.auto }, got.mode && { mode: got.mode }, got.model && { model: got.model });
+      if (kind !== "auto") toast(this.chosen()[kind] === value ? `Đã đổi sang ${name}` : `Claude không nhận ${name}`);
+    } catch (err) { if (!gate) toast(say(err)); } finally { this.setting = false; if (this.id === id) this.drawPicks(); }
+  },
+  /** Bật thì sang chế độ lập kế hoạch, tắt thì về đúng chế độ trước đó. */
+  planFirst() {
+    const now = this.chosen().mode, modes = this.options.modes, to = now === "plan" ? this.before || "default" : "plan"; if (now !== "plan") this.before = now;
+    const m = modes.find((x) => x.value === to && !x.off) || modes[0]; if (m) this.pick("mode", m.value, m.name);
+  },
+  // --- Tìm tệp dự án, skill, lệnh ---
+  finding: null, findTurn: 0,
+  find(what) {
+    this.finding = what; $("h-find").textContent = { proj: "Tệp trong dự án", skill: "Skill", cmd: "Lệnh" }[what]; $("k-q").value = ""; $("k-list").replaceChildren(); note("k-note", "");
+    openOver("o-find"); this.drawFind();
+  },
+  async drawFind() {
+    const q = $("k-q").value.trim(), what = this.finding, turn = ++this.findTurn; let rows;
+    if (what === "proj") {
+      if (q) await sleep(200); if (turn !== this.findTurn) return;     // đợi gõ xong chữ rồi mới tìm
+      try {
+        const { files } = await api(`chat_find?id=${this.id || ""}&folder=${encodeURIComponent($("c-folder").value)}&q=${encodeURIComponent(q)}`); if (turn !== this.findTurn) return;
+        rows = files.map((f) => [f.path.split("/").pop(), f.path.includes("/") ? f.path : "", f.put]);
+      } catch (err) { if (!gate && turn === this.findTurn) note("k-note", say(err)); return; }
+    } else {
+      const low = q.toLowerCase(), all = this.options.commands.filter((c) => !!c.own === (what === "cmd"));
+      const score = (c) => { const n = c.name.toLowerCase(); return n.startsWith(low) || n.includes(":" + low) ? 0 : n.includes(low) ? 1 : c.say.toLowerCase().includes(low) ? 2 : 3; };
+      rows = all.map((c) => [score(c), c]).filter(([s]) => s < 3).sort((a, b) => a[0] - b[0]).map(([, c]) => ["/" + c.name, c.say, "/" + c.name]);
+    }
+    note("k-note", rows.length ? "" : q ? "Không có mục nào khớp." : what === "proj" ? "Thư mục này chưa có tệp nào." : "Chưa có danh sách. Nhắn Claude một tin trước, rồi mở lại.");
+    $("k-list").replaceChildren(...rows.map(([name, small, put]) => {
+      const b = el("button"); b.type = "button"; b.append(el("b", "", name)); if (small) b.append(el("small", "", small));
+      b.addEventListener("click", () => this.insert(put, what !== "proj")); return b;
+    })); $("k-list").scrollTop = 0;
+  },
+  /** Lệnh và skill phải đứng đầu tin, tệp thì nối vào cuối. */
+  insert(put, front) {
+    const t = $("c-text"), old = front ? t.value.replace(/^\/\S*\s*/, "") : t.value;
+    t.value = front ? `${put} ${old}` : `${old}${old && !/\s$/.test(old) ? " " : ""}${put} `; closeOvers(); wrote(); $("c-cmds").hidden = true; t.focus(); t.setSelectionRange(t.value.length, t.value.length);
   },
   drawCommands() {
     const m = $("c-text").value.match(/^\/(\S*)$/), box = $("c-cmds"); box.hidden = true; if (!m) return;
@@ -990,16 +1073,35 @@ Object.assign(chat, {
       b.addEventListener("click", () => { $("c-text").value = `/${c.name} `; wrote(); $("c-text").focus(); }); return b;
     })); box.hidden = !hit.length; box.scrollTop = 0;
   },
-  // --- Ảnh ---
-  pics: [],
+  // --- Ảnh và tệp ---
+  pics: [], docs: [],
+  showDocs() {
+    $("c-docs").hidden = !this.docs.length;
+    $("c-docs").replaceChildren(...this.docs.map((d) => {
+      const b = doc(d.file, "button"); b.type = "button"; b.setAttribute("aria-label", `Bỏ tệp ${d.file}`); b.append(d.name ? icon("x") : el("small", "", d.part + "%"));
+      b.addEventListener("click", () => { d.gone = true; d.stop?.(); this.docs = this.docs.filter((x) => x !== d); this.showDocs(); }); return b;
+    })); this.drawGo();
+  },
+  async addDocs(list) {
+    if (list.length > 10 - this.docs.length) toast("Mỗi tin kèm tối đa 10 tệp");
+    const mine = [...list].slice(0, 10 - this.docs.length).filter((f) => f.size <= 25 * 1048576 || toast(`${f.name} lớn hơn 25 MB nên không gửi được`)).map((f) => ({ file: f.name, f, part: 0 }));
+    this.docs.push(...mine); this.showDocs();
+    for (const d of mine) {
+      if (d.gone) continue;
+      try { const got = await upload(d.f, (n) => { d.part = n; this.showDocs(); }, "chat_file", d); d.name = got.name; }
+      catch (err) { if (!d.gone) { this.docs = this.docs.filter((x) => x !== d); if (err.status === 401) showGate("login"); else if (!gate) toast(`Chưa gửi được ${d.file}. ${say(err)}`); } }
+      this.showDocs();
+    }
+  },
   showPics() {
     $("c-pics").hidden = !this.pics.length;
     $("c-pics").replaceChildren(...this.pics.map((p, n) => {
       const b = el("button"), i = el("img"); b.type = "button"; b.setAttribute("aria-label", `Bỏ ảnh ${n + 1}`); i.src = "data:image/jpeg;base64," + p; i.alt = "";
       b.append(i); b.addEventListener("click", () => { this.pics.splice(n, 1); this.showPics(); }); return b;
-    })); this.drawGo();
+    })); this.showDocs();
   },
   async addPics(list) {
+    if (list.length > 4 - this.pics.length) toast("Mỗi tin kèm tối đa 4 ảnh");
     for (const f of [...list].slice(0, 4 - this.pics.length)) {
       const url = URL.createObjectURL(f);
       try {
@@ -1014,25 +1116,28 @@ Object.assign(chat, {
   // --- Gửi và dừng ---
   sending: false,
   async send(take) {
-    const id = this.id, text = $("c-text").value.trim(), pictures = this.pics, a = this.last.live?.asks[0];
-    if (this.sending || (!text && !pictures.length)) return; this.sending = true; $("c-go").disabled = true;
-    const sent = () => { this.stick = true; this.drafts.delete(id); this.picks.delete(id); if (this.id === id) { $("c-text").value = ""; this.pics = []; this.showPics(); wrote(); } };
+    const id = this.id, text = $("c-text").value.trim(), pictures = this.pics, docs = this.docs, more = pictures.length || docs.length, a = this.last.live?.asks[0];
+    if (this.sending || (!text && !more)) return;
+    if (docs.some((d) => !d.name)) return toast("Tệp đang được gửi lên máy. Chờ xong rồi bấm Gửi.");
+    if (a && this.last.where === "phone" && more) return toast("Trả lời Claude trước, rồi mới gửi ảnh hoặc tệp được.");
+    this.sending = true; $("c-go").disabled = true;
+    const sent = () => { this.stick = true; this.drafts.delete(id); this.picks.delete(id); if (this.id === id) { $("c-text").value = ""; this.pics = []; this.docs = []; this.showPics(); wrote(); } };
     try {
       if (a && this.last.where === "phone" && text) {
         // Đang có câu hỏi: chữ gõ vào là câu trả lời khác, hoặc lời dặn làm khác đi.
         const answers = a.kind === "ask" ? Object.fromEntries(a.questions.map((q) => [q.question, text])) : null;
         if (await this.reply(a, answers ? "allow" : "deny", text, answers)) sent(); return;
       }
-      const p = this.picks.get(id) || {};
+      const p = this.picks.get(id) || {}, how = { text, pictures, files: docs.map((d) => d.name), mode: this.chosen().mode, model: p.model || "", effort: p.effort || "" };
       if (!id) {
         const folder = $("c-folder").value; if (!folder) return toast("Hãy chọn thư mục trước"); store.set("chat-folder", folder);
-        const got = await api("chat_new", { folder, text, pictures, mode: p.mode || $("c-mode").value, model: p.model || "" }); if (gate) return; sent();
+        const got = await api("chat_new", { folder, ...how, auto: !!p.auto }); if (gate) return; sent();
         if (!$("chat").hidden && !this.id) this.open(got.id); return;
       }
-      const { need } = await api("chat_say", { id, text, pictures, mode: $("c-mode").value, model: p.model || "", take: take === true });
+      const { need } = await api("chat_say", { id, ...how, take: take === true });
       if (gate) return; if (!need) return sent();
       if (need === "take") return this.askTake();
-      if (pictures.length) return toast("Claude đang chạy trong VS Code. Chờ xong mới gửi ảnh được.");
+      if (more) return toast("Claude đang chạy trong VS Code. Chờ xong mới gửi ảnh hoặc tệp được.");
       this.sending = false; this.bring("send");
     } catch (err) { if (!gate) toast(say(err)); } finally { this.sending = false; $("c-go").disabled = false; }
   },
@@ -1120,10 +1225,19 @@ function stepBox() {
   };
   return box;
 }
+function icon(name) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + name); s.append(u); return s; }
+function doc(name, tag = "span") { const d = el(tag, "doc"); d.append(icon("clip"), el("span", "", name)); return d; }
+/** Tin của người dùng. Tệp gửi kèm nằm ở cuối tin dưới dạng đường dẫn: chỉ hiện tên cho dễ đọc. */
+function mineBox(text) {
+  const d = el("div", "me"), lines = text.split("\n"), names = [];
+  for (let m; (m = lines.at(-1)?.match(/^@"?\/.*\/tep-gui-claude\/([^"/]+)"?$/)); lines.pop()) names.unshift(m[1]);
+  const said = lines.join("\n").trim(); if (said) d.append(el("span", "", said));
+  if (names.length) { const box = el("div", "docs"); box.append(...names.map((n) => doc(n))); d.append(box); } return d;
+}
 /** Một mục trong chat. Chỉ dùng textContent nên nội dung chat không thể chèn mã vào trang. */
 function bubble(i) {
   if (i.k === "note") return el("p", "note", i.t);
-  if (i.k === "me") return el("div", "me", i.t);
+  if (i.k === "me") return mineBox(i.t);
   if (i.k === "ask") { const d = el("div", "ask"); d.append(el("b", "", i.t)); const u = el("ul"); for (const o of i.options) u.append(el("li", "", o)); d.append(u); return d; }
   const d = el("div", "ai"); d.append(...rich(i.t)); return d;
 }
@@ -1167,11 +1281,19 @@ $("c-text").addEventListener("focus", () => document.body.classList.add("typing-
 $("c-text").addEventListener("blur", () => setTimeout(() => document.body.classList.remove("typing-chat"), 150));
 $("c-form").addEventListener("submit", (e) => {
   e.preventDefault(); if (chat.drawGo()) return chat.stop();
-  if ($("c-text").value.trim() || chat.pics.length) { $("c-text").blur(); chat.send(); } else $("c-text").focus();
+  if ($("c-text").value.trim() || chat.pics.length || chat.docs.length) { $("c-text").blur(); chat.send(); } else $("c-text").focus();
 });
-$("c-pic").addEventListener("click", () => $("c-file").click());
-$("c-file").addEventListener("change", () => { chat.addPics($("c-file").files).finally(() => { $("c-file").value = ""; }); });
-for (const k of ["mode", "model"]) $("c-" + k).addEventListener("change", () => { const b = $("c-" + k); b.blur(); chat.pick(k, b.value); });
+$("c-add").addEventListener("click", () => openOver("o-add"));
+$("c-set").addEventListener("click", () => { openOver("o-set"); $("o-set").querySelector(".scroll").scrollTop = 0; });
+for (const k of ["pic", "cam", "file"]) {
+  const box = $("c-" + k); $("n-" + k).addEventListener("click", () => { closeOvers(); box.click(); });
+  box.addEventListener("change", () => { const list = [...box.files]; box.value = ""; if (k === "file") chat.addDocs(list); else chat.addPics(list); });
+}
+for (const k of ["proj", "skill", "cmd"]) $("n-" + k).addEventListener("click", () => chat.find(k));
+$("k-back").addEventListener("click", () => openOver("o-add"));
+$("k-q").addEventListener("input", () => chat.drawFind());
+$("n-plan").addEventListener("click", () => chat.planFirst());
+$("s-auto").addEventListener("click", () => chat.pick("auto", !chat.chosen().auto));
 $("c-new").addEventListener("click", () => chat.open(null));
 for (const k of ["c-show", "c-far"]) $(k).addEventListener("click", () => chat.bring("show"));
 $("c-back").addEventListener("click", () => chat.list());
@@ -1255,10 +1377,10 @@ $("f-pick").addEventListener("change", async () => {
   } catch (err) { say2(`Chưa gửi được ${last}. ${say(err)}`); }
   busy = false;
 });
-function upload(file, progress) {
+function upload(file, progress, to = "upload", hold = {}) {
   return new Promise((done, fail) => {
-    const x = new XMLHttpRequest();
-    x.open("POST", "/api/upload?name=" + encodeURIComponent(file.name));
+    const x = new XMLHttpRequest(); hold.stop = () => { x.abort(); fail(new Error("đã bỏ")); };
+    x.open("POST", `/api/${to}?name=` + encodeURIComponent(file.name));
     x.setRequestHeader("Content-Type", "application/octet-stream");
     x.upload.onprogress = (e) => progress(Math.round((e.loaded / e.total) * 100) || 0);
     x.onload = () => {
