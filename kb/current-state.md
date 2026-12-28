@@ -31,12 +31,13 @@
 - Chat từ iPhone giả lập với Claude thật: xin phép, hỏi ý kiến, ảnh, dừng, xếp hàng tin, đổi chế độ, mở lại, chuyển qua lại với VS Code thật.
 - Lấy hình từ hai màn hình thật. iPhone thật đã đăng nhập và xem được màn hình qua Tailscale.
 - Quay cùng lúc hai màn hình thật và chuyển màn từ iPhone thật.
+- Từ iPhone thật: lấy một chat đang mở ở VS Code và nhắn tiếp, tin tới Claude.
 - Quy tắc nhận hay chặn địa chỉ: bằng mạng ảo.
 - Phần mật khẩu, tự khoá lại, chứng chỉ và tệp: `./tests.py`.
 
 ## Chưa thử
 
-- Nút Claude trên iPhone thật, và lấy chat từ VS Code người dùng đang mở. Lần đầu bấm **VS Code**, VS Code sẽ hỏi có cho mở liên kết không.
+- Bấm **VS Code** trên iPhone thật để trả chat về máy. Lần đầu, VS Code sẽ hỏi có cho mở liên kết không.
 - Độ trễ trên iPhone thật: các số đo hiện có là trên màn hình ẩn.
 - Làm đen màn hình ở bàn bằng bảng màu (`SetCrtcGamma`) thay cho màn hình ảo. Mới đọc được là hai màn đều có bảng màu.
 - Bàn di, chạm để phóng to và ô nhớ điện thoại trên iPhone thật. Mới thử bằng iPhone giả lập.
