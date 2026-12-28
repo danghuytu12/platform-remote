@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Commands, runShell, toEvents } from '../server/commands.mjs';
 import { usedDays } from '../server/system.mjs';
@@ -174,6 +174,7 @@ test('lệnh gõ sau dấu $ vẫn phải duyệt', async () => {
 });
 
 test('hộp khóa thật: tạo được, không xóa, ghi đè, đổi tên, đọc khóa; dừng được', async () => {
+  mkdirSync(join(import.meta.dirname, '../build'), { recursive: true }); // mã vừa tải về thì chưa có
   const d = mkdtempSync(join(import.meta.dirname, '../build/thu-'));
   try {
     writeFileSync(join(d, 'a.txt'), 'gốc'); writeFileSync(join(d, '.env'), 'BI-MAT');

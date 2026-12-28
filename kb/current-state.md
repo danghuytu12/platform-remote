@@ -26,7 +26,8 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 
 - Bản Mac đang cài vẫn là bản cũ. Cài bản mới bằng `npm run cai-dat` khi ngồi tại máy, vì macOS sẽ hỏi lại hai quyền.
 - Máy Ubuntu có thể vẫn dùng bản cũ (platform-remote). Cách chuyển ở mục "Thêm máy Ubuntu" trong `HUONG-DAN.md`.
-- Repo GitHub `platform-remote` đang công khai. Chưa đẩy gì của thư mục này lên GitHub.
+- Mã đã đẩy lên GitHub `danghuytu12/platform-remote`, nhánh `gop-bon-may`. Nhánh `main` vẫn là bản Ubuntu cũ, chưa gộp vào. Repo đang công khai.
+- Lịch sử lưu ngầm của thư mục này không đẩy lên. Địa chỉ Tailscale trong hướng dẫn được che ở bản trên GitHub.
 
 ## Chưa có
 
