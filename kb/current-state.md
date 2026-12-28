@@ -10,8 +10,9 @@
 - Có: nút **Nói** để ra lệnh bằng lời (`commands.py`). Việc quen thuộc làm ngay; việc khác Claude viết lệnh, người dùng xem rồi mới chạy. Không có quyền quản trị.
 - Có: nút **Claude** dùng như Claude Code: xem mọi chat, chat mới, chữ hiện dần, xin phép, hỏi ý kiến, dừng, ảnh, lệnh `/` (`agent.py`).
 - Máy đang khoá vẫn dùng được chat Claude: điện thoại nhập mật khẩu Ubuntu một lần rồi bấm **Chỉ dùng Claude**. Lý do ở `kb/decisions/2026-12-28-claude-khi-may-khoa.md`.
-- Chat đang rảnh ở VS Code: điện thoại hỏi rồi lấy về, bấm **VS Code** thì trả lại. Trong lúc đó tab ở VS Code đứng yên, trang trên điện thoại có dòng nhắc. Claude đang chờ trả lời mà bấm **VS Code** thì việc đang chờ bị từ chối; đang chạy thì phải chờ xong hoặc Dừng. Lý do ở `kb/decisions/2026-12-28-chay-chat-tu-dien-thoai.md`.
-- Chat đang chạy dở ở VS Code: mở đúng tab, người dùng nhìn hình rồi mới bấm Gửi (`kb/decisions/2026-12-28-nhan-vao-chat-claude.md`).
+- Dùng chung chat với VS Code (`bridge.py`): tin nhắn, câu trả lời và câu xin phép hiện ở cả hai nơi. Đã cài và đã thêm dòng `claudeCode.claudeProcessWrapper` vào cài đặt VS Code. Chỉ có tác dụng với chat mở sau khi tải lại VS Code (**Developer: Reload Window**). Chuyển hoặc xoá thư mục này thì phải sửa hoặc bỏ dòng đó trước. Lý do ở `kb/decisions/2026-12-28-dung-chung-chat-voi-vs-code.md`.
+- Chat **chưa dùng chung**, đang rảnh ở VS Code: điện thoại hỏi rồi lấy về, bấm **VS Code** thì trả lại. Trong lúc đó tab ở VS Code đứng yên, trang trên điện thoại có dòng nhắc. Claude đang chờ trả lời mà bấm **VS Code** thì việc đang chờ bị từ chối; đang chạy thì phải chờ xong hoặc Dừng. Lý do ở `kb/decisions/2026-12-28-chay-chat-tu-dien-thoai.md`.
+- Chat **chưa dùng chung**, đang chạy dở ở VS Code: mở đúng tab, người dùng nhìn hình rồi mới bấm Gửi (`kb/decisions/2026-12-28-nhan-vao-chat-claude.md`).
 - Khởi động lại công cụ làm dừng các chat đang chạy từ điện thoại: xem có chat nào đang chạy trước khi khởi động lại. Đừng cài hay khởi động lại công cụ từ một chat đang chạy ở điện thoại: chat đó nằm trong công cụ nên bị tắt giữa chừng. Làm từ VS Code.
 - Tiện ích `claude-code-harness` của người dùng tự đồng ý khi Claude sửa tệp, kể cả ở chế độ "Hỏi trước khi làm".
 - Giao diện theo màu Manchester United: đỏ cho khung và nút chính, vàng cho thứ đang bật, nền đen, màn đăng nhập có cổ áo chữ V. Không dùng huy hiệu câu lạc bộ. Màu đặt ở đầu `web/style.css`.
@@ -32,11 +33,13 @@
 - Lấy hình từ hai màn hình thật. iPhone thật đã đăng nhập và xem được màn hình qua Tailscale.
 - Quay cùng lúc hai màn hình thật và chuyển màn từ iPhone thật.
 - Từ iPhone thật: lấy một chat đang mở ở VS Code và nhắn tiếp, tin tới Claude.
+- Dùng chung chat: bằng VS Code thật trên màn hình ẩn và Claude thật. Nhắn từ hai phía, xin phép rồi trả lời ở từng phía.
 - Quy tắc nhận hay chặn địa chỉ: bằng mạng ảo.
 - Phần mật khẩu, tự khoá lại, chứng chỉ và tệp: `./tests.py`.
 
 ## Chưa thử
 
+- Dùng chung chat giữa iPhone thật và VS Code của người dùng (cần tải lại VS Code trước).
 - Bấm **VS Code** trên iPhone thật để trả chat về máy. Lần đầu, VS Code sẽ hỏi có cho mở liên kết không.
 - Độ trễ trên iPhone thật: các số đo hiện có là trên màn hình ẩn.
 - Làm đen màn hình ở bàn bằng bảng màu (`SetCrtcGamma`) thay cho màn hình ảo. Mới đọc được là hai màn đều có bảng màu.

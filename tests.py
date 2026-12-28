@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 import agent
+import bridge
 import auth
 import chats
 import commands
@@ -586,6 +587,7 @@ for line in sys.stdin:
         text("tra loi " + json.dumps(got, sort_keys=True), "m2"); state("idle")
     else:
         t = d["message"]["content"][-1].get("text", "")
+        out(type="user", message=d["message"], uuid=d.get("uuid"), origin=d.get("origin"), isReplay=True)
         state("running")
         if t == "chet": sys.exit(3)
         if t == "chay": out(type="control_request", request_id="q1", request={"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "rm x"},
@@ -760,6 +762,120 @@ class AgentTest(ChatHelp):
             with self.assertRaises(chats.ChatError):
                 agent.message("x", bad)
         self.assertEqual(agent.message("", ["QQ=="])[0]["source"]["data"], "QQ==")
+
+
+class SharedTest(ChatHelp):
+    """Điện thoại và VS Code dùng chung một tiến trình Claude qua cầu nối. Ở đây bài thử đóng vai VS Code."""
+    def setUp(self):
+        super().setUp()
+        old = os.environ.get("XDG_RUNTIME_DIR")
+        os.environ["XDG_RUNTIME_DIR"] = self.tmp.name
+        self.addCleanup(lambda: os.environ.update(XDG_RUNTIME_DIR=old) if old else os.environ.pop("XDG_RUNTIME_DIR"))
+        program = self.home / "claude"
+        program.write_text(FAKE_CLAUDE)
+        program.chmod(0o755)
+        self.code = subprocess.Popen([Path(server.__file__).with_name("bridge.py"), program, "--input-format", "stream-json"],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (self.code.kill(), self.code.wait(), self.code.stdin.close(), self.code.stdout.close()))
+        self.seen = []
+        threading.Thread(target=lambda: [self.seen.append(json.loads(l)) for l in self.code.stdout], daemon=True).start()
+        self.until(lambda: list(bridge.folder().glob("*.sock")))
+        self.pid = int(next(bridge.folder().glob("*.sock")).stem)
+        self.send(type="control_request", request_id="vs1", request={"subtype": "initialize"})
+        self.until(lambda: self.seen)
+        self.put(self.A, self.me("cũ"), self.ai("rồi"))
+        (self.home / "sessions" / f"{self.pid}.json").write_text(json.dumps({
+            "pid": self.pid, "sessionId": self.A, "status": "idle", "entrypoint": "claude-vscode", "cwd": self.tmp.name,
+            "procStart": Path(f"/proc/{self.pid}/stat").read_text().rsplit(")", 1)[1].split()[19]}))
+        self.agents = agent.Agents(self.chats, "/khong/co")      # lỡ chạy Claude riêng thì hỏng ngay
+        self.addCleanup(self.agents.close)
+
+    def until(self, check, seconds=5):
+        end = time.monotonic() + seconds
+        while not check():
+            self.assertLess(time.monotonic(), end, "chờ quá lâu")
+            time.sleep(0.01)
+
+    def send(self, **o):
+        self.code.stdin.write(json.dumps(o).encode() + b"\n")
+        self.code.stdin.flush()
+
+    def say(self, text):
+        self.send(type="user", uuid="vs", message={"role": "user", "content": [{"type": "text", "text": text}]})
+
+    def got(self, kind, **has):
+        return [d for d in self.seen if d["type"] == kind and all(d.get(k) == v for k, v in has.items())]
+
+    def test_phone_message_shows_in_vs_code(self):
+        self.assertIsNone(self.agents.say(self.A, "từ điện thoại"))
+        self.until(lambda: self.got("assistant"))
+        u = self.got("user")[0]
+        self.assertEqual((u["message"]["content"][0]["text"], u["origin"], u["isReplay"]), ("từ điện thoại", {"kind": "human"}, True))
+        self.assertTrue(u["uuid"])
+        r = self.agents.get(self.A)
+        self.until(lambda: r.state == "done" and r.view()["texts"] == ["xin chao"])
+        self.assertTrue(self.chats.read(self.A, 0, "")["shared"])
+        self.assertEqual([c["name"] for c in r.commands], ["compact"])
+        self.assertEqual(self.got("system", subtype="session_state_changed"), [])   # VS Code không hỏi thì không thấy
+
+    def test_vs_code_message_shows_on_the_phone(self):
+        self.chats.read(self.A, 0, "")
+        r = self.agents.get(self.A)
+        self.say("từ máy")
+        self.until(lambda: r.view()["texts"] == ["xin chao"])
+
+    def test_a_reply_already_in_the_log_is_not_a_notice(self):
+        self.agents.say(self.A, "lau")
+        r = self.agents.get(self.A)
+        r._take({"type": "result", "result": "rồi"})      # kết quả lượt trước tới muộn
+        self.assertEqual(self.chats.read(self.A, 0, "")["live"]["notice"], "")
+
+    def test_either_side_may_answer_once(self):
+        self.say("chay")                              # hỏi trước khi điện thoại mở chat
+        self.until(lambda: self.got("control_request"))
+        self.chats.read(self.A, 0, "")
+        r = self.agents.get(self.A)
+        self.until(lambda: r.asks and r.state == "wait")
+        r.answer("q1", "allow")
+        self.until(lambda: self.got("control_cancel_request", request_id="q1"))
+        self.send(type="control_response", response={"subtype": "success", "request_id": "q1", "response": {"behavior": "deny"}})
+        self.until(lambda: r.state == "done")
+        self.say("chay")
+        self.until(lambda: r.asks)
+        self.send(type="control_response", response={"subtype": "success", "request_id": "q1", "response": {"behavior": "deny"}})
+        self.until(lambda: not r.asks and r.state == "done")
+        said = [b["text"] for d in self.got("assistant") for b in d["message"]["content"]]
+        self.assertEqual([json.loads(t.removeprefix("tra loi "))["behavior"] for t in said], ["allow", "deny"])
+
+    def test_phone_requests_are_not_answered_to_vs_code(self):
+        self.assertIsNone(self.agents.say(self.A, "lau"))
+        r = self.agents.get(self.A)
+        self.until(lambda: r.state == "run")
+        r.halt()
+        self.until(lambda: r.state == "done")
+        self.assertEqual([d["response"]["request_id"] for d in self.got("control_response")], ["vs1"])
+
+    def test_leaving_never_stops_vs_code(self):
+        self.agents.say(self.A, "lau")
+        r = self.agents.get(self.A)
+        self.agents.release(self.A)
+        self.assertFalse(r.ended)
+        self.agents.close()
+        self.until(lambda: r.ended)
+        self.assertIsNone(self.code.poll())
+        self.say("chào")
+        self.until(lambda: self.got("assistant"))
+        self.code.stdin.close()                       # VS Code đóng tab
+        self.assertEqual(self.code.wait(5), 0)
+        self.assertEqual(list(bridge.folder().glob("*.sock")), [])
+
+    def test_exit_code_signals_and_other_commands_pass_through(self):
+        self.say("chet")
+        self.assertEqual(self.code.wait(5), 3)
+        path = Path(server.__file__).with_name("bridge.py")
+        self.assertEqual(subprocess.run([path, "/bin/echo", "auth", "status"], capture_output=True, text=True).stdout, "auth status\n")
+        p = subprocess.Popen([path, "/bin/sleep", "30 --input-format stream-json"], stderr=subprocess.DEVNULL)
+        self.assertEqual(p.wait(5), 1)
 
 
 class CertTest(unittest.TestCase):

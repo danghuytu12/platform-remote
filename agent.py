@@ -4,13 +4,16 @@ Mỗi chat là một tiến trình `claude` nói chuyện bằng từng dòng JS
 chữ tới dần, Claude hỏi quyền thì trả lời được, dừng và đổi chế độ được ngay. Nội dung vẫn nằm trong nhật ký chung ở
 ~/.claude/projects, nên VS Code mở lại chat là thấy đủ.
 
-Một chat chỉ được một nơi giữ. Hai nơi cùng giữ thì mỗi nơi nhớ một kiểu và chat bị tách làm hai nhánh.
+Một chat chỉ được một tiến trình `claude` giữ. Hai tiến trình cùng giữ thì mỗi bên nhớ một kiểu và chat bị tách làm hai nhánh.
+Chat đang mở ở VS Code qua cầu nối (bridge.py) thì điện thoại nói chuyện với chính tiến trình đó, nên hai nơi thấy như nhau.
 """
+import io
 import json
 import logging
 import os
 import re
 import signal
+import socket
 import subprocess
 import tempfile
 import threading
@@ -19,6 +22,7 @@ import uuid
 from collections import OrderedDict
 from pathlib import Path
 
+import bridge
 from chats import ID, MAX_TEXT, SAID, ChatError, alive, clean, detail, step
 
 log = logging.getLogger("agent")
@@ -73,6 +77,8 @@ class Gone(ChatError):
 
 class Runner:
     """Một chat đang do điện thoại giữ."""
+    shared = False              # dùng chung tiến trình với VS Code
+    extra = {}                  # phần thêm vào mỗi tin nhắn
 
     def __init__(self, chat, cwd, resume=False, mode="", model="", program="claude", on_info=None):
         self.chat, self.cwd, self.on_info = chat, cwd, on_info or (lambda r: None)
@@ -85,9 +91,17 @@ class Runner:
         self.doing, self.notice, self.tasks, self.calls = "", "", [], {}
         self.ended, self.closing, self.spoke = False, False, False
         self.models, self.commands = [], []
+        self._open(program, resume, model)
+        threading.Thread(target=self._listen, daemon=True).start()
+        self._hello()
+
+    def _hello(self):
+        self._control("initialize")
+
+    def _open(self, program, resume, model):
         args = [program, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", self.mode,
-                "--resume" if resume else "--session-id", chat]
+                "--resume" if resume else "--session-id", self.chat]
         if may_skip():
             args.append("--allow-dangerously-skip-permissions")
         if model:
@@ -96,12 +110,10 @@ class Runner:
         env["CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"] = "1"
         self.err = tempfile.TemporaryFile()
         try:
-            self.p = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
+            self.p = subprocess.Popen(args, cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
                                       start_new_session=True)
         except OSError as e:
             raise ChatError("Không chạy được Claude Code trên máy.") from e
-        threading.Thread(target=self._listen, daemon=True).start()
-        self._control("initialize")
 
     # --- Gửi đi ---
     def _send(self, o):
@@ -126,7 +138,8 @@ class Runner:
             if self.state == "done":
                 self._state("run")
             self._news()
-        self._send({"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None, "session_id": self.chat})
+        self._send({"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None, "session_id": self.chat,
+                    **self.extra, "uuid": str(uuid.uuid4())})
 
     def halt(self):
         self._control("interrupt")
@@ -258,6 +271,7 @@ class Runner:
             b = e["content_block"]
             if b["type"] == "text":
                 self.doing = "Đang viết"
+                del self.texts[:-40]        # điện thoại không mở chat này thì không ai dọn
                 self.texts.append({"id": self.current, "t": "", "done": 0})
             elif b["type"] == "tool_use":
                 self.doing = "Đang soạn: " + b["name"].split("__")[-1].replace("_", " ")
@@ -312,6 +326,8 @@ class Runner:
             now, tail = time.monotonic(), items[-60:]
             said = {i["t"] for i in tail if i["k"] == "ai"}
             quiet = self.state == "done" and now - self.used > 3
+            if self.notice in said:         # kết quả của lượt trước khi điện thoại kịp nối vào
+                self.notice = ""
             self.texts = [t for t in self.texts if not (t["done"] and (quiet or t["t"].strip()[:MAX_TEXT] in said))]
             self.mine = [m for m in self.mine if not (quiet or any(i["k"] == "me" and i["t"] == m["t"] and i["at"] > m["at"] - 5 for i in tail))]
 
@@ -357,6 +373,52 @@ class Runner:
                 continue
 
 
+class Far:
+    """Tiến trình `claude` do VS Code chạy, nhìn từ đầu này của cầu nối."""
+
+    def __init__(self, pid):
+        self.pid, self.sock = pid, socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(2)
+        self.sock.connect(str(bridge.door(pid)))
+        self.sock.settimeout(None)
+        self.stdin, self.stdout = self.sock.makefile("wb"), self.sock.makefile("rb")
+
+    def wait(self, *_):
+        self.sock.close()
+        return 0
+
+
+class Shared(Runner):
+    """Chat đang mở ở VS Code: cùng một tiến trình, tin và câu trả lời hiện ở cả hai nơi."""
+    shared = True
+    extra = {"origin": {"kind": "human"}}       # VS Code chỉ hiện những tin do người gõ
+
+    def __init__(self, session, cwd, **how):
+        self.session = session
+        super().__init__(session["sessionId"], cwd, **how)
+        self.spoke = True           # lượt đang dở thì phần đầu đã có trong nhật ký
+        self.since = round(session.get("statusUpdatedAt", 0) / 1000) or self.since
+
+    def _open(self, *_):
+        self.err = io.BytesIO()
+        self.calls["bridge"] = {"subtype": "initialize"}    # cầu nối kể lại câu trả lời VS Code đã nhận
+        try:
+            self.p = Far(self.session["pid"])
+        except OSError as e:
+            raise ChatError("Chưa nối được với chat này trong VS Code.") from e
+
+    def _hello(self):
+        pass
+
+    def close(self, *_):
+        """Chỉ thôi nghe. Claude vẫn chạy ở VS Code."""
+        self.closing = True
+        try:
+            self.p.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
 class Agents:
     def __init__(self, chats, program="claude"):
         self.chats, self.program = chats, program
@@ -372,10 +434,29 @@ class Agents:
         self.models, self.commands[r.cwd] = r.models, r.commands
 
     def _start(self, chat, cwd, **how):
-        if sum(not r.ended for r in self.all.values()) >= MAX_RUNNING:
+        if sum(not r.ended and not r.shared for r in self.all.values()) >= MAX_RUNNING:
             raise ChatError(f"Đang có {MAX_RUNNING} chat mở từ điện thoại. Đợi vài chat xong đã.")
         r = self.all[chat] = Runner(chat, cwd, program=self.program, on_info=self._info, **how)
         return r
+
+    def link(self, chat, sessions):
+        """Nối vào chat đang mở ở VS Code, nếu tab đó chạy qua cầu nối. Trả None nếu không nối được."""
+        for s in sessions:
+            if s.get("entrypoint") == "claude-vscode" and bridge.door(s["pid"]).exists():
+                try:
+                    r = self.all[chat] = Shared(s, s.get("cwd") or "", on_info=self._info)
+                    return r
+                except ChatError:
+                    continue
+
+    def look(self, chat):
+        """Điện thoại vừa mở chat này ra xem: nối luôn để trả lời được câu Claude đang hỏi."""
+        if self.lock.acquire(blocking=False):
+            try:
+                if not self.get(chat):
+                    self.link(chat, self.chats.holders(chat))
+            finally:
+                self.lock.release()
 
     def new(self, folder, text, pictures=(), mode="", model=""):
         path = Path(folder).resolve()
@@ -403,10 +484,13 @@ class Agents:
                     pass
                 r.wait_end()                 # đang thoát dở: đợi xong rồi mở lại
             if not (r := self.get(chat)):
+                holders = self.chats.holders(chat)
+                if r := self.link(chat, holders):
+                    return r.say(text, pictures)
                 lg = self.chats.log(chat)
                 if not os.path.isdir(lg.cwd):
                     raise ChatError("Thư mục của chat này không còn trên máy.")
-                for s in self.chats.holders(chat):
+                for s in holders:
                     if s.get("entrypoint") != "claude-vscode":
                         raise ChatError("Chat này đang mở trong cửa sổ lệnh trên máy. Hãy đóng nó ở đó rồi nhắn lại.")
                     if s.get("status") != "idle":
@@ -432,7 +516,7 @@ class Agents:
     def release(self, chat):
         """Trả chat về cho VS Code. Claude đang chờ trả lời thì coi như người dùng từ chối, chứ không giữ chat lại mãi."""
         with self.lock:
-            if r := self.get(chat):
+            if (r := self.get(chat)) and not r.shared:
                 if r.state == "wait" and not r.tasks:
                     r.refuse_all()
                 if r.state != "done" or r.tasks:

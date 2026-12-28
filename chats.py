@@ -412,6 +412,8 @@ class Chats:
         """Nội dung chat từ mục thứ `have`; chờ tới khi có gì mới."""
         end = time.monotonic() + seconds
         while True:
+            if self.agents and not self.runner(chat):
+                self.agents.look(chat)
             r = self.runner(chat) or (self.agents and self.agents.all.get(chat))
             rev = r.rev if r else 0
             try:
@@ -436,7 +438,7 @@ class Chats:
             if total > have or mark != seen or time.monotonic() > end:
                 since = r.since if held else round((s or {}).get("statusUpdatedAt", 0) / 1000)
                 return {"items": items[have:total], "size": total, "cut": bool(lg and lg.cut), "mark": mark, "state": state,
-                        "open": bool(s) or held, "where": "phone" if held else "" if not s else
+                        "open": bool(s) or held, "shared": held and r.shared, "where": "phone" if held else "" if not s else
                         "code" if s.get("entrypoint") == "claude-vscode" else "other",
                         "name": self.name(s, lg.name() if lg else r.first.split("\n")[0][:70]), "doing": doing, "live": live,
                         "mode": live["mode"] if held else lg.mode if lg else "",
@@ -508,7 +510,8 @@ class Chats:
             return max(fits, key=lambda x: x[0], default=None)
 
         if s:
-            number = self.numbers().get(parent(s["pid"]))
+            numbers, up = self.numbers(), parent(s["pid"])
+            number = numbers.get(up) or numbers.get(parent(up))     # qua cầu nối thì xa thêm một bậc
         else:
             if not (at := holding()):
                 self._code(cwd)              # thư mục chưa mở ở cửa sổ nào: mở cửa sổ mới

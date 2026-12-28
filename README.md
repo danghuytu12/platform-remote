@@ -121,19 +121,28 @@ hoặc đang chờ bạn mà bạn chưa xem.
 - **Hai ô dưới cùng:** cách hỏi quyền và mô hình. "Không hỏi gì" chỉ có khi bạn đã bật nó trong cài đặt Claude Code của VS Code.
 - **Lệnh có sẵn:** gõ `/` để chọn, ví dụ `/compact`. Danh sách có sau tin nhắn đầu tiên.
 
-**Dùng chung với VS Code.** Mỗi lúc chỉ một nơi giữ chat:
+**Dùng chung với VS Code.** Khi đã bật phần dùng chung (xem ngay dưới), chat đang mở ở VS Code hiện ở cả hai nơi:
+
+- Nhắn từ điện thoại thì tin và câu trả lời hiện luôn trong tab ở VS Code, và ngược lại. Chat đang chạy dở cũng nhắn thêm được.
+- Claude xin phép thì cả hai nơi cùng hỏi. Trả lời ở đâu cũng được, nơi kia tự cất câu hỏi đi.
+- Dưới tên chat có dòng "Dùng chung với VS Code".
+
+**Bật phần dùng chung:** trong VS Code mở Settings, tìm `claudeProcessWrapper`, điền đường dẫn đầy đủ tới tệp `bridge.py` trong thư mục này,
+rồi bấm `Ctrl+Shift+P` và chọn **Developer: Reload Window**. Chat mở từ trước lúc bật thì chưa dùng chung được.
+**Chuyển hoặc xoá thư mục này thì phải sửa hoặc xoá dòng cài đặt đó trước**, nếu không Claude trong VS Code không mở được.
+
+**Chat chưa dùng chung** (chưa bật, hoặc mở từ trước lúc bật) thì mỗi lúc chỉ một nơi giữ:
 
 - Chat đang mở ở VS Code và đã xong: lần đầu nhắn từ điện thoại, trang hỏi bạn có chuyển chat sang không. Chuyển rồi, tab ở VS Code báo
-  "Claude Code stopped unexpectedly". Nội dung không mất.
-- Trong lúc điện thoại giữ chat, tab ở VS Code đứng yên, không hiện tin mới. Tin vẫn tới Claude.
+  "Claude Code stopped unexpectedly" và đứng yên. Nội dung không mất.
 - Muốn làm tiếp ở máy: bấm **VS Code** trong chat. Tab mở lại với đủ phần đã nhắn từ điện thoại. Claude đang chờ bạn trả lời thì
   việc đang chờ bị từ chối. Claude đang chạy thì chờ xong hoặc bấm **Dừng** trước.
 - Chat đang chạy dở ở VS Code: không chuyển được. Nhắn hoặc dừng thì máy đưa VS Code ra cho bạn nhìn rồi mới bấm.
 - Chat đang mở trong cửa sổ lệnh: chỉ đọc được.
 
-Đóng trang thì Claude vẫn chạy tiếp trên máy. Tắt hoặc khởi động lại công cụ thì các chat đang chạy từ điện thoại dừng theo; nhắn lại là
+Đóng trang thì Claude vẫn chạy tiếp trên máy. Tắt hoặc khởi động lại công cụ thì các chat chỉ chạy từ điện thoại dừng theo (chat dùng chung vẫn chạy trong VS Code); nhắn lại là
 tiếp tục được. **Khi máy đang khoá:** nhập mật khẩu Ubuntu rồi bấm **Chỉ dùng Claude**. Máy vẫn khoá, điện thoại chỉ xem và nhắn chat được. Mỗi điện thoại
-nhập một lần, tới khi đăng xuất hoặc công cụ khởi động lại. Chat đang chạy dở ở VS Code thì phải mở khoá máy mới nhắn được.
+nhập một lần, tới khi đăng xuất hoặc công cụ khởi động lại. Chat đang chạy dở ở VS Code mà chưa dùng chung thì phải mở khoá máy mới nhắn được.
 
 ## Ra lệnh bằng lời
 
@@ -204,6 +213,7 @@ Chức năng tắt màn hình ở bàn trong lúc dùng từ điện thoại đa
 - `commands.py`: hiểu yêu cầu bằng lời, hỏi Claude và chạy lệnh đã được đồng ý.
 - `chats.py`: đọc các chat Claude Code và mở đúng tab trong VS Code.
 - `agent.py`: chạy chat Claude Code từ điện thoại.
+- `bridge.py`: nối điện thoại vào chat đang mở ở VS Code. VS Code tự gọi tệp này, không chạy tay.
 - `files.py`, `sound.py`: gửi và lấy tệp, âm thanh.
 - `auth.py`: mật khẩu và chống dò mật khẩu.
 - `tests.py`: tự kiểm tra phần mật khẩu, khoá máy, tệp, ra lệnh và chat.

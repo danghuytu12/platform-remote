@@ -942,7 +942,7 @@ Object.assign(chat, {
     $("c-show").hidden = far || solo || !this.id || c.where === "other";
     // Tab ở VS Code đứng yên trong lúc điện thoại giữ chat: phải nói ra, kẻo tưởng tin nhắn không tới.
     $("c-held").hidden = c.where !== "phone";
-    $("c-held").textContent = solo ? "Đang ở điện thoại. Mở khoá máy mới đưa về VS Code được."
+    $("c-held").textContent = c.shared ? "Dùng chung với VS Code: tin hiện ở cả hai nơi." : solo ? "Đang ở điện thoại. Mở khoá máy mới đưa về VS Code được."
       : c.state === "wait" ? "Đang ở điện thoại. Bấm VS Code để đưa về và từ chối việc này."
       : "Đang ở điện thoại, VS Code chưa hiện tin mới. " + (c.state === "run" ? "Xong mới đưa về được." : "Bấm VS Code để đưa về.");
     if (c.state !== "wait") $("c-text").placeholder = c.state === "run" ? "Nhắn thêm" : "Nhắn Claude";
@@ -1052,7 +1052,7 @@ Object.assign(chat, {
   /** Đưa tab ra trước rồi cho nhìn màn hình thật. Chỉ gõ sau khi người dùng thấy đúng chat và bấm đồng ý. */
   async bring(act) {
     if (solo) return toast("Chat này đang chạy trong VS Code. Muốn nhắn hoặc dừng thì mở khoá máy trước.");
-    if (this.last.where === "phone" && this.last.state === "run") return toast("Claude đang chạy. Chờ xong, hoặc bấm Dừng rồi thử lại.");
+    if (this.last.where === "phone" && this.last.state === "run" && !this.last.shared) return toast("Claude đang chạy. Chờ xong, hoặc bấm Dừng rồi thử lại.");
     const id = this.id, name = this.name; closeSheets(); toast("Đang mở chat trong VS Code…", true);
     try {
       const { monitor: at, many } = await api("chat_open", { id }); if (gate) return;
