@@ -45,6 +45,7 @@ TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 MAX_BODY = 256 * 1024
 STOP_AFTER = 30     # giây không ai xem thì ngừng quay màn hình
 MUTE_AFTER = 5      # giây không ai nghe thì ngừng lấy âm thanh
+STILL_VIEWING = 40  # giây kể từ lần cuối thấy iPhone, vẫn coi là đang điều khiển
 RELOCK_AFTER = 120  # giây không ai xem thì khoá lại máy đã mở khoá từ xa
 log = logging.getLogger("server")
 
@@ -55,7 +56,8 @@ class App:
         self.root, self.inbox = root or Path.home(), inbox
         self.throttle = auth.Throttle()
         self.last_seen, self.relock = 0.0, False
-        desktop.on_locked = self.forget_relock
+        desktop.on_locked = self.just_locked
+        self.viewers = {}     # lần cuối mỗi iPhone điều khiển lúc máy đang mở
         self.trusted = set()  # iPhone đã nhập đúng mật khẩu Ubuntu trong lần đăng nhập này
         self.commander = commands.Commander(desktop, self.hide, self.lock_now)
         self.flows = {}       # mỗi iPhone đang xem có một luồng hình
@@ -76,9 +78,14 @@ class App:
             log.exception("lỗi khi dọn phiên")
         return True
 
-    def forget_relock(self):
-        """Máy đã khoá rồi. Từ đây ai mở ở bàn thì cứ để họ dùng, đừng khoá lại sau lưng họ."""
+    def just_locked(self):
+        """Máy vừa khoá ở bàn. Từ đây ai mở ở bàn thì cứ để họ dùng, đừng khoá lại sau lưng họ.
+
+        iPhone nào đang điều khiển lúc đó thì được dùng tiếp mà không phải nhập mật khẩu Ubuntu.
+        """
         self.relock = False
+        now = time.monotonic()
+        self.trusted |= {t for t, at in self.viewers.items() if now - at < STILL_VIEWING}
 
     def lock_now(self):
         """Khoá hẳn: màn hình ở bàn hiện màn hình khoá, điện thoại cũng không xem được."""
@@ -175,6 +182,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.app.sessions.valid(self.token()):
                 return self.error(401, "Bạn cần đăng nhập lại.")
             self.app.last_seen = time.monotonic()
+            if self.app.desktop.running:
+                self.app.viewers[self.token()] = self.app.last_seen
             fn = getattr(self, f"{method.lower()}_{url.path.removeprefix('/api/')}", None)
             if not url.path.startswith("/api/") or fn is None:
                 return self.error(404, "Không có mục này.")
@@ -234,6 +243,7 @@ class Handler(BaseHTTPRequestHandler):
     def post_logout(self, _):
         self.app.sessions.drop(self.token())
         self.app.trusted.discard(self.token())
+        self.app.viewers.pop(self.token(), None)
         self.app.desktop.stop("idle")
         if self.app.relock:
             self.app.lock_now()
@@ -243,7 +253,8 @@ class Handler(BaseHTTPRequestHandler):
         d = self.app.desktop
         self.reply(200, {"locked": d.locked(), "running": d.running, "reason": d.reason,
                          "monitors": d.monitors(), "monitor": d.monitor, "hidden": d.hidden,
-                         "trusted": self.token() in self.app.trusted})
+                         "trusted": self.token() in self.app.trusted,
+                         "quiet": round(d.desk.quiet(), 1)})
 
     def post_start(self, data):
         self.app.desktop.start(data.get("monitor"))

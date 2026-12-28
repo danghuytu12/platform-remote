@@ -11,6 +11,7 @@ from pathlib import Path
 import auth
 import commands
 import files
+import desk
 import server
 import stream
 
@@ -102,6 +103,44 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(t.wait("a"), 0)
 
 
+class DeskTest(unittest.TestCase):
+    def setUp(self):
+        self.usb = Path(tempfile.mkdtemp())
+        for name, protocol in (("5-1", "02"), ("5-2", "01"), ("1-3", "00")):      # chuột, bàn phím, tai nghe
+            (self.usb / f"{name}:1.0").mkdir()
+            (self.usb / f"{name}:1.0/bInterfaceClass").write_text("03\n")
+            (self.usb / f"{name}:1.0/bInterfaceProtocol").write_text(protocol + "\n")
+            (self.usb / name).mkdir()
+            self.count(name, 100)
+        self.old, desk.USB, desk.INPUTS = (desk.USB, desk.INPUTS), self.usb, self.usb / "khong-co"
+        self.addCleanup(lambda: (setattr(desk, "USB", self.old[0]), setattr(desk, "INPUTS", self.old[1])))
+        self.d = desk.DeskTouch(lambda: self.fail("có chuột USB thì không được đoán"))
+
+    def count(self, name, n):
+        (self.usb / name / "urbnum").write_text(f"{n}\n")
+
+    def test_only_real_mouse_and_keyboard_count(self):
+        self.assertFalse(self.d.touched())
+        self.count("1-3", 900)
+        self.assertFalse(self.d.touched())
+        self.count("5-1", 101)                    # rung nhẹ một cái
+        self.assertFalse(self.d.touched())
+        self.count("5-1", 104)
+        self.assertTrue(self.d.touched())
+        self.assertLess(self.d.quiet(), 1)
+
+    def test_forget_ignores_what_came_before(self):
+        self.count("5-2", 150)
+        self.d.forget()
+        self.assertFalse(self.d.touched())
+        self.count("5-2", 152)
+        self.assertTrue(self.d.touched())
+
+    def test_guesses_when_there_is_no_usb_input(self):
+        desk.USB = self.usb / "khong-co"
+        self.assertTrue(desk.DeskTouch(lambda: True).touched())
+
+
 class RelockTest(unittest.TestCase):
     def setUp(self):
         self.d = FakeDesktop()
@@ -141,6 +180,11 @@ class RelockTest(unittest.TestCase):
         self.d.hidden = False
         self.away(500)
         self.assertNotIn("lock", self.d.calls)
+
+    def test_phone_in_use_when_locked_may_continue(self):
+        self.app.viewers = {"dang-xem": time.monotonic(), "da-roi": time.monotonic() - 300}
+        self.d.on_locked()
+        self.assertEqual(self.app.trusted, {"dang-xem"})
 
     def test_locked_at_desk_cancels_relock(self):
         self.app.relock, self.d.is_locked = True, True

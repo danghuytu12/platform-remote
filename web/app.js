@@ -75,9 +75,23 @@ function showLocked(st) {
   Object.assign(GATES.locked, {
     pw: !st.trusted, go: st.trusted ? "Điều khiển tiếp" : "Mở trên điện thoại",
     text: (WHY[st.reason] || "") + (st.trusted ? "" : "Nhập mật khẩu bạn dùng để đăng nhập Ubuntu. ")
-      + "Màn hình ở bàn sẽ tắt, chỉ điện thoại thấy.",
+      + (auto(st) ? "Điện thoại tự dùng tiếp khi không ai chạm vào máy trong vài giây." : "Màn hình ở bàn sẽ tắt, chỉ điện thoại thấy."),
   });
-  showGate("locked");
+  showGate("locked"); if (auto(st)) resumeSoon();
+}
+// Máy khoá ở bàn thì điện thoại tự dùng tiếp, trừ khi chính người dùng chọn "Khoá hẳn máy".
+const QUIET = 4, auto = (st) => st.trusted && st.reason !== "locked";
+let waiting = 0;
+async function resumeSoon() {
+  const me = ++waiting, still = () => me === waiting && gate === "locked" && !document.hidden && !$("gate-go").disabled;
+  while (still()) {
+    try {
+      const st = await api("state"); if (!still()) return;
+      if (!st.locked) return connect();
+      if (st.quiet >= QUIET) { $("gate-go").disabled = true; $("gate-go").textContent = "Đang mở…"; await api("unlock", {}); return connect(); }
+    } catch (err) { if (me === waiting && gate === "locked") handle(err); return; }
+    await sleep(700);
+  }
 }
 function showPw(on) {
   $("gate-pw").type = on ? "text" : "password"; $("gate-eye").textContent = on ? "Ẩn" : "Hiện"; $("gate-eye").setAttribute("aria-pressed", on);

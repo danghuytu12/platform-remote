@@ -11,6 +11,8 @@ gi.require_version("Gst", "1.0")
 from gi.repository import Gio, GLib, Gst  # noqa: E402
 from PIL import Image  # noqa: E402
 
+import desk  # noqa: E402
+
 log = logging.getLogger("desktop")
 
 RD = "org.gnome.Mutter.RemoteDesktop"
@@ -64,6 +66,8 @@ class Desktop:
         self.views, self.latest = {}, {}       # mỗi màn hình đang quay: (luồng, ống dẫn hình), và hình mới nhất
         self.hidden, self.layout = False, []   # đang tắt màn hình ở bàn, chỉ điện thoại thấy
         self.sent, self.sending, self.sentinel = 0.0, 0, None
+        self.desk = desk.DeskTouch(self._guess_touched)
+        self.bus.signal_subscribe(None, SAVER[2], "ActiveChanged", SAVER[1], None, 0, self._on_saver)
         self.on_locked = lambda: None          # gọi khi máy vừa khoá, để không ai khoá thêm lần nữa
         self.subs, self.pressed = [], []
         self.inhibit_cookie = None
@@ -333,20 +337,24 @@ class Desktop:
             self.seq += 1
             self.frame_cond.notify_all()
 
-    def _touched(self):
-        """Có thao tác nào trên máy mà không phải do điện thoại gửi tới không."""
+    def _guess_touched(self):
+        """Đoán theo thời gian: có thao tác trên máy ngoài lúc điện thoại gửi tới. Kém chắc hơn bộ đếm USB."""
+        if not self.hidden:
+            return False
         idle = self.call("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core",
                          "org.gnome.Mutter.IdleMonitor", "GetIdletime")[0] / 1000
         at = time.monotonic() - idle
-        return not self.sending and at > self.sent + 0.3
+        return not self.sending and at > self.sent + 1
 
     def _watch_desk(self, path):
+        time.sleep(0.75)          # bỏ qua cú bấm vừa dùng để khoá máy
+        self.desk.forget()
         while True:
             time.sleep(0.25)
             if not self.hidden or self.rd_path != path:
                 return
             try:
-                why = "touched" if self._touched() else "" if self._only_virtual() else "desk"
+                why = "touched" if self.desk.touched() else "" if self._only_virtual() else "desk"
             except GLib.Error as e:
                 log.warning("không theo dõi được màn hình ở bàn: %s", e.message)
                 why = "desk"
@@ -385,6 +393,16 @@ class Desktop:
             self.on_locked()
         except DesktopError:
             pass      # đã ghi nhật ký; vẫn phải dọn phiên cho xong
+
+    def _on_saver(self, _c, _s, _p, _i, _n, params):
+        """Máy vừa khoá trong lúc đang chia sẻ."""
+        def work():
+            with self.lock:
+                if self.running and self.locked():
+                    self.stop("closed")
+                    self.on_locked()
+        if params.unpack()[0]:
+            threading.Thread(target=work, daemon=True).start()
 
     def _on_closed(self, _c, _s, _p, _i, _n, _params, path):
         # GNOME tự đóng: máy vừa khoá, hoặc ai đó bấm dừng chia sẻ tại máy.

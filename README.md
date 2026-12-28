@@ -111,14 +111,15 @@ cửa sổ cũng luôn hỏi lại.
 
 ## Khoá máy mà vẫn dùng từ điện thoại
 
-- **Đang xem trên điện thoại:** chọn **Thêm → Khoá máy, vẫn dùng từ điện thoại**, hoặc nói "khoá máy". Màn hình ở bàn tắt,
-  điện thoại vẫn xem, điều khiển và chuyển giữa các màn như thường.
-- **Máy đã khoá sẵn:** mở trang trên điện thoại, nhập mật khẩu Ubuntu một lần. Màn hình ở bàn vẫn tắt. Những lần khoá sau,
-  chỉ cần bấm **Điều khiển tiếp**, cho tới khi bạn đăng nhập lại vào công cụ.
-- **Có người chạm chuột hay bàn phím ở bàn:** máy khoá thật ngay, và họ chỉ thấy màn hình khoá. Điện thoại dừng xem cho tới
-  khi bạn bấm tiếp.
+- **Khoá ở bàn** như bình thường (phím Super+L) trong lúc điện thoại đang xem: sau vài giây không ai chạm chuột hay bàn phím,
+  điện thoại tự dùng tiếp, không hỏi mật khẩu. Màn hình ở bàn tắt đen.
+- **Khoá từ điện thoại:** **Thêm → Khoá máy, vẫn dùng từ điện thoại**, hoặc nói "khoá máy".
+- **Máy đã khoá từ trước khi bạn mở trang:** nhập mật khẩu Ubuntu một lần. Những lần sau điện thoại tự dùng tiếp, cho tới khi
+  bạn đăng nhập lại vào công cụ.
+- **Có người chạm chuột hay bàn phím ở bàn:** máy khoá thật ngay, và họ chỉ thấy màn hình khoá. Họ dừng tay vài giây thì điện
+  thoại lại tự dùng tiếp.
 - **Thêm → Mở lại màn hình ở bàn:** bật màn hình lên và không khoá.
-- **Thêm → Khoá hẳn máy**, hoặc nói "khoá hẳn máy": khoá cả với điện thoại.
+- **Thêm → Khoá hẳn máy**, hoặc nói "khoá hẳn máy": khoá cả với điện thoại, cho tới khi bạn bấm **Điều khiển tiếp**.
 
 Ubuntu chặn mọi điều khiển từ xa khi máy khoá thật. Vì vậy trong lúc bạn dùng từ điện thoại, máy chỉ tắt màn hình chứ chưa khoá
 thật, và công cụ canh để khoá ngay khi có người chạm vào. Nếu công cụ bị tắt đột ngột, máy cũng tự khoá.
@@ -157,6 +158,7 @@ thật, và công cụ canh để khoá ngay khi có người chạm vào. Nếu
 
 - `server.py`: máy chủ web, đăng nhập.
 - `desktop.py`: lấy hình màn hình, điều khiển chuột và bàn phím.
+- `desk.py`: biết có người chạm chuột hay bàn phím thật ở bàn.
 - `stream.py`: gửi hình liên tục và tự chỉnh độ nét theo mạng.
 - `commands.py`: hiểu yêu cầu bằng lời, hỏi Claude và chạy lệnh đã được đồng ý.
 - `files.py`, `sound.py`: gửi và lấy tệp, âm thanh.
