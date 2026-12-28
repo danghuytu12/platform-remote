@@ -217,7 +217,7 @@ def launch(argv):
 
 class Job:
     def __init__(self, command, limit=MAX_SECONDS):
-        self.output, self.code, self.stopped = b"", None, ""
+        self.output, self.size, self.code, self.stopped = b"", 0, None, ""
         self.cond = threading.Condition()
         self.proc = subprocess.Popen(detached(["bash", "-lc", command]), stdin=subprocess.DEVNULL, cwd=Path.home(),
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
@@ -232,6 +232,8 @@ class Job:
         while block := os.read(self.proc.stdout.fileno(), 4096):
             with self.cond:
                 self.output = (self.output + block)[-MAX_OUTPUT:]
+                self.size += len(block)
+                self.cond.notify_all()
         self.proc.stdout.close()
 
     def _wait(self, reader):
@@ -253,11 +255,12 @@ class Job:
             except ProcessLookupError:
                 pass
 
-    def report(self, wait=0):
+    def report(self, wait=0, have=None):
+        """Chờ tới khi lệnh xong. Có `have` (số byte đã thấy) thì trả ngay khi có thêm kết quả."""
         with self.cond:
-            self.cond.wait_for(lambda: self.code is not None, wait)
+            self.cond.wait_for(lambda: self.code is not None or have is not None and self.size > have, wait)
             text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", self.output.decode(errors="replace")).strip()
-            return {"done": self.code is not None, "ok": self.code == 0, "stopped": self.stopped, "output": text}
+            return {"done": self.code is not None, "ok": self.code == 0, "stopped": self.stopped, "output": text, "size": self.size}
 
 
 # --- Ghép lại ------------------------------------------------------------------

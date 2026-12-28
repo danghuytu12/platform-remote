@@ -11,7 +11,7 @@ from gi.repository import Gst  # noqa: E402
 
 log = logging.getLogger("sound")
 RATE, CHANNELS = 48000, 2
-CHUNK_MS, KEEP = 40, 25          # mỗi mẩu 40 ms, giữ lại 1 giây gần nhất
+CHUNK_MS, KEEP = 20, 50          # mỗi mẩu 20 ms, giữ lại 1 giây gần nhất
 
 
 class Sound:
@@ -65,5 +65,5 @@ class Sound:
         with self.cond:
             if after < 0 or after > self.seq:
                 after = self.seq
-            self.cond.wait_for(lambda: self.seq >= after + 2, timeout)
+            self.cond.wait_for(lambda: self.seq > after, timeout)
             return self.seq, b"".join(d for s, d in self.chunks if s > after)

@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import OrderedDict
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -54,6 +55,25 @@ HIDE_SCREENS = False
 log = logging.getLogger("server")
 
 
+class Turns:
+    """iPhone gửi nhiều gói thao tác cùng lúc cho nhanh; ở đây xếp lại đúng thứ tự đã bấm."""
+
+    def __init__(self):
+        self.cond, self.done = threading.Condition(), 0
+
+    def run(self, n, events, act):
+        with self.cond:
+            # Gói trước bị mất trên đường thì chỉ chờ một lúc rồi đi tiếp.
+            self.cond.wait_for(lambda: self.done >= n - 1, 1.5)
+            if n <= self.done:          # tới quá muộn: con trỏ đã ở chỗ mới, đừng kéo nó về chỗ cũ
+                events = [e for e in events if e[0] != "m"]
+            try:
+                act(events)
+            finally:
+                self.done = max(self.done, n)
+                self.cond.notify_all()
+
+
 class App:
     def __init__(self, desktop, sessions, sound=None, root=None, inbox=None):
         self.desktop, self.sessions, self.sound = desktop, sessions, sound
@@ -65,6 +85,16 @@ class App:
         self.trusted = set()  # iPhone đã nhập đúng mật khẩu Ubuntu trong lần đăng nhập này
         self.commander = commands.Commander(desktop, self.hide if HIDE_SCREENS else None, self.lock_now)
         self.flows = {}       # mỗi iPhone đang xem có một luồng hình
+        self.turns = OrderedDict()   # thứ tự thao tác của mỗi trang đang mở
+        self.turns_lock = threading.Lock()
+
+    def turn(self, key):
+        with self.turns_lock:
+            t = self.turns.setdefault(key, Turns())
+            self.turns.move_to_end(key)
+            while len(self.turns) > 20:
+                self.turns.popitem(last=False)
+            return t
 
     def watch(self):
         """Mỗi 5 giây: không còn ai xem thì ngừng quay, rồi khoá lại nếu cần."""
@@ -122,6 +152,7 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 60
     app = None
+    disable_nagle_algorithm = True     # gửi trả lời ngay, không chờ gom gói
 
     def setup(self):
         # Bắt tay TLS ở luồng riêng, để một máy chậm không làm nghẽn máy khác.
@@ -294,7 +325,13 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, {"ok": True})
 
     def post_input(self, data):
-        self.app.desktop.input(data["events"])
+        if ack := data.get("ack"):
+            self.take_ack(ack)
+        if events := data.get("events"):
+            if "n" in data:
+                self.app.turn((self.token(), str(data["id"])[:40])).run(int(data["n"]), events, self.app.desktop.input)
+            else:
+                self.app.desktop.input(events)
         self.reply(204)
 
     def get_frame(self, q):
@@ -387,7 +424,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, {"ok": True})
 
     def get_job(self, q):
-        self.reply(200, self.app.commander.job(q["id"][0]).report(wait=15))
+        self.reply(200, self.app.commander.job(q["id"][0]).report(wait=15, have=int(q.get("have", ["0"])[0])))
 
     def post_cancel(self, data):
         self.app.commander.job(str(data["id"])).stop()
@@ -406,7 +443,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Connection", "close")
         self.end_headers()
-        self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
             stream.run(self.app.desktop, flow, self.wfile.write,
                        lambda: self.app.flows.get(name) is flow and self.app.sessions.valid(token))
@@ -418,9 +454,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.app.flows.get(name) is flow:
                 del self.app.flows[name]
 
+    def take_ack(self, ack):
+        if flow := self.app.flows.get(str(ack["id"])):
+            flow.ack(int(ack["n"]))
+
     def post_ack(self, data):
-        if flow := self.app.flows.get(str(data["id"])):
-            flow.ack(int(data["n"]))
+        self.take_ack(data)
         self.reply(204)
 
     def post_password(self, data):

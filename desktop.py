@@ -42,6 +42,9 @@ MAX_TYPED = 60  # đoạn dài hơn thì dán thay vì gõ từng phím
 class DesktopError(Exception):
     """Lỗi có thể đưa thẳng cho người dùng đọc."""
 
+CLIP_SYNC = 0.02    # giây để GNOME nhận nội dung vừa sao chép
+CLIP_READ = 0.09    # giây để ứng dụng kịp đọc chữ dán, trước phím kế tiếp hoặc lần dán kế tiếp
+
 
 def keysym(name):
     if name in KEYS:
@@ -70,6 +73,7 @@ class Desktop:
         self.bus.signal_subscribe(None, SAVER[2], "ActiveChanged", SAVER[1], None, 0, self._on_saver)
         self.on_locked = lambda: None          # gọi khi máy vừa khoá, để không ai khoá thêm lần nữa
         self.subs, self.pressed = [], []
+        self.pasting_until, self.maybe_marked = 0.0, True
         self.inhibit_cookie = None
         try:
             self.input_settings = Gio.Settings.new("org.gnome.desktop.input-sources")
@@ -162,13 +166,14 @@ class Desktop:
                     (m["id"] for m in mons if m["primary"]), ids[0])
             if self.running and monitor == self.monitor:
                 return
-            if self.hidden:
+            if self.running and monitor in self.views:
+                log.info("chuyển sang màn hình %s", monitor)
                 return self._look_at(monitor)
             self.stop("idle")
             if self.locked():
                 raise DesktopError("Máy Ubuntu đang khoá.")
             try:
-                self._open(monitor)
+                self._open(monitor, ids)
             except GLib.Error as e:
                 self.stop("error")
                 raise DesktopError(f"GNOME không cho chia sẻ màn hình: {e.message}") from e
@@ -176,15 +181,19 @@ class Desktop:
                 self.stop("error")
                 raise
 
-    def _open(self, monitor):
+    def _open(self, monitor, ids):
+        """Mở sẵn luồng hình của mọi màn, để chuyển màn không phải mở lại từ đầu.
+
+        Màn không xem vẫn quay: đã thử tạm dừng, nhưng lúc bật lại GNOME không gửi hình cho tới khi màn đó thay đổi.
+        """
         with self.frame_cond:
             self.monitor, self.sample = monitor, None
-        node = self._session([("RecordMonitor", GLib.Variant("(sa{sv})", (
-            monitor, {"cursor-mode": GLib.Variant("u", 1)})))])
-        (path, number), = node.items()
-        self._pipe(monitor, path, number)
-        self.stream_path = path
-        self.running, self.reason = True, ""
+        nodes = self._session([("RecordMonitor", GLib.Variant("(sa{sv})", (
+            m, {"cursor-mode": GLib.Variant("u", 1)}))) for m in ids])
+        for m, (path, number) in zip(ids, nodes.items()):
+            self._pipe(m, path, number)
+        self.stream_path = self.views[monitor][0]
+        self.running, self.reason, self.maybe_marked = True, "", True
         self._inhibit_idle()
         log.info("bắt đầu chia sẻ màn hình %s", monitor)
 
@@ -409,7 +418,9 @@ class Desktop:
         def work():
             with self.lock:
                 if self.running and self.rd_path == path:
-                    self.stop("closed", tell_gnome=False)
+                    # Vừa cắm, rút hay tắt một màn hình thì GNOME cũng đóng phiên: điện thoại cứ tự nối lại.
+                    changed = set(self.views) != {m["id"] for m in self.monitors()}
+                    self.stop("idle" if changed and not self.locked() else "closed", tell_gnome=False)
                     if self._wait_locked(True, 1):
                         self.on_locked()
         threading.Thread(target=work, daemon=True).start()
@@ -465,7 +476,7 @@ class Desktop:
 
     # --- Hình ảnh --------------------------------------------------------
     def frame(self, after, width, quality, timeout=10):
-        """Chờ hình mới hơn `after`. Trả (seq, jpeg), hoặc None nếu màn hình không đổi."""
+        """Chờ hình mới hơn `after`. Trả (seq, jpeg, cỡ thật), hoặc None nếu màn hình không đổi."""
         with self.frame_cond:
             self.frame_cond.wait_for(
                 lambda: not self.running or (self.sample and self.seq != after), timeout)
@@ -476,7 +487,7 @@ class Desktop:
             sample, seq, (w, h) = self.sample, self.seq, self.size
             key = (seq, width, quality)
             if self.jpeg_key == key:
-                return seq, self.jpeg
+                return seq, self.jpeg, (w, h)
         buf = sample.get_buffer()
         ok, info = buf.map(Gst.MapFlags.READ)
         if not ok:
@@ -486,12 +497,13 @@ class Desktop:
         finally:
             buf.unmap(info)
         if width < w:
-            img = img.resize((width, round(h * width / w)), Image.BILINEAR)
+            img = img.reduce(w // width) if w % width == 0 and h % (w // width) == 0 else img.resize(
+                (width, round(h * width / w)), Image.BOX)
         out = io.BytesIO()
         img.save(out, "JPEG", quality=quality)
         with self.frame_cond:
             self.jpeg_key, self.jpeg = key, out.getvalue()
-        return seq, out.getvalue()
+        return seq, out.getvalue(), (w, h)
 
     # --- Chuột và bàn phím -----------------------------------------------
     def input(self, events):
@@ -523,6 +535,7 @@ class Desktop:
         self.rd("NotifyPointerMotionAbsolute", GLib.Variant("(sdd)", (self.stream_path, x, y)))
 
     def _button(self, button, down):
+        self.maybe_marked = True
         self._press("NotifyPointerButton", "(ib)", BUTTONS[button], bool(down))
 
     def _scroll(self, dx, dy, finish):
@@ -534,6 +547,8 @@ class Desktop:
 
     def _press(self, method, sig, code, down):
         item = (method, sig, code)
+        # Ứng dụng đọc chữ dán chậm hơn đọc phím: phím kế tiếp phải chờ, kẻo chữ bị đảo thứ tự.
+        time.sleep(max(0, self.pasting_until - time.monotonic()))
         if down:
             self.pressed.append(item)
         elif item in self.pressed:
@@ -547,10 +562,12 @@ class Desktop:
 
     def _hold(self, mods, down):
         """Giữ Ctrl/Shift/Alt trong lúc bấm hoặc kéo chuột."""
+        self.maybe_marked = True
         for m in mods:
             self._key(MODS[m], bool(down))
 
     def _combo(self, mods, name):
+        self.maybe_marked |= bool(mods)
         syms = [MODS[m] for m in mods] + [keysym(name)]
         for s in syms:
             self._key(s, True)
@@ -602,15 +619,22 @@ class Desktop:
             time.sleep(0.03)
 
     def _paste(self, text):
-        self._clear_selection()
+        time.sleep(max(0, self.pasting_until - time.monotonic()))
+        # Vừa dán xong và chưa bấm gì khác thì chắc chắn không có gì đang bôi đen, khỏi mất công hỏi.
+        if self.maybe_marked or time.monotonic() - self.pasting_until > 2:
+            self._clear_selection()
         # Đặt cả hai vùng nhớ: ứng dụng thường đọc CLIPBOARD, cửa sổ lệnh đọc PRIMARY.
         try:
-            for sel in ("clipboard", "primary"):
-                subprocess.run(["xclip", "-selection", sel, "-i"], input=text.encode(), check=True,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+            clips = [subprocess.Popen(["xclip", "-selection", sel, "-i"], stdin=subprocess.PIPE,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                     for sel in ("clipboard", "primary")]
+            for p in clips:
+                p.communicate(text.encode(), timeout=3)
+            if any(p.returncode for p in clips):
+                raise OSError("xclip trả về lỗi")
         except (OSError, subprocess.SubprocessError) as e:
             log.warning("xclip lỗi: %s", e)
             raise DesktopError("Không gõ được chữ có dấu: bộ nhớ tạm của máy Ubuntu không trả lời.") from e
-        time.sleep(0.06)
+        time.sleep(CLIP_SYNC)
         self._combo(["shift"], "Insert")
-        time.sleep(0.09)   # để ứng dụng kịp đọc trước khi nội dung bị thay
+        self.pasting_until, self.maybe_marked = time.monotonic() + CLIP_READ, False

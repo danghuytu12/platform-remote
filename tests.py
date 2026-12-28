@@ -4,6 +4,7 @@ import io
 import os
 import stat
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -279,7 +280,7 @@ class CommandTest(unittest.TestCase):
         time.sleep(0.2)
         self.assertEqual((got["kind"], mark.exists()), ("confirm", False))
         c.run(got["id"])
-        self.assertEqual(c.job(got["id"]).report(5), {"done": True, "ok": True, "stopped": "", "output": "xong"})
+        self.assertEqual(c.job(got["id"]).report(5), {"done": True, "ok": True, "stopped": "", "output": "xong", "size": 5})
         self.assertTrue(mark.exists())
         for key in (got["id"], "la"):
             with self.assertRaises(commands.CommandError):
@@ -297,6 +298,13 @@ class CommandTest(unittest.TestCase):
                            "ls ~/Downloads": False, "df -h 2>/dev/null": False, "setsid -f gedit >/dev/null 2>&1": False}.items():
             self.assertEqual(self.commander(command=cmd).handle("x y z")["danger"], risky, cmd)
 
+    def test_output_is_reported_while_running(self):
+        job = commands.Job("echo dau; sleep 5")
+        r = job.report(3, have=0)
+        self.assertEqual((r["done"], r["output"]), (False, "dau"))
+        self.assertEqual(job.report(0.1, have=r["size"])["done"], False)
+        job.stop()
+
     def test_job_stop_background_and_errors(self):
         job = commands.Job("echo dau; sleep 30")
         time.sleep(0.4)
@@ -309,6 +317,35 @@ class CommandTest(unittest.TestCase):
         self.assertLess(time.monotonic() - began, 5)
         self.assertFalse(commands.Job("exit 3").report(5)["ok"])
         self.assertTrue(commands.Job("sleep 9", limit=0.2).report(5)["stopped"])
+
+
+class TurnsTest(unittest.TestCase):
+    def test_packets_arriving_out_of_order_run_in_order(self):
+        t, ran = server.Turns(), []
+        jobs = [threading.Thread(target=t.run, args=(n, [["t", n]], ran.extend)) for n in (3, 2, 4, 1)]
+        for j in jobs:
+            j.start()
+            time.sleep(0.03)
+        for j in jobs:
+            j.join(3)
+        self.assertEqual([e[1] for e in ran], [1, 2, 3, 4])
+
+    def test_lost_packet_does_not_block_and_late_moves_are_dropped(self):
+        t, ran = server.Turns(), []
+        t.run(1, [["m", 0, 0]], ran.extend)
+        t.run(3, [["t", "c"]], ran.extend)          # gói 2 chưa tới: chờ rồi đi tiếp
+        t.run(2, [["m", 1, 1], ["b", 0, False]], ran.extend)
+        self.assertEqual(ran, [["m", 0, 0], ["t", "c"], ["b", 0, False]])
+
+    def test_failed_packet_lets_the_next_through(self):
+        def fail(_):
+            raise ValueError
+        t, ran = server.Turns(), []
+        with self.assertRaises(ValueError):
+            t.run(1, [["x"]], fail)
+        at = time.monotonic()
+        t.run(2, [["t", "a"]], ran.extend)
+        self.assertTrue(ran and time.monotonic() - at < 0.5)
 
 
 class FlowTest(unittest.TestCase):
@@ -332,6 +369,17 @@ class FlowTest(unittest.TestCase):
             self.trip(0.9)
         self.assertEqual(self.flow.level, 0)
 
+    def test_stays_light_while_congested(self):
+        self.trip(0.02)
+        for _ in range(100):
+            self.trip(0.25)                 # nghẽn 25 giây liền: không được tưởng là mạng thông
+        self.assertEqual(self.flow.level, 0)
+
+    def test_near_link_gets_more_frames(self):
+        self.assertEqual(self.flow.gap(), stream.FAR_GAP)
+        self.trip(0.005)
+        self.assertEqual(self.flow.gap(), stream.MIN_GAP)
+
     def test_never_piles_up(self):
         self.trip(0.1)
         for _ in range(stream.MAX_FLYING):
@@ -344,7 +392,7 @@ class FlowTest(unittest.TestCase):
         self.assertFalse(self.flow.ready())
 
     def test_modes(self):
-        for mode, level in (("net", 3), ("nhe", 0), ("la", 1)):
+        for mode, level in (("net", 3), ("nhe", 0), ("la", 2)):
             self.assertEqual(stream.Flow(mode).level, level)
 
 

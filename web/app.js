@@ -119,17 +119,27 @@ async function connect(want) {
     let st = await api("state");
     if (st.locked) return showLocked(st);
     st = await api("start", { monitor: want ?? monitor });
-    monitors = st.monitors; monitor = st.monitor;
+    showMonitor(st);
     if (st.hidden && !hiding) toast("Màn hình ở bàn đã tắt, chỉ điện thoại thấy");
     $("m-hide").hidden = !st.can_hide; $("m-lock").textContent = st.can_hide ? "Khoá hẳn máy" : "Khoá máy";
     hiding = st.hidden; $("m-hide").textContent = hiding ? "Mở lại màn hình ở bàn" : "Khoá máy, vẫn dùng từ điện thoại";
-    const i = monitors.findIndex((m) => m.id === monitor);
-    $("b-mon").hidden = $("m-move").hidden = monitors.length < 2; $("b-mon").lastElementChild.textContent = `Màn ${i + 1}`;
-    $("mons").replaceChildren(...monitors.map((m, k) => { const b = document.createElement("b"); b.className = k === i ? "on" : ""; return b; }));
     gate = null; $("gate").hidden = true; $("bar").hidden = $("b-zoom").hidden = false; panels(); awake(true);
     startFrames(); if (sound.on) sound.run();
     if (store.get("daxem", "0") !== "2") openSheet("help");
   } catch (err) { handle(err); }
+}
+function showMonitor(st) {
+  monitors = st.monitors; monitor = st.monitor;
+  const i = monitors.findIndex((m) => m.id === monitor);
+  $("b-mon").hidden = $("m-move").hidden = monitors.length < 2; $("b-mon").lastElementChild.textContent = `Màn ${i + 1}`;
+  $("mons").replaceChildren(...monitors.map((m, k) => { const b = document.createElement("b"); b.className = k === i ? "on" : ""; return b; }));
+}
+/** Chuyển màn mà không ngắt luồng hình: hình của màn kia tự tới tiếp trên luồng đang mở. */
+let switching = 0;
+async function switchTo(id) {
+  const me = ++switching; showMonitor({ monitors, monitor: id });
+  try { const st = await api("start", { monitor: id }); if (me === switching) showMonitor(st); }
+  catch (err) { if (me === switching && !gate) handle(err); }
 }
 function handle(err) {
   if (!(err instanceof ApiError)) return showGate("offline");
@@ -149,7 +159,7 @@ const sound = {
     toast("Không nghe thấy gì? Tắt chế độ im lặng trên iPhone");
   },
   async run() {
-    const me = ++this.turn, ctx = this.ctx; let seq = -1, at = 0, misses = 0;
+    const me = ++this.turn, ctx = this.ctx; let seq = -1, at = 0, misses = 0, lead = 0.07, calm = 0;
     if (ctx.state !== "running") ctx.resume();
     while (me === this.turn && this.on) {
       try {
@@ -164,9 +174,11 @@ const sound = {
         const pcm = new Int16Array(await res.arrayBuffer()), n = pcm.length / 2;
         const buf = ctx.createBuffer(2, n, 48000);
         for (let c = 0; c < 2; c++) { const out = buf.getChannelData(c); for (let i = 0; i < n; i++) out[i] = pcm[2 * i + c] / 32768; }
-        // Hụt thì đệm lại một chút; trễ dồn quá 0,8 giây thì bỏ bớt để kịp hình.
-        if (at < ctx.currentTime) at = ctx.currentTime + 0.22;
-        if (at - ctx.currentTime > 0.8) continue;
+        // Đệm ít nhất có thể để tiếng khớp hình. Hụt thì đệm dày thêm, êm 20 giây thì bớt lại; dồn nhiều quá thì bỏ bớt.
+        const now = ctx.currentTime;
+        if (at < now) { if (at) lead = Math.min(0.3, lead + 0.03); at = now + lead; calm = now; }
+        else if (now - calm > 20) { lead = Math.max(0.07, lead - 0.01); calm = now; }
+        if (at - now > lead + 0.15) continue;
         const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); src.start(at); at += buf.duration;
       } catch { if (++misses > 5) return; await sleep(500); }
     }
@@ -200,7 +212,19 @@ async function stream(me, good) {
   try {
     const res = await fetch(`/api/stream?id=${id}&q=${quality}`, { signal: ctl.signal });
     if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
-    const reader = res.body.getReader(); let parts = [], have = 0;
+    const reader = res.body.getReader(); let parts = [], have = 0, next = null, painting = false;
+    // Vừa nhận vừa vẽ. Điện thoại vẽ không kịp thì bỏ hình cũ, chỉ vẽ hình mới nhất.
+    const paint = async () => {
+      if (painting) return; painting = true;
+      try {
+        while (next && me === run) {
+          const f = next; next = null;
+          const bmp = await createImageBitmap(new Blob([f.body], { type: "image/jpeg" }));
+          if (me !== run) return bmp.close();
+          draw(bmp, f.w, f.h); ack(id, f.n);
+        }
+      } catch { ctl.abort(); } finally { painting = false; }
+    };
     const take = async (n) => {
       while (have < n) { const { done, value } = await reader.read(); if (done) throw new Error("đứt luồng hình"); parts.push(value); have += value.length; }
       const all = parts.length === 1 ? parts[0] : new Uint8Array(have);
@@ -213,16 +237,12 @@ async function stream(me, good) {
       // Quá 15 giây không có gói nào (bình thường 5 giây có một) nghĩa là mạng đã đứt.
       first = true; clearTimeout(dead); dead = setTimeout(() => ctl.abort(), 15000);
       if (kind === 2) return JSON.parse(new TextDecoder().decode(body));
-      if (kind === 1) { const bmp = await createImageBitmap(new Blob([body], { type: "image/jpeg" })); if (me !== run) return bmp.close(); draw(bmp, w, hgt); }
-      good(); ack(id, n);
+      if (kind === 1) { next = { body, w, h: hgt, n }; paint(); } else ack(id, n);
+      good();
     }
   } finally { clearTimeout(dead); ctl.abort(); }
 }
-let ackNext = null, acking = 0;
-async function ack(id, n) {
-  ackNext = { id, n }; if (acking >= 2) return;
-  acking++; while (ackNext) { const a = ackNext; ackNext = null; try { await api("ack", a); } catch { /* luồng hình sẽ tự báo lỗi */ } } acking--;
-}
+function ack(id, n) { ackNext = { id, n }; flush(); }
 /** Cách dự phòng: hỏi từng hình một. */
 async function poll(me) {
   let seq = -1;
@@ -329,7 +349,10 @@ function toScreen(p) {
 }
 
 // ---------- Gửi thao tác (đúng thứ tự, gom lại khi mạng chậm) ----------
-let queue = [], sending = false;
+// Tối đa 4 gói đi cùng lúc, nên mạng xa cũng không phải chờ gói trước về; máy Ubuntu xếp lại đúng thứ tự theo số n.
+let queue = [], ackNext = null;
+const fresh = () => ({ id: Math.random().toString(36).slice(2), n: 0 });
+const wire = { turn: fresh(), busy: 0, acks: 0, text: 0 };
 function send(...events) {
   for (const ev of events) {
     const last = queue[queue.length - 1];
@@ -340,17 +363,27 @@ function send(...events) {
   }
   flush();
 }
-async function flush() {
-  if (sending) return;
-  sending = true;
-  while (queue.length) {
-    const events = queue; queue = [];
-    try { await api("input", { events }); } catch (err) {
-      queue = [];
-      if (err.status === 401) showGate("login"); else toast(say(err));
+function flush() {
+  while (wire.busy < 4) {
+    // Chữ đang gửi thì gom chữ gõ tiếp vào một gói: dán một lần cả cụm nhanh hơn dán từng chữ.
+    const events = wire.text ? [] : queue, ack = ackNext;
+    if (!events.length && (!ack || wire.acks > 1)) return;
+    const body = {}, turn = wire.turn;
+    if (events.length) { queue = []; Object.assign(body, { events, id: turn.id, n: ++turn.n }); }
+    if (ack) { body.ack = ack; ackNext = null; }
+    post(body, turn);
+  }
+}
+async function post(body, turn) {
+  const text = body.events?.some((e) => e[0] === "t") ? 1 : 0, ack = body.events ? 0 : 1;
+  wire.busy++; wire.text += text; wire.acks += ack;
+  try { await api("input", body); } catch (err) {
+    if (body.events && turn === wire.turn) {     // luồng hình sẽ tự báo nếu mất hẳn kết nối
+      queue = []; wire.turn = fresh();
+      if (err.status === 401) showGate("login"); else if (!gate) toast(say(err));
     }
   }
-  sending = false;
+  wire.busy--; wire.text -= text; wire.acks -= ack; flush();
 }
 function moveTo(p) { pointer.x = p.x; pointer.y = p.y; send(["m", p.x, p.y]); }
 let pressing = [];   // Ctrl/Shift/Alt đang giữ cho thao tác chuột hiện tại
@@ -613,7 +646,7 @@ tall.addEventListener("change", panels);
 // ---------- Các nút khác ----------
 $("b-mon").addEventListener("click", () => {
   const i = monitors.findIndex((m) => m.id === monitor);
-  stopFrames(); connect(monitors[(i + 1) % monitors.length].id);
+  switchTo(monitors[(i + 1) % monitors.length].id);
 });
 $("b-more").addEventListener("click", () => openSheet("menu"));
 for (const r of document.querySelectorAll("[name=q]")) {
@@ -639,7 +672,7 @@ $("m-move").addEventListener("click", async () => {
   closeSheets();
   const i = monitors.findIndex((m) => m.id === monitor), last = i === monitors.length - 1;
   send(["k", ["super", "shift"], last ? "Left" : "Right"]);
-  await sleep(400); stopFrames(); connect(monitors[last ? i - 1 : i + 1].id);
+  await sleep(150); switchTo(monitors[last ? i - 1 : i + 1].id);
 });
 
 // ---------- Chữ qua lại ----------
@@ -674,7 +707,7 @@ voice.start = () => {
   // Im lặng một lúc sau khi nói thì coi như nói xong; Safari không phải lúc nào cũng tự dừng.
   const wait = (ms) => { clearTimeout(quiet); quiet = setTimeout(() => r.stop(), ms); };
   r.onresult = (e) => {
-    heard = [...e.results].map((x) => x[0].transcript).join(" ").trim(); $("v-text").value = heard; wait(1500);
+    heard = [...e.results].map((x) => x[0].transcript).join(" ").trim(); $("v-text").value = heard; wait(1000);
   };
   r.onerror = (e) => { failed = e.error; };
   r.onend = () => {
@@ -709,9 +742,9 @@ async function vSend() {
 async function vRun() {
   const me = ++vTurn, id = vJob; $("v-yesno").hidden = true; $("v-stop").hidden = false; vNote("Đang chạy…");
   try {
-    await api("run", { id });
+    await api("run", { id }); let have = 0;
     for (;;) {
-      const r = await api("job?id=" + encodeURIComponent(id)); if (me !== vTurn) return;
+      const r = await api(`job?id=${encodeURIComponent(id)}&have=${have}`); have = r.size; if (me !== vTurn) return;
       $("v-out").textContent = r.output; $("v-out").hidden = !r.output;
       if (!r.done) continue;
       $("v-stop").hidden = true; $("v-send").hidden = false;
