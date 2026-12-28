@@ -5,20 +5,21 @@
 - Có: xem màn hình, chuột, bàn phím, gõ tiếng Việt, phím tắt, giữ Ctrl/Shift/Alt khi bấm chuột, hai màn hình.
 - Có: gửi và lấy tệp, sao chép chữ qua lại, nghe tiếng, chuyển cửa sổ sang màn kia, mở khoá và khoá máy.
 - Dùng ở ngoài mạng: Tailscale đã cài trên máy và thấy iPhone; trang mở được qua địa chỉ Tailscale khi thử từ chính máy này.
+- Hình gửi liên tục và tự chỉnh độ nét theo mạng (`stream.py`); trình duyệt không hỗ trợ thì tự lùi về cách hỏi từng hình.
 - Tự chạy khi đăng nhập: có sẵn lệnh `./server.py tu-chay`, chưa bật. Có thể chạy ngầm tạm thời bằng `systemd-run`, tên `remote-ubuntu-tam`, mất khi khởi động lại máy.
-- Mật khẩu tự đặt bằng `./server.py dat-mat-khau`, có hiệu lực ngay. Mật khẩu (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`.
+- Mật khẩu tự đặt bằng `./server.py dat-mat-khau` hoặc trong nút Thêm trên iPhone, có hiệu lực ngay. Mật khẩu (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`.
 
 ## Đã thử được
 
 - Mọi tính năng ở trên trừ khoá và mở khoá: bằng iPhone giả lập trên màn hình ẩn, với loa ảo và thư mục giả.
-- Lấy hình từ hai màn hình thật.
+- Lấy hình từ hai màn hình thật. iPhone thật đã đăng nhập và xem được màn hình qua Tailscale.
 - Quy tắc nhận hay chặn địa chỉ: bằng mạng ảo.
 - Phần mật khẩu, tự khoá lại, chứng chỉ và tệp: `./tests.py`.
 
 ## Chưa thử
 
-- Vào từ iPhone thật bằng 4G/5G qua Tailscale.
-- Safari trên iPhone thật, nhất là âm thanh và lưu tệp về iPhone.
+- Giao diện và cách gửi hình mới trên iPhone thật.
+- Âm thanh và lưu tệp về iPhone, trên iPhone thật.
 - Khoá máy, và mở khoá từ iPhone bằng mật khẩu Ubuntu đúng.
 - Bật tự chạy rồi khởi động lại máy.
 

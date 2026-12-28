@@ -11,6 +11,7 @@ from pathlib import Path
 import auth
 import files
 import server
+import stream
 
 
 class FakeDesktop:
@@ -125,6 +126,43 @@ class RelockTest(unittest.TestCase):
         self.d.is_locked = False
         self.away(500)
         self.assertNotIn("lock", self.d.calls)
+
+
+class FlowTest(unittest.TestCase):
+    def setUp(self):
+        self.now = 0.0
+        self.flow = stream.Flow(clock=lambda: self.now)
+
+    def trip(self, seconds):
+        n = self.flow.sent()
+        self.now += seconds
+        self.flow.ack(n)
+
+    def test_far_but_clear_link_goes_sharp(self):
+        for _ in range(30):
+            self.trip(0.2)                  # xa nhưng thông: trễ đều
+        self.assertEqual(self.flow.level, 3)
+
+    def test_congested_link_goes_light(self):
+        self.trip(0.1)
+        for _ in range(4):
+            self.trip(0.9)
+        self.assertEqual(self.flow.level, 0)
+
+    def test_never_piles_up(self):
+        self.trip(0.1)
+        for _ in range(stream.MAX_FLYING):
+            self.assertTrue(self.flow.ready())
+            self.flow.sent()
+        self.assertFalse(self.flow.ready())
+        self.flow.ack(self.flow.number)
+        self.flow.sent()
+        self.now += 0.5                     # chưa thấy báo nhận: đừng gửi thêm
+        self.assertFalse(self.flow.ready())
+
+    def test_modes(self):
+        for mode, level in (("net", 3), ("nhe", 0), ("la", 1)):
+            self.assertEqual(stream.Flow(mode).level, level)
 
 
 class CertTest(unittest.TestCase):

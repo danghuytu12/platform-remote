@@ -30,6 +30,7 @@ from gi.repository import GLib
 
 import auth
 import files
+import stream
 from desktop import Desktop, DesktopError
 from sound import Sound
 
@@ -53,6 +54,7 @@ class App:
         self.root, self.inbox = root or Path.home(), inbox
         self.throttle = auth.Throttle()
         self.last_seen, self.relock = 0.0, False
+        self.flows = {}       # mỗi iPhone đang xem có một luồng hình
 
     def watch(self):
         """Mỗi 5 giây: không còn ai xem thì ngừng quay, rồi khoá lại nếu cần."""
@@ -200,9 +202,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.guarded(("login", self.client_address[0]),
                         lambda: self.app.sessions.check_password(pw), "Mật khẩu chưa đúng."):
             log.info("%s đã đăng nhập", self.client_address[0])
-            cookie = (f"phien={self.app.sessions.create()}; Path=/; HttpOnly; Secure; "
-                      f"SameSite=Strict; Max-Age={auth.SESSION_HOURS * 3600}")
-            self.reply(200, {"ok": True}, headers=[("Set-Cookie", cookie)])
+            self.reply(200, {"ok": True}, headers=[("Set-Cookie", self.new_cookie())])
+
+    def new_cookie(self):
+        return (f"phien={self.app.sessions.create()}; Path=/; HttpOnly; Secure; "
+                f"SameSite=Strict; Max-Age={auth.SESSION_HOURS * 3600}")
 
     def post_logout(self, _):
         self.app.sessions.drop(self.token())
@@ -314,6 +318,49 @@ class Handler(BaseHTTPRequestHandler):
         log.info("đã nhận tệp từ %s", self.client_address[0])
         self.close_connection = False
         self.reply(200, {"name": path.name, "folder": path.parent.name})
+
+
+    # --- Hình liên tục -----------------------------------------------------
+    def get_stream(self, q):
+        name, token = q["id"][0][:40], self.token()
+        if not self.app.desktop.running:
+            raise DesktopError("Chưa chia sẻ màn hình.")
+        flow = self.app.flows[name] = stream.Flow(q.get("q", ["auto"])[0])
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        try:
+            stream.run(self.app.desktop, flow, self.wfile.write,
+                       lambda: self.app.flows.get(name) is flow and self.app.sessions.valid(token))
+        except (OSError, ssl.SSLError):
+            pass                        # iPhone rời trang
+        except Exception:
+            log.exception("lỗi khi gửi hình")
+        finally:
+            if self.app.flows.get(name) is flow:
+                del self.app.flows[name]
+
+    def post_ack(self, data):
+        if flow := self.app.flows.get(str(data["id"])):
+            flow.ack(int(data["n"]))
+        self.reply(204)
+
+    def post_password(self, data):
+        old, new = str(data.get("old", ""))[:200], str(data.get("new", ""))
+        if not self.guarded(("login", self.client_address[0]),
+                            lambda: self.app.sessions.check_password(old), "Mật khẩu hiện tại chưa đúng."):
+            return
+        if why := auth.weakness(new):
+            return self.error(400, why)
+        auth.set_password(self.app.sessions.path, new)
+        self.app.sessions.check_password(new)      # nạp mật khẩu mới, mọi phiên cũ hết hiệu lực
+        log.info("%s đã đổi mật khẩu", self.client_address[0])
+        self.reply(200, {"ok": True}, headers=[("Set-Cookie", self.new_cookie())])
 
 
 class Server(ThreadingHTTPServer):
@@ -448,11 +495,15 @@ def ensure_cert(folder, *ips):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("lenh", nargs="?", choices=["dat-mat-khau", "mat-khau-moi", "dia-chi", "tu-chay", "bo-tu-chay"])
+    p.add_argument("lenh", nargs="?")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--config", type=Path, default=Path.home() / ".config/remote-ubuntu")
     p.add_argument("--verbose", action="store_true")
     a = p.parse_args()
+    if a.lenh not in (None, "dat-mat-khau", "mat-khau-moi", "dia-chi", "tu-chay", "bo-tu-chay"):
+        # Không nhắc lại chữ vừa gõ: có thể đó là mật khẩu.
+        sys.exit("\n  Không có lệnh này. Muốn đặt mật khẩu, chạy đúng dòng sau rồi gõ mật khẩu khi được hỏi:"
+                 "\n\n      ./server.py dat-mat-khau\n\n  Xem mọi lệnh: ./server.py --help\n")
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
                         format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("PIL").setLevel(logging.INFO)

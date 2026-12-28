@@ -54,7 +54,7 @@ Tailscale tạo một mạng riêng, được mã hoá, chỉ gồm các thiết
 5. **Tránh bị mất kết nối sau 180 ngày:** ở trang quản lý https://login.tailscale.com/admin/machines, bấm nút ba chấm
    cạnh máy Ubuntu và chọn **Disable Key Expiry**.
 
-Gói Personal miễn phí chỉ dành cho việc cá nhân, không dùng cho công việc kinh doanh. Dùng 4G chậm thì chọn **Thêm → Nhẹ mạng**.
+Gói Personal miễn phí chỉ dành cho việc cá nhân, không dùng cho công việc kinh doanh. Mạng quá yếu thì chọn **Thêm → Nhẹ mạng**.
 Mất iPhone thì xoá nó khỏi trang quản lý ở bước 5, rồi đổi mật khẩu công cụ.
 
 ## Tự chạy (không bắt buộc)
@@ -81,6 +81,11 @@ Mất iPhone thì xoá nó khỏi trang quản lý ở bước 5, rồi đổi m
 **Ctrl, Shift, Alt kèm chuột:** bấm Ctrl một lần thì lần chạm kế tiếp là Ctrl+bấm chuột. Bấm Ctrl hai lần thì giữ luôn
 (tên phím được gạch chân), tiện để chọn nhiều tệp; bấm lần nữa để thả.
 
+**Phóng to:** nút kính lúp ở góc trên bên phải phóng to quanh con trỏ, bấm lần nữa để xem lại cả màn hình. Khi đang phóng to,
+một bản đồ nhỏ hiện ra lúc bạn di chuyển, cho biết đang xem chỗ nào.
+
+**Khi mở bàn phím,** hàng phím Esc, Tab, Ctrl... tự hiện ngay phía trên.
+
 **Trong nút Thêm:**
 
 - **Gửi và lấy tệp:** tệp từ iPhone vào thư mục Downloads, không đè lên tệp trùng tên. Lấy về được mọi tệp trong thư mục
@@ -88,6 +93,8 @@ Mất iPhone thì xoá nó khỏi trang quản lý ở bước 5, rồi đổi m
 - **Sao chép chữ qua lại** giữa hai máy.
 - **Nghe tiếng của Ubuntu:** chỉ tiếng máy đang phát, không phải micro. iPhone phải tắt chế độ im lặng.
 - **Chuyển cửa sổ sang màn kia:** chuyển cửa sổ đang dùng, rồi vùng nhìn đi theo.
+- **Độ nét hình:** để **Tự động** thì công cụ tự giảm nét khi mạng chậm và làm nét lại khi màn hình đứng yên.
+- **Đổi mật khẩu** ngay trên iPhone. Các máy khác đang đăng nhập sẽ phải đăng nhập lại.
 
 ## Cần biết
 
@@ -103,7 +110,8 @@ Mất iPhone thì xoá nó khỏi trang quản lý ở bước 5, rồi đổi m
 - **iPhone không mở được trang:** kiểm tra hai máy cùng mạng, đã chạy lệnh tường lửa, và `./server.py` còn đang chạy.
   Wi-Fi dành cho khách thường chặn các máy thấy nhau.
 - **Địa chỉ thay đổi:** xem địa chỉ mới ở cửa sổ đang chạy công cụ. Safari sẽ báo chứng chỉ thêm một lần.
-- **Quên hoặc muốn đổi mật khẩu:** chạy `./server.py dat-mat-khau` để tự đặt, hoặc `./server.py mat-khau-moi` để máy tạo
+- **Quên hoặc muốn đổi mật khẩu:** chạy `./server.py dat-mat-khau` rồi gõ mật khẩu khi được hỏi
+  (đừng viết mật khẩu ngay trên dòng lệnh), hoặc `./server.py mat-khau-moi` để máy tạo
   ngẫu nhiên. Có hiệu lực ngay, và iPhone đang đăng nhập sẽ phải đăng nhập lại.
 - **Xem chi tiết lỗi:** chạy `./server.py --verbose`.
 
@@ -111,6 +119,7 @@ Mất iPhone thì xoá nó khỏi trang quản lý ở bước 5, rồi đổi m
 
 - `server.py`: máy chủ web, đăng nhập.
 - `desktop.py`: lấy hình màn hình, điều khiển chuột và bàn phím.
+- `stream.py`: gửi hình liên tục và tự chỉnh độ nét theo mạng.
 - `files.py`, `sound.py`: gửi và lấy tệp, âm thanh.
 - `auth.py`: mật khẩu và chống dò mật khẩu.
 - `tests.py`: tự kiểm tra phần mật khẩu, khoá máy và tệp.

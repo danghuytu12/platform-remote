@@ -1,13 +1,13 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), canvas = $("screen"), ctx = canvas.getContext("2d", { alpha: false });
-const QUALITY = { net: [1920, 75], vua: [1440, 60], nhe: [960, 45] };
+const QUALITY = { auto: [1440, 60], net: [1920, 75], nhe: [960, 45] };   // chỉ dùng cho cách lấy hình dự phòng
 const store = {
   get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* chế độ riêng tư */ } },
 };
 
-let quality = QUALITY[store.get("net", "vua")] ? store.get("net", "vua") : "vua";
+let quality = QUALITY[store.get("net", "auto")] ? store.get("net", "auto") : "auto";
 let trackpad = store.get("bandi", "0") === "1";
 let monitors = [], monitor = null;
 
@@ -22,39 +22,53 @@ async function api(path, body) {
   if (res.ok) return res.status === 204 ? null : res.json();
   throw new ApiError(res.status, await res.json().catch(() => ({})));
 }
-const OFFLINE = "Không liên lạc được với máy Ubuntu. Kiểm tra Wi-Fi và công cụ còn đang chạy không.";
+const OFFLINE = "Không liên lạc được với máy Ubuntu. Khi ở ngoài, kiểm tra Tailscale trên iPhone đang bật. Nếu vẫn không được, máy hoặc công cụ có thể đã tắt.";
 const say = (e) => (e instanceof ApiError ? e.message : OFFLINE);
 
 let toastTimer;
-function toast(text) {
-  $("toast").textContent = text; $("toast").hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("toast").hidden = true; }, 2500);
+function toast(text, stay) {
+  $("toast").textContent = text; $("toast").hidden = !text;
+  clearTimeout(toastTimer); if (!stay) toastTimer = setTimeout(() => { $("toast").hidden = true; }, 2500);
 }
+
+// ---------- Tấm trượt ----------
+const SHEETS = ["menu", "files", "text", "pass", "help"];
+function openSheet(id) {
+  closeKeyboard(); for (const s of SHEETS) $(s).hidden = s !== id;
+  $("b-more").setAttribute("aria-expanded", id === "menu");
+}
+function closeSheets() { for (const s of SHEETS) $(s).hidden = true; $("b-more").setAttribute("aria-expanded", "false"); }
+for (const s of SHEETS) $(s).addEventListener("click", (e) => { if (e.target === $(s)) closeSheets(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
 
 // ---------- Màn chờ: đăng nhập, mở khoá, kết nối lại ----------
 const GATES = {
   wait: { text: "Đang kết nối…" },
-  login: { text: "Nhập mật khẩu của công cụ (không phải mật khẩu Ubuntu).", go: "Đăng nhập", pw: true },
-  locked: { text: "Máy đang khoá. Nhập mật khẩu bạn dùng để đăng nhập Ubuntu.", go: "Mở khoá", pw: true },
-  closed: { text: "Việc chia sẻ màn hình đã bị dừng tại máy Ubuntu.", go: "Kết nối lại" },
-  offline: { text: OFFLINE, go: "Thử lại" },
+  login: { text: "Nhập mật khẩu bạn đã đặt cho công cụ này, không phải mật khẩu Ubuntu.", go: "Đăng nhập", pw: true },
+  locked: { title: "Máy đang khoá", text: "Nhập mật khẩu bạn dùng để đăng nhập Ubuntu.", go: "Mở khoá", pw: true },
+  closed: { title: "Đã dừng chia sẻ", text: "Việc chia sẻ màn hình đã bị dừng tại máy Ubuntu.", go: "Kết nối lại" },
+  offline: { title: "Mất kết nối", text: OFFLINE, go: "Thử lại" },
   error: { text: "Chưa xem được màn hình.", go: "Thử lại" },
 };
 let gate = "wait";
 function showGate(kind, error) {
   const g = GATES[kind], changed = gate !== kind;
-  gate = kind; stopFrames(); closeKeyboard(); $("menu").hidden = $("files").hidden = $("text").hidden = true;
-  $("gate").hidden = false; $("bar").hidden = $("keys").hidden = true;
-  $("gate-text").textContent = g.text;
-  $("gate-pw").hidden = !g.pw; if (changed) $("gate-pw").value = "";
+  gate = kind; stopFrames(); closeKeyboard(); closeSheets(); toast("");
+  $("gate").hidden = false; $("bar").hidden = $("keys").hidden = $("b-zoom").hidden = true;
+  $("gate-title").textContent = g.title || "Máy Ubuntu"; $("gate-text").textContent = g.text; showPw(false);
+  $("gate-field").hidden = !g.pw; if (changed) $("gate-pw").value = "";
   $("gate-pw").autocomplete = kind === "login" ? "current-password" : "off";
   $("gate-go").hidden = !g.go; $("gate-go").textContent = g.go || ""; $("gate-go").disabled = false;
   $("gate-err").hidden = !error; $("gate-err").textContent = error || "";
 }
+function showPw(on) {
+  $("gate-pw").type = on ? "text" : "password"; $("gate-eye").textContent = on ? "Ẩn" : "Hiện"; $("gate-eye").setAttribute("aria-pressed", on);
+}
+$("gate-eye").addEventListener("click", () => showPw($("gate-pw").type === "password"));
 $("gate-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const password = $("gate-pw").value, kind = gate;
-  $("gate-go").disabled = true; $("gate-err").hidden = true;
+  $("gate-go").disabled = true; $("gate-go").textContent = "Đang kiểm tra…"; showPw(false); $("gate-err").hidden = true;
   try {
     if (kind === "login" || kind === "locked") await api(kind === "login" ? "login" : "unlock", { password });
     $("gate-pw").value = ""; $("gate-pw").blur();
@@ -71,10 +85,11 @@ async function connect(want) {
     st = await api("start", { monitor: want ?? monitor });
     monitors = st.monitors; monitor = st.monitor;
     const i = monitors.findIndex((m) => m.id === monitor);
-    $("b-mon").hidden = $("m-move").hidden = monitors.length < 2; $("b-mon").textContent = `Màn ${i + 1}/${monitors.length}`;
-    gate = null; $("gate").hidden = true; $("bar").hidden = false; $("keys").hidden = !keysOpen;
+    $("b-mon").hidden = $("m-move").hidden = monitors.length < 2; $("b-mon").lastElementChild.textContent = `Màn ${i + 1}`;
+    $("mons").replaceChildren(...monitors.map((m, k) => { const b = document.createElement("b"); b.className = k === i ? "on" : ""; return b; }));
+    gate = null; $("gate").hidden = true; $("bar").hidden = $("b-zoom").hidden = false; showKeys();
     startFrames(); if (sound.on) sound.run();
-    if (store.get("daxem", "0") === "0") $("help").hidden = false;
+    if (store.get("daxem", "0") === "0") openSheet("help");
   } catch (err) { handle(err); }
 }
 function handle(err) {
@@ -110,42 +125,77 @@ const sound = {
         const pcm = new Int16Array(await res.arrayBuffer()), n = pcm.length / 2;
         const buf = ctx.createBuffer(2, n, 48000);
         for (let c = 0; c < 2; c++) { const out = buf.getChannelData(c); for (let i = 0; i < n; i++) out[i] = pcm[2 * i + c] / 32768; }
-        // Hụt thì đệm lại một chút; trễ dồn quá nửa giây thì bỏ bớt để kịp hình.
-        if (at < ctx.currentTime) at = ctx.currentTime + 0.12;
-        if (at - ctx.currentTime > 0.5) continue;
+        // Hụt thì đệm lại một chút; trễ dồn quá 0,8 giây thì bỏ bớt để kịp hình.
+        if (at < ctx.currentTime) at = ctx.currentTime + 0.22;
+        if (at - ctx.currentTime > 0.8) continue;
         const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); src.start(at); at += buf.duration;
       } catch { if (++misses > 5) return; await sleep(500); }
     }
   },
 };
-$("m-sound").addEventListener("click", () => { closeMenu(); sound.toggle(); });
+$("m-sound").addEventListener("click", () => { closeSheets(); sound.toggle(); });
 
 // ---------- Nhận hình ----------
-let run = 0;
-function stopFrames() { run++; sound.turn++; }
+let run = 0, live = null, canStream = true;
+function stopFrames() { run++; sound.turn++; live?.abort(); live = null; }
 async function startFrames() {
-  const me = ++run; let seq = -1, misses = 0;
+  live?.abort(); const me = ++run; let misses = 0;
+  while (me === run) {
+    try {
+      const why = canStream ? await stream(me, () => { if (misses) toast(""); misses = 0; }) : await poll(me);
+      if (me !== run) return;
+      if (why) return ended(why.reason);
+    } catch (err) {
+      if (me !== run) return;
+      if (err instanceof ApiError) return err.status === 409 ? ended(err.body.reason) : handle(err);
+    }
+    if (++misses > 5) return showGate("offline");
+    toast("Đang nối lại…", true); await sleep(300 * misses);
+  }
+}
+/** Nhận hình liên tục. Mỗi gói: loại(1) số(4) rộng(2) cao(2) độ dài(4) rồi tới nội dung. */
+async function stream(me, good) {
+  const ctl = live = new AbortController(), id = Math.random().toString(36).slice(2);
+  // Trình duyệt không chịu trả hình từng phần thì sau 6 giây chuyển sang cách cũ.
+  let first = false, dead = setTimeout(() => { if (!first) { canStream = false; ctl.abort(); } }, 6000);
+  try {
+    const res = await fetch(`/api/stream?id=${id}&q=${quality}`, { signal: ctl.signal });
+    if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
+    const reader = res.body.getReader(); let parts = [], have = 0;
+    const take = async (n) => {
+      while (have < n) { const { done, value } = await reader.read(); if (done) throw new Error("đứt luồng hình"); parts.push(value); have += value.length; }
+      const all = parts.length === 1 ? parts[0] : new Uint8Array(have);
+      if (parts.length > 1) { let at = 0; for (const p of parts) { all.set(p, at); at += p.length; } }
+      parts = [all.subarray(n)]; have -= n; return all.subarray(0, n);
+    };
+    while (me === run) {
+      const h = await take(13), v = new DataView(h.buffer, h.byteOffset, 13), kind = v.getUint8(0), n = v.getUint32(1);
+      const w = v.getUint16(5), hgt = v.getUint16(7), body = await take(v.getUint32(9));
+      // Quá 15 giây không có gói nào (bình thường 5 giây có một) nghĩa là mạng đã đứt.
+      first = true; clearTimeout(dead); dead = setTimeout(() => ctl.abort(), 15000);
+      if (kind === 2) return JSON.parse(new TextDecoder().decode(body));
+      if (kind === 1) { const bmp = await createImageBitmap(new Blob([body], { type: "image/jpeg" })); if (me !== run) return bmp.close(); draw(bmp, w, hgt); }
+      good(); ack(id, n);
+    }
+  } finally { clearTimeout(dead); ctl.abort(); }
+}
+let ackNext = null, acking = 0;
+async function ack(id, n) {
+  ackNext = { id, n }; if (acking >= 2) return;
+  acking++; while (ackNext) { const a = ackNext; ackNext = null; try { await api("ack", a); } catch { /* luồng hình sẽ tự báo lỗi */ } } acking--;
+}
+/** Cách dự phòng: hỏi từng hình một. */
+async function poll(me) {
+  let seq = -1;
   while (me === run) {
     const t0 = performance.now(), [w, q] = QUALITY[quality];
-    try {
-      const res = await fetch(`/api/frame?seq=${seq}&w=${w}&q=${q}`);
-      if (me !== run) return;
-      misses = 0;
-      if (res.status === 200) {
-        const next = Number(res.headers.get("X-Seq"));
-        const bmp = await createImageBitmap(await res.blob());
-        if (me !== run) return bmp.close();
-        draw(bmp); seq = next;
-      } else if (res.status === 409) {
-        return ended((await res.json()).reason);
-      } else if (res.status !== 204) {
-        return handle(new ApiError(res.status, await res.json().catch(() => ({}))));
-      }
-    } catch {
-      if (me !== run) return;
-      if (++misses > 3) return showGate("offline");
-      await sleep(500 * misses);
-    }
+    const res = await fetch(`/api/frame?seq=${seq}&w=${w}&q=${q}`);
+    if (me !== run) return;
+    if (res.status === 200) {
+      const next = Number(res.headers.get("X-Seq")), bmp = await createImageBitmap(await res.blob());
+      if (me !== run) return bmp.close();
+      draw(bmp, bmp.width, bmp.height); seq = next;
+    } else if (res.status !== 204) throw new ApiError(res.status, await res.json().catch(() => ({})));
     await sleep(Math.max(0, 33 - (performance.now() - t0)));
   }
 }
@@ -163,18 +213,36 @@ document.addEventListener("visibilitychange", () => {
 // ---------- Vùng nhìn ----------
 const view = { z: 1, x: 0, y: 0, fit: 1, w: 0, h: 0 };   // z: số điểm iPhone cho mỗi điểm hình
 const pointer = { x: 0.5, y: 0.5 };                        // vị trí con trỏ, từ 0 đến 1
-function draw(bmp) {
-  if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
-    const zoom = view.w ? view.z / view.fit : 1;
-    const cx = view.w ? (stage.clientWidth / 2 - view.x) / (view.w * view.z) : 0.5;
-    const cy = view.w ? (stage.clientHeight / 2 - view.y) / (view.h * view.z) : 0.5;
-    canvas.width = view.w = bmp.width; canvas.height = view.h = bmp.height;
-    measure(); view.z = view.fit * zoom;
-    view.x = stage.clientWidth / 2 - cx * view.w * view.z; view.y = stage.clientHeight / 2 - cy * view.h * view.z;
-    place();
+function draw(bmp, w, h) {
+  // Khung vẽ luôn theo cỡ thật của màn hình, nên đổi độ nét giữa chừng không làm vùng nhìn nhảy.
+  if (view.w !== w || view.h !== h) {
+    canvas.width = view.w = w; canvas.height = view.h = h;
+    measure(); view.z = view.fit; place();
   }
-  ctx.drawImage(bmp, 0, 0); bmp.close();
+  ctx.drawImage(bmp, 0, 0, w, h); bmp.close(); if (!$("map").hidden) drawMap();
 }
+// Bản đồ nhỏ: hiện khi đang di chuyển vùng nhìn, để biết mình đang ở góc nào của màn hình.
+let mapTimer;
+function showMap() {
+  if (!zoomed()) { $("map").hidden = true; return; }
+  $("map").hidden = false; drawMap(); clearTimeout(mapTimer); mapTimer = setTimeout(() => { $("map").hidden = true; }, 1200);
+}
+function drawMap() {
+  const m = $("map"), w = 128, h = Math.round((w * view.h) / view.w), k = w / view.w, c = m.getContext("2d");
+  if (m.width !== w * 2 || m.height !== h * 2) { m.width = w * 2; m.height = h * 2; m.style.width = w + "px"; m.style.height = h + "px"; }
+  c.setTransform(2, 0, 0, 2, 0, 0); c.drawImage(canvas, 0, 0, w, h); c.fillStyle = "#1a061399"; c.fillRect(0, 0, w, h);
+  const x = Math.max(0, -view.x / view.z) * k, y = Math.max(0, -view.y / view.z) * k;
+  const vw = Math.min(w - x, (stage.clientWidth / view.z) * k), vh = Math.min(h - y, (stage.clientHeight / view.z) * k);
+  c.drawImage(canvas, x / k, y / k, vw / k, vh / k, x, y, vw, vh);
+  c.strokeStyle = "#ff7f4d"; c.lineWidth = 2; c.strokeRect(x + 1, y + 1, vw - 2, vh - 2);
+}
+/** Phóng tới mức đọc được chữ quanh con trỏ, hoặc thu về cả màn hình. */
+$("b-zoom").addEventListener("click", () => {
+  if (zoomed()) { view.z = view.fit; place(); return; }
+  view.z = Math.max(view.fit * 2, Math.min(stage.clientHeight / view.h, view.fit * 3.2));
+  view.x = stage.clientWidth / 2 - pointer.x * view.w * view.z; view.y = stage.clientHeight / 2 - pointer.y * view.h * view.z;
+  place(); showMap();
+});
 function measure() { view.fit = Math.min(stage.clientWidth / view.w, stage.clientHeight / view.h) || 1; }
 const clampAxis = (pos, size, room) => (size <= room ? (room - size) / 2 : Math.min(0, Math.max(room - size, pos)));
 function place() {
@@ -182,6 +250,8 @@ function place() {
   view.x = clampAxis(view.x, view.w * view.z, stage.clientWidth);
   view.y = clampAxis(view.y, view.h * view.z, stage.clientHeight);
   canvas.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`;
+  const z = zoomed(); $("b-zoom").firstElementChild.firstElementChild.setAttribute("href", z ? "#i-out" : "#i-in");
+  $("b-zoom").setAttribute("aria-label", z ? "Thu về cả màn hình" : "Phóng to"); if (!z) $("map").hidden = true;
   $("cursor").hidden = !trackpad || !view.w;
   $("cursor").style.transform =
     `translate(${view.x + pointer.x * view.w * view.z}px,${view.y + pointer.y * view.h * view.z}px)`;
@@ -241,11 +311,22 @@ let g = null;   // cử chỉ đang diễn ra
 const at = (t) => { const r = stage.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; };
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-function ring(p) { $("ring").hidden = !p; if (p) { $("ring").style.left = p.x + "px"; $("ring").style.top = p.y + "px"; } }
+function ring(p) {
+  const r = $("ring"); r.hidden = !p; if (!p) return;
+  r.style.left = p.x + "px"; r.style.top = p.y + "px";
+  // Giữ dòng nhắc nằm trọn trong màn hình khi tay ở sát mép.
+  const half = r.firstElementChild.offsetWidth / 2 + 8, W = stage.clientWidth;
+  r.style.setProperty("--nudge", Math.max(0, half - p.x) - Math.max(0, p.x + half - W) + "px");
+}
+/** Dấu chạm hiện ngay, không chờ hình từ Ubuntu về. */
+function dot(p) {
+  const d = document.createElement("div"); d.className = "dot"; d.style.left = p.x + "px"; d.style.top = p.y + "px";
+  d.addEventListener("animationend", () => d.remove()); stage.append(d);
+}
+const spot = () => (trackpad ? { x: view.x + pointer.x * view.w * view.z, y: view.y + pointer.y * view.h * view.z } : g.start);
 
 stage.addEventListener("touchstart", (e) => {
-  e.preventDefault(); $("menu").hidden = true; $("b-more").setAttribute("aria-expanded", "false");
-  if (gate || !view.w) return;
+  e.preventDefault(); if (gate || !view.w) return;
   if (e.targetTouches.length === 1) {
     const p = at(e.targetTouches[0]);
     g = { kind: "tap", start: p, last: p };
@@ -269,7 +350,7 @@ stage.addEventListener("touchmove", (e) => {
     }
     if (g.kind === "pinch") {
       const z = Math.min(Math.max(view.z * (d / g.d), view.fit), view.fit * 8), k = z / view.z;
-      view.x = m.x - (g.last.x - view.x) * k; view.y = m.y - (g.last.y - view.y) * k; view.z = z; place();
+      view.x = m.x - (g.last.x - view.x) * k; view.y = m.y - (g.last.y - view.y) * k; view.z = z; place(); showMap();
       g.d = d;
     } else if (g.kind === "scroll2") scrollBy(m);
     if (g.kind !== "two") g.last = m;
@@ -284,7 +365,7 @@ stage.addEventListener("touchmove", (e) => {
     if (!trackpad) moveTo(toScreen(g.start));
     holdMods(); send(["b", 0, true]);
   }
-  if (g.kind === "pan") { view.x += p.x - g.last.x; view.y += p.y - g.last.y; place(); }
+  if (g.kind === "pan") { view.x += p.x - g.last.x; view.y += p.y - g.last.y; place(); showMap(); }
   else if (g.kind === "scroll") scrollBy(p);
   else if (g.kind === "point" || (g.kind === "drag" && trackpad)) nudge(p);
   else if (g.kind === "drag") moveTo(toScreen(p));
@@ -305,10 +386,10 @@ function finish(e) {
   else if (g.kind === "scroll" || g.kind === "scroll2") { send(["s", 0, 0, true]); freeMods(); }
   else if (!cancelled && (g.kind === "tap" || g.kind === "hold")) {
     if (!trackpad) moveTo(toScreen(g.start));
-    click(g.kind === "tap" ? 0 : 1);
+    dot(spot()); click(g.kind === "tap" ? 0 : 1);
   } else if (!cancelled && g.kind === "two") {
     if (!trackpad) moveTo(toScreen(g.start));
-    click(1);
+    dot(spot()); click(1);
   }
   g = null;   // ngón còn lại (nếu có) phải nhấc lên rồi mới tính thao tác mới
 }
@@ -342,7 +423,7 @@ typer.addEventListener("focus", () => { setTyping(true); resetTyper(); });
 typer.addEventListener("blur", () => setTyping(false));
 function setTyping(on) {
   document.body.classList.toggle("typing", on); $("app").classList.toggle("typing", on);
-  $("b-kb").setAttribute("aria-pressed", on);
+  $("b-kb").setAttribute("aria-pressed", on); showKeys();
 }
 function closeKeyboard() { typer.blur(); }
 // Bấm nút mà không làm mất bàn phím đang mở.
@@ -353,7 +434,8 @@ $("b-kb").addEventListener("click", () => {
 // Bàn phím iPhone che phần dưới trang: co khung lại đúng phần còn nhìn thấy.
 if (window.visualViewport) {
   const vv = window.visualViewport;
-  const fit = () => { $("app").style.height = vv.height + "px"; $("app").style.top = vv.offsetTop + "px"; };
+  const root = document.documentElement.style;
+  const fit = () => { root.setProperty("--vh", vv.height + "px"); root.setProperty("--vt", vv.offsetTop + "px"); };
   vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); fit();
 }
 
@@ -392,11 +474,15 @@ for (const [label, mods, key] of KEYROW) {
   } else b.addEventListener("click", () => send(["k", [...new Set([...takeMods(), ...mods])], key]));
   $("keys").append(b);
 }
-function showKeys() { $("keys").hidden = !keysOpen; $("b-keys").setAttribute("aria-pressed", keysOpen); }
+// Đang gõ thì luôn có hàng Esc, Tab, Ctrl... vì bàn phím iPhone không có các phím đó.
+function showKeys() { $("keys").hidden = !!gate || !(keysOpen || $("app").classList.contains("typing")); $("b-keys").setAttribute("aria-pressed", keysOpen); }
 $("b-keys").addEventListener("click", () => { keysOpen = !keysOpen; store.set("phimtat", +keysOpen); showKeys(); });
 
 // ---------- Các nút khác ----------
-function showMode() { $("b-mode").textContent = trackpad ? "Bàn di" : "Chạm"; if (view.w) place(); }
+function showMode() {
+  $("b-mode").lastElementChild.textContent = trackpad ? "Bàn di" : "Chạm";
+  $("b-mode").querySelector("use").setAttribute("href", trackpad ? "#i-pad" : "#i-touch"); if (view.w) place();
+}
 $("b-mode").addEventListener("click", () => {
   trackpad = !trackpad; store.set("bandi", +trackpad); showMode();
   toast(trackpad ? "Bàn di: kéo một ngón để di chuyển con trỏ" : "Chạm: chạm đâu bấm ở đó");
@@ -405,19 +491,15 @@ $("b-mon").addEventListener("click", () => {
   const i = monitors.findIndex((m) => m.id === monitor);
   stopFrames(); connect(monitors[(i + 1) % monitors.length].id);
 });
-$("b-more").addEventListener("click", () => {
-  $("menu").hidden = !$("menu").hidden; $("b-more").setAttribute("aria-expanded", !$("menu").hidden);
-});
-const closeMenu = () => { $("menu").hidden = true; $("b-more").setAttribute("aria-expanded", "false"); };
+$("b-more").addEventListener("click", () => openSheet("menu"));
 for (const r of document.querySelectorAll("[name=q]")) {
   r.checked = r.value === quality;
   r.addEventListener("change", () => { quality = r.value; store.set("net", quality); startFrames(); });
 }
-$("m-fit").addEventListener("click", () => { view.z = view.fit; place(); closeMenu(); });
-$("m-help").addEventListener("click", () => { closeMenu(); $("help").hidden = false; });
-$("help-close").addEventListener("click", () => { $("help").hidden = true; store.set("daxem", "1"); });
+$("m-help").addEventListener("click", () => openSheet("help"));
+$("help-close").addEventListener("click", () => { closeSheets(); store.set("daxem", "1"); });
 $("m-lock").addEventListener("click", async () => {
-  closeMenu(); try { await api("lock", {}); } catch (err) { toast(say(err)); }
+  closeSheets(); try { await api("lock", {}); } catch (err) { toast(say(err)); }
 });
 $("m-out").addEventListener("click", async () => {
   stopFrames(); try { await api("logout", {}); showGate("login"); } catch (err) { handle(err); }
@@ -425,7 +507,7 @@ $("m-out").addEventListener("click", async () => {
 
 $("m-move").addEventListener("click", async () => {
   // Cửa sổ ở màn đang xem; GNOME chuyển nó sang trái hoặc phải, rồi vùng nhìn đi theo.
-  closeMenu();
+  closeSheets();
   const i = monitors.findIndex((m) => m.id === monitor), last = i === monitors.length - 1;
   send(["k", ["super", "shift"], last ? "Left" : "Right"]);
   await sleep(400); stopFrames(); connect(monitors[last ? i - 1 : i + 1].id);
@@ -433,11 +515,11 @@ $("m-move").addEventListener("click", async () => {
 
 // ---------- Chữ qua lại ----------
 function note(id, text) { $(id).textContent = text; $(id).hidden = !text; }
-$("m-text").addEventListener("click", () => { closeMenu(); closeKeyboard(); note("t-note", ""); $("text").hidden = false; });
-$("t-close").addEventListener("click", () => { $("text").hidden = true; });
+$("m-text").addEventListener("click", () => { note("t-note", ""); openSheet("text"); });
+$("t-close").addEventListener("click", closeSheets);
 $("t-send").addEventListener("click", async () => {
   const text = $("t-box").value; if (!text) return note("t-note", "Chưa có chữ nào để dán.");
-  try { await api("input", { events: [["p", text]] }); $("text").hidden = true; toast("Đã dán sang Ubuntu"); }
+  try { await api("input", { events: [["p", text]] }); closeSheets(); toast("Đã dán sang Ubuntu"); }
   catch (err) { note("t-note", say(err)); }
 });
 $("t-get").addEventListener("click", async () => {
@@ -453,13 +535,29 @@ $("t-copy").addEventListener("click", async () => {
   note("t-note", ok ? "Đã sao chép vào iPhone." : "Safari không cho sao chép. Hãy giữ tay vào chữ rồi chọn Sao chép.");
 });
 
+// ---------- Đổi mật khẩu ----------
+const HINT = $("p-note").textContent;
+function passNote(text, bad) { $("p-note").textContent = text; $("p-note").classList.toggle("bad", !!bad); }
+function passShow(on) { $("p-show").checked = on; $("p-old").type = $("p-new").type = on ? "text" : "password"; }
+$("m-pass").addEventListener("click", () => { $("p-old").value = $("p-new").value = ""; passShow(false); passNote(HINT); openSheet("pass"); });
+$("p-close").addEventListener("click", closeSheets);
+$("p-show").addEventListener("change", () => passShow($("p-show").checked));
+$("p-form").addEventListener("submit", async (e) => {
+  e.preventDefault(); stopFrames();   // phiên cũ hết hiệu lực giữa chừng, nên nối lại sau khi có phiên mới
+  try {
+    await api("password", { old: $("p-old").value, new: $("p-new").value });
+    $("p-old").value = $("p-new").value = ""; closeSheets(); toast("Đã đổi mật khẩu");
+  } catch (err) { if (err.status === 401) return showGate("login"); passNote(say(err), true); }
+  startFrames(); if (sound.on) sound.run();
+});
+
 // ---------- Tệp ----------
 const MAX_GET = 300e6;   // Safari phải giữ cả tệp trong bộ nhớ trước khi lưu
 let folder = [], saveUrl = null, saveFile = null, busy = false;
 const mb = (n) => (n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + " KB" : (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + " MB");
 const say2 = (text) => { $("f-note").textContent = text; };
-$("m-files").addEventListener("click", () => { closeMenu(); closeKeyboard(); $("files").hidden = false; openFolder(folder); });
-$("f-close").addEventListener("click", () => { $("files").hidden = true; });
+$("m-files").addEventListener("click", () => { openSheet("files"); openFolder(folder); });
+$("f-close").addEventListener("click", closeSheets);
 $("f-back").addEventListener("click", () => openFolder(folder.slice(0, -1)));
 async function openFolder(to) {
   try {
@@ -527,5 +625,5 @@ function upload(file, progress) {
   });
 }
 
-showMode(); showKeys(); $("keys").hidden = true;
+showMode(); showKeys();
 connect();
