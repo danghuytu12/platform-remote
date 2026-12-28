@@ -136,6 +136,7 @@
 <div id="chat" class="sheet" role="dialog" aria-labelledby="h-chat" hidden><form class="panel full" id="c-form">
   <header><button type="button" id="c-back" class="x" aria-label="Về danh sách chat"><svg><use href="#i-back"/></svg></button><h2 id="h-chat"></h2><button type="button" id="c-show">VS Code</button></header>
   <p id="c-state" role="status"></p>
+  <p id="c-held" hidden></p>
   <label id="c-where" class="field" hidden>Làm việc trong thư mục<select id="c-folder"></select></label>
   <div id="c-log" class="grow" tabindex="0" aria-label="Nội dung chat"></div>
   <section id="c-ask" aria-live="polite" hidden></section>
@@ -199,6 +200,7 @@
     <label class="check" id="gate-keep" hidden><input id="gate-nho" type="checkbox"> Nhớ điện thoại này 30 ngày</label>
     <p id="gate-err" role="alert" hidden></p>
     <button id="gate-go" class="primary" hidden>Đăng nhập</button>
+    <button type="button" id="gate-claude" hidden>Chỉ dùng Claude</button>
   </form>
 </div>
 <script src="/app.js"></script>

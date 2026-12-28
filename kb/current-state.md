@@ -10,9 +10,9 @@
 - Có: nút **Nói** để ra lệnh bằng lời (`commands.py`). Việc quen thuộc làm ngay; việc khác Claude viết lệnh, người dùng xem rồi mới chạy. Không có quyền quản trị.
 - Có: nút **Claude** dùng như Claude Code: xem mọi chat, chat mới, chữ hiện dần, xin phép, hỏi ý kiến, dừng, ảnh, lệnh `/` (`agent.py`).
 - Máy đang khoá vẫn dùng được chat Claude: điện thoại nhập mật khẩu Ubuntu một lần rồi bấm **Chỉ dùng Claude**. Lý do ở `kb/decisions/2026-12-28-claude-khi-may-khoa.md`.
-- Chat đang rảnh ở VS Code: điện thoại hỏi rồi lấy về, bấm **VS Code** thì trả lại. Lý do ở `kb/decisions/2026-12-28-chay-chat-tu-dien-thoai.md`.
+- Chat đang rảnh ở VS Code: điện thoại hỏi rồi lấy về, bấm **VS Code** thì trả lại. Trong lúc đó tab ở VS Code đứng yên, trang trên điện thoại có dòng nhắc. Claude đang chờ trả lời mà bấm **VS Code** thì việc đang chờ bị từ chối; đang chạy thì phải chờ xong hoặc Dừng. Lý do ở `kb/decisions/2026-12-28-chay-chat-tu-dien-thoai.md`.
 - Chat đang chạy dở ở VS Code: mở đúng tab, người dùng nhìn hình rồi mới bấm Gửi (`kb/decisions/2026-12-28-nhan-vao-chat-claude.md`).
-- Khởi động lại công cụ làm dừng các chat đang chạy từ điện thoại: xem có chat nào đang chạy trước khi khởi động lại.
+- Khởi động lại công cụ làm dừng các chat đang chạy từ điện thoại: xem có chat nào đang chạy trước khi khởi động lại. Đừng cài hay khởi động lại công cụ từ một chat đang chạy ở điện thoại: chat đó nằm trong công cụ nên bị tắt giữa chừng. Làm từ VS Code.
 - Tiện ích `claude-code-harness` của người dùng tự đồng ý khi Claude sửa tệp, kể cả ở chế độ "Hỏi trước khi làm".
 - Giao diện theo màu Manchester United: đỏ cho khung và nút chính, vàng cho thứ đang bật, nền đen, màn đăng nhập có cổ áo chữ V. Không dùng huy hiệu câu lạc bộ. Màu đặt ở đầu `web/style.css`.
 - Tắt màn hình ở bàn trong lúc dùng từ điện thoại: đã viết nhưng **đang tắt** (`HIDE_SCREENS = False` trong `server.py`) vì GNOME trên máy thật bị sập khi dùng.
@@ -20,7 +20,7 @@
 - Khi máy khoá, điện thoại phải nhập mật khẩu Ubuntu, và màn hình ở bàn mở theo.
 - Dùng ở ngoài mạng: Tailscale đã cài trên máy và thấy iPhone; trang mở được qua địa chỉ Tailscale khi thử từ chính máy này.
 - Hình gửi liên tục, tối đa 60 hình/giây khi mạng gần và 30 khi mạng xa, tự chỉnh độ nét theo mạng (`stream.py`); trình duyệt không hỗ trợ thì tự lùi về cách hỏi từng hình.
-- Tự chạy khi đăng nhập: có sẵn lệnh `./server.py tu-chay`, chưa bật. Có thể chạy ngầm tạm thời bằng `systemd-run`, tên `remote-ubuntu-tam`, mất khi khởi động lại máy.
+- Tự chạy khi đăng nhập vào máy: đã bật, tên `remote-ubuntu`. Tắt bằng `./server.py bo-tu-chay`.
 - Mật khẩu tự đặt bằng `./server.py dat-mat-khau` hoặc trong nút Thêm trên iPhone, có hiệu lực ngay. Mật khẩu (đã băm), điện thoại được nhớ (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`.
 
 ## Đã thử được
@@ -42,7 +42,8 @@
 - Bàn di, chạm để phóng to và ô nhớ điện thoại trên iPhone thật. Mới thử bằng iPhone giả lập.
 - Nút Nói với micro và Safari thật trên iPhone.
 - Âm thanh và lưu tệp về iPhone, trên iPhone thật.
-- Bật tự chạy rồi khởi động lại máy.
+- Tự chạy sau khi khởi động lại máy.
+- Dùng Claude khi máy khoá, và nút **VS Code** lúc Claude đang chờ, trên iPhone thật. Mới thử bằng iPhone giả lập và Claude thật.
 
 ## Cần sửa trên máy
 

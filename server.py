@@ -87,6 +87,7 @@ class App:
         desktop.on_locked = self.just_locked
         self.viewers = {}     # lần cuối mỗi iPhone điều khiển lúc máy đang mở
         self.trusted = set()  # iPhone đã nhập đúng mật khẩu Ubuntu trong lần đăng nhập này
+        self.claude_ok = set()  # iPhone đã nhập đúng mật khẩu Ubuntu: được dùng Claude cả khi máy khoá
         self.commander = commands.Commander(desktop, self.hide if HIDE_SCREENS else None, self.lock_now)
         self.chats, self.chat_lock, self.chat_monitor = chats.Chats(), threading.Lock(), None
         self.agents = agent.Agents(self.chats)
@@ -296,6 +297,7 @@ class Handler(BaseHTTPRequestHandler):
     def post_logout(self, _):
         self.app.sessions.drop(self.token())
         self.app.trusted.discard(self.token())
+        self.app.claude_ok.discard(self.token())
         self.app.viewers.pop(self.token(), None)
         self.app.desktop.stop("idle")
         if self.app.relock:
@@ -306,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
         d = self.app.desktop
         self.reply(200, {"locked": d.locked(), "running": d.running, "reason": d.reason,
                          "monitors": d.monitors(), "monitor": d.monitor, "hidden": d.hidden,
-                         "trusted": self.token() in self.app.trusted,
+                         "trusted": self.token() in self.app.trusted, "claude": self.token() in self.app.claude_ok,
                          "can_hide": HIDE_SCREENS, "quiet": round(d.desk.quiet(), 1)})
 
     def post_start(self, data):
@@ -318,8 +320,18 @@ class Handler(BaseHTTPRequestHandler):
         if known or self.guarded("unlock", lambda: auth.check_ubuntu_password(pw), "Mật khẩu Ubuntu chưa đúng."):
             if HIDE_SCREENS:
                 self.app.trusted.add(self.token())
+            if not known:
+                self.app.claude_ok.add(self.token())
             self.app.open_for_phone()
             log.info("%s đã mở máy để dùng từ xa", self.client_address[0])
+            self.reply(200, {"ok": True})
+
+    def post_claude(self, data):
+        """Cho điện thoại này dùng chat Claude mà không mở khoá máy."""
+        pw = str(data.get("password", ""))[:500]
+        if self.guarded("unlock", lambda: auth.check_ubuntu_password(pw), "Mật khẩu Ubuntu chưa đúng."):
+            self.app.claude_ok.add(self.token())
+            log.info("%s được dùng Claude khi máy khoá", self.client_address[0])
             self.reply(200, {"ok": True})
 
     def post_hide(self, _):
@@ -441,21 +453,26 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, {"ok": True})
 
     # --- Chat Claude Code ----------------------------------------------------
+    def need_claude(self):
+        """Chat không cần màn hình, nên máy khoá vẫn dùng được nếu điện thoại này đã nhập mật khẩu Ubuntu."""
+        if self.token() not in self.app.claude_ok:
+            self.need_screen()
+
     def get_chats(self, q):
-        self.need_screen()
+        self.need_claude()
         seconds = 20 if q.get("wait") else 0
         self.reply(200, self.app.chats.wait_listing(q.get("mark", [""])[0], seconds))
 
     def get_chat(self, q):
-        self.need_screen()
+        self.need_claude()
         self.reply(200, self.app.chats.read(q["id"][0], int(q.get("have", ["0"])[0]), q.get("mark", [""])[0]))
 
     def get_chat_step(self, q):
-        self.need_screen()
+        self.need_claude()
         self.reply(200, self.app.chats.step(q["id"][0], q["step"][0]))
 
     def get_chat_options(self, q):
-        self.need_screen()
+        self.need_claude()
         self.reply(200, self.app.agents.options(q.get("id", [""])[0]))
 
     @staticmethod
@@ -464,28 +481,28 @@ class Handler(BaseHTTPRequestHandler):
                 "mode": str(data.get("mode") or ""), "model": str(data.get("model") or "")[:80]}
 
     def post_chat_new(self, data):
-        self.need_screen()
+        self.need_claude()
         self.reply(200, {"id": self.app.agents.new(str(data["folder"]), **self.said(data))})
 
     def post_chat_say(self, data):
         """Nhắn thẳng cho Claude. Trả `need` nếu phải hỏi người dùng trước hoặc phải nhắn qua màn hình."""
-        self.need_screen()
+        self.need_claude()
         self.reply(200, {"need": self.app.agents.say(str(data["id"]), take=data.get("take") is True, **self.said(data))})
 
     def post_chat_answer(self, data):
-        self.need_screen()
+        self.need_claude()
         if data["do"] not in ("allow", "always", "deny"):
             raise ValueError("không có câu trả lời này")
         self.app.agents.running(str(data["id"])).answer(str(data["ask"]), data["do"], str(data.get("text", "")).strip()[:4000], data.get("answers"))
         self.reply(200, {"ok": True})
 
     def post_chat_halt(self, data):
-        self.need_screen()
+        self.need_claude()
         self.app.agents.running(str(data["id"])).halt()
         self.reply(200, {"ok": True})
 
     def post_chat_set(self, data):
-        self.need_screen()
+        self.need_claude()
         self.app.agents.running(str(data["id"])).set(str(data.get("mode") or ""), str(data.get("model") or "")[:80])
         self.reply(200, {"ok": True})
 

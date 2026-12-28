@@ -322,6 +322,19 @@ class Runner:
                     "tasks": self.tasks, "ready": bool(self.commands), "mode": self.mode, "model": self.model}
 
     # --- Thả chat ra ---
+    def refuse_all(self, seconds=10):
+        """Từ chối mọi điều Claude đang chờ, rồi đợi Claude dừng hẳn."""
+        for ask in list(self.asks):
+            try:
+                self.answer(ask, "deny")
+            except Gone:
+                break
+            except ChatError:
+                continue                   # câu này vừa được trả lời hoặc vừa bị Claude bỏ
+        with self.cond:
+            if not self.cond.wait_for(lambda: self.state == "done" or self.ended, seconds):
+                raise ChatError("Claude chưa dừng hẳn. Hãy thử lại.")
+
     def wait_end(self, seconds=12):
         with self.cond:
             if not self.cond.wait_for(lambda: self.ended, seconds):
@@ -417,9 +430,11 @@ class Agents:
             time.sleep(0.1)
 
     def release(self, chat):
-        """Trả chat về cho VS Code."""
+        """Trả chat về cho VS Code. Claude đang chờ trả lời thì coi như người dùng từ chối, chứ không giữ chat lại mãi."""
         with self.lock:
             if r := self.get(chat):
+                if r.state == "wait" and not r.tasks:
+                    r.refuse_all()
                 if r.state != "done" or r.tasks:
                     raise ChatError("Claude đang chạy chat này từ điện thoại. Chờ xong, hoặc dừng nó trước.")
                 r.close()

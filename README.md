@@ -125,12 +125,15 @@ hoặc đang chờ bạn mà bạn chưa xem.
 
 - Chat đang mở ở VS Code và đã xong: lần đầu nhắn từ điện thoại, trang hỏi bạn có chuyển chat sang không. Chuyển rồi, tab ở VS Code báo
   "Claude Code stopped unexpectedly". Nội dung không mất.
-- Muốn làm tiếp ở máy: bấm **VS Code** trong chat. Tab mở lại với đủ phần đã nhắn từ điện thoại.
+- Trong lúc điện thoại giữ chat, tab ở VS Code đứng yên, không hiện tin mới. Tin vẫn tới Claude.
+- Muốn làm tiếp ở máy: bấm **VS Code** trong chat. Tab mở lại với đủ phần đã nhắn từ điện thoại. Claude đang chờ bạn trả lời thì
+  việc đang chờ bị từ chối. Claude đang chạy thì chờ xong hoặc bấm **Dừng** trước.
 - Chat đang chạy dở ở VS Code: không chuyển được. Nhắn hoặc dừng thì máy đưa VS Code ra cho bạn nhìn rồi mới bấm.
 - Chat đang mở trong cửa sổ lệnh: chỉ đọc được.
 
 Đóng trang thì Claude vẫn chạy tiếp trên máy. Tắt hoặc khởi động lại công cụ thì các chat đang chạy từ điện thoại dừng theo; nhắn lại là
-tiếp tục được. Phần này chỉ dùng được khi máy đang mở khoá.
+tiếp tục được. **Khi máy đang khoá:** nhập mật khẩu Ubuntu rồi bấm **Chỉ dùng Claude**. Máy vẫn khoá, điện thoại chỉ xem và nhắn chat được. Mỗi điện thoại
+nhập một lần, tới khi đăng xuất hoặc công cụ khởi động lại. Chat đang chạy dở ở VS Code thì phải mở khoá máy mới nhắn được.
 
 ## Ra lệnh bằng lời
 

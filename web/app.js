@@ -28,7 +28,9 @@ const OFFLINE = "Không liên lạc được với máy Ubuntu. Khi ở ngoài, 
 const say = (e) => (e instanceof ApiError ? e.message : OFFLINE);
 
 let toastTimer;
+function seat() { (SHEETS.map($).find((s) => !s.hidden) || stage).append($("toast")); }
 function toast(text, stay) {
+  seat();
   $("toast").textContent = text; $("toast").hidden = !text;
   clearTimeout(toastTimer); if (!stay) toastTimer = setTimeout(() => { $("toast").hidden = true; }, 2500);
 }
@@ -43,10 +45,12 @@ const voice = {
 // ---------- Tấm trượt ----------
 const SHEETS = ["menu", "files", "text", "voice", "chats", "chat", "pass", "help"];
 function openSheet(id) {
-  closeKeyboard(); chat.leave(); for (const s of SHEETS) $(s).hidden = s !== id;
+  closeKeyboard(); chat.leave(); for (const s of SHEETS) $(s).hidden = s !== id; seat();
   $("b-more").setAttribute("aria-expanded", id === "menu");
 }
-function closeSheets() { voice.hush(); chat.leave(); for (const s of SHEETS) $(s).hidden = true; $("b-more").setAttribute("aria-expanded", "false"); }
+function closeSheets() { voice.hush(); chat.leave(); for (const s of SHEETS) $(s).hidden = true; seat(); $("b-more").setAttribute("aria-expanded", "false");
+  if (solo) { setSolo(false); connect(); }     // đóng Claude lúc máy khoá: về màn mở khoá
+}
 for (const s of SHEETS) $(s).addEventListener("click", (e) => { if (e.target === $(s)) closeSheets(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
 
@@ -60,7 +64,17 @@ const GATES = {
   error: { text: "Chưa xem được màn hình.", go: "Thử lại" },
 };
 let gate = "wait";
+// Máy đang khoá mà chỉ dùng Claude: không có hình, không điều khiển được gì khác.
+let solo = false, claudeOk = false;
+function setSolo(on) { solo = on; document.body.classList.toggle("solo", on); }
+const inChat = () => !$("chats").hidden || !$("chat").hidden;
+function goSolo() {
+  setSolo(true); gate = null; stopFrames(); askDone(); awake(false); toast("");
+  $("gate").hidden = $("bar").hidden = $("b-zoom").hidden = true; panels();
+  if (!inChat()) chat.list(); else if (!$("chat").hidden && chat.last.name) chat.head(chat.last);
+}
 function showGate(kind, error) {
+  setSolo(false);
   const g = GATES[kind], changed = gate !== kind;
   gate = kind; stopFrames(); closeKeyboard(); closeSheets(); askDone(); toast("");
   $("gate").hidden = false; $("bar").hidden = $("b-zoom").hidden = true; panels(); awake(false);
@@ -68,17 +82,18 @@ function showGate(kind, error) {
   $("gate-field").hidden = !g.pw; $("gate-keep").hidden = kind !== "login"; if (changed) $("gate-pw").value = "";
   $("gate-pw").autocomplete = kind === "login" ? "current-password" : "off";
   $("gate-go").hidden = !g.go; $("gate-go").textContent = g.go || ""; $("gate-go").disabled = false;
-  $("gate-err").hidden = !error; $("gate-err").textContent = error || "";
+  $("gate-claude").hidden = kind !== "locked"; $("gate-err").hidden = !error; $("gate-err").textContent = error || "";
 }
 const WHY = {
   touched: "Có người chạm chuột hoặc bàn phím ở máy, nên máy đã khoá lại. ",
   desk: "Màn hình ở bàn vừa bật lên, nên máy đã khoá lại. ",
 };
 function showLocked(st) {
+  claudeOk = st.claude; if (claudeOk && inChat()) return goSolo();    // đang đọc chat thì cứ đọc tiếp
   Object.assign(GATES.locked, {
     pw: !st.trusted, go: st.trusted ? "Điều khiển tiếp" : st.can_hide ? "Mở trên điện thoại" : "Mở khoá",
     text: (WHY[st.reason] || "") + (st.trusted ? "" : "Nhập mật khẩu bạn dùng để đăng nhập Ubuntu. ")
-      + (auto(st) ? "Điện thoại tự dùng tiếp khi không ai chạm vào máy trong vài giây." : st.can_hide ? "Màn hình ở bàn sẽ tắt, chỉ điện thoại thấy." : "Màn hình ở bàn cũng sẽ mở theo."),
+      + (auto(st) ? "Điện thoại tự dùng tiếp khi không ai chạm vào máy trong vài giây." : st.can_hide ? "Màn hình ở bàn sẽ tắt, chỉ điện thoại thấy." : "Mở khoá thì màn hình ở bàn cũng mở theo. Chỉ dùng Claude thì máy vẫn khoá."),
   });
   showGate("locked"); if (auto(st)) resumeSoon();
 }
@@ -115,6 +130,14 @@ $("gate-form").addEventListener("submit", async (e) => {
   }
 });
 
+$("gate-claude").addEventListener("click", async () => {
+  const password = $("gate-pw").value, b = $("gate-claude");
+  if (!claudeOk && !password) { showGate("locked", "Nhập mật khẩu Ubuntu trước, rồi bấm lại nút này."); return $("gate-pw").focus(); }
+  b.disabled = true; showPw(false);
+  try { if (!claudeOk) await api("claude", { password }); claudeOk = true; $("gate-pw").value = ""; $("gate-pw").blur(); goSolo(); }
+  catch (err) { if (err.status === 401) showGate("login"); else showGate("locked", say(err)); } finally { b.disabled = false; }
+});
+
 async function connect(want) {
   try {
     let st = await api("state");
@@ -124,7 +147,7 @@ async function connect(want) {
     if (st.hidden && !hiding) toast("Màn hình ở bàn đã tắt, chỉ điện thoại thấy");
     $("m-hide").hidden = !st.can_hide; $("m-lock").textContent = st.can_hide ? "Khoá hẳn máy" : "Khoá máy";
     hiding = st.hidden; $("m-hide").textContent = hiding ? "Mở lại màn hình ở bàn" : "Khoá máy, vẫn dùng từ điện thoại";
-    gate = null; $("gate").hidden = true; $("bar").hidden = $("b-zoom").hidden = false; panels(); awake(true);
+    setSolo(false); gate = null; $("gate").hidden = true; $("bar").hidden = $("b-zoom").hidden = false; panels(); awake(true);
     startFrames(); if (sound.on) sound.run();
     if (store.get("daxem", "0") !== "2") openSheet("help");
   } catch (err) { handle(err); }
@@ -266,6 +289,7 @@ async function ended(reason) {
   try { const st = await api("state"); if (st.locked) showLocked(st); else showGate("closed"); } catch (err) { handle(err); }
 }
 document.addEventListener("visibilitychange", () => {
+  if (solo) return;     // chat tự nối lại
   if (gate) { if (!document.hidden && ["offline", "error", "locked"].includes(gate) && !$("gate-pw").value) connect(); return; }
   if (document.hidden) stopFrames(); else connect();
 });
@@ -536,7 +560,7 @@ async function awake(on) {
   catch { /* pin yếu hoặc Safari cũ: cứ để iPhone tự tắt như thường */ }
   waking = false; if (gate) awake(false);
 }
-document.addEventListener("touchend", () => { if (!gate) awake(true); }, { capture: true, passive: true });
+document.addEventListener("touchend", () => { if (!gate && !solo) awake(true); }, { capture: true, passive: true });
 document.addEventListener("gesturestart", (e) => e.preventDefault());
 
 // ---------- Gõ chữ ----------
@@ -825,6 +849,7 @@ Object.assign(chat, {
       if (res.ok) return body;
       if (res.status === 401) { showGate("login"); return null; }
       note(where, body.error || "Máy Ubuntu trả lời lỗi.");
+      if (res.status === 409 && solo) { claudeOk = false; connect(); }    // công cụ vừa khởi động lại nên phải nhập lại mật khẩu
     } catch { if (this.ctl !== ctl) return null; note(where, "Đang nối lại…"); }
     await sleep(1500); return null;
   },
@@ -910,11 +935,16 @@ Object.assign(chat, {
     if (!quiet) {
       $("h-chat").textContent = c.name;
       $("c-state").replaceChildren(pill(c.state), c.state === "run" ? `${c.doing || "Đang suy nghĩ"}, ${lasted(Math.max(0, c.now - c.since))}`
-        : c.state === "wait" && c.where !== "phone" ? "Chat này đang mở trong VS Code" : c.folder);
+        : c.state === "wait" && c.where !== "phone" ? `Chat này đang mở trong VS Code${solo ? ". Mở khoá máy để trả lời" : ""}` : c.folder);
     }
     this.name = $("h-chat").textContent; const far = c.state === "wait" && c.where !== "phone";
-    $("c-send").hidden = $("c-mode").hidden = $("c-model").hidden = far; $("c-far").hidden = !far;
-    $("c-show").hidden = far || !this.id || (c.where === "phone" && c.state !== "done") || c.where === "other";
+    $("c-send").hidden = $("c-mode").hidden = $("c-model").hidden = far; $("c-far").hidden = !far || solo;
+    $("c-show").hidden = far || solo || !this.id || c.where === "other";
+    // Tab ở VS Code đứng yên trong lúc điện thoại giữ chat: phải nói ra, kẻo tưởng tin nhắn không tới.
+    $("c-held").hidden = c.where !== "phone";
+    $("c-held").textContent = solo ? "Đang ở điện thoại. Mở khoá máy mới đưa về VS Code được."
+      : c.state === "wait" ? "Đang ở điện thoại. Bấm VS Code để đưa về và từ chối việc này."
+      : "Đang ở điện thoại, VS Code chưa hiện tin mới. " + (c.state === "run" ? "Xong mới đưa về được." : "Bấm VS Code để đưa về.");
     if (c.state !== "wait") $("c-text").placeholder = c.state === "run" ? "Nhắn thêm" : "Nhắn Claude";
     this.drawGo(); if (!quiet) this.drawPicks();
     if (c.where === "phone" && c.live?.ready && !this.options.commands.length && !this.loading) { this.loading = true; this.loadOptions(this.ctl).finally(() => { this.loading = false; }); }
@@ -1021,6 +1051,8 @@ Object.assign(chat, {
   },
   /** Đưa tab ra trước rồi cho nhìn màn hình thật. Chỉ gõ sau khi người dùng thấy đúng chat và bấm đồng ý. */
   async bring(act) {
+    if (solo) return toast("Chat này đang chạy trong VS Code. Muốn nhắn hoặc dừng thì mở khoá máy trước.");
+    if (this.last.where === "phone" && this.last.state === "run") return toast("Claude đang chạy. Chờ xong, hoặc bấm Dừng rồi thử lại.");
     const id = this.id, name = this.name; closeSheets(); toast("Đang mở chat trong VS Code…", true);
     try {
       const { monitor: at, many } = await api("chat_open", { id }); if (gate) return;

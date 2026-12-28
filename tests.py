@@ -242,6 +242,52 @@ class RelockTest(unittest.TestCase):
         self.assertNotIn("lock", self.d.calls)
 
 
+class LockedClaudeTest(unittest.TestCase):
+    """Dùng Claude khi máy khoá: chỉ điện thoại đã nhập mật khẩu Ubuntu, và chỉ phần chat."""
+    SCREEN = {"get_copied", "get_sound", "get_files", "get_download", "post_upload", "post_command", "post_run",
+              "post_chat_open", "post_chat_send", "post_chat_stop"}
+    CHAT = {"get_chats", "get_chat", "get_chat_step", "get_chat_options", "post_chat_new", "post_chat_say",
+            "post_chat_answer", "post_chat_halt", "post_chat_set"}
+
+    def setUp(self):
+        self.d = FakeDesktop()
+        self.d.running, self.d.is_locked, self.d.reason = False, True, "locked"
+        self.app = server.App(self.d, None)
+        self.h = server.Handler.__new__(server.Handler)
+        self.h.app, self.h.client_address, self.sent = self.app, ("127.0.0.1", 1), []
+        self.h.token = lambda: "dt"
+        self.h.reply = lambda code, body=b"", *a, **k: self.sent.append((code, body))
+        old, auth.check_ubuntu_password = auth.check_ubuntu_password, lambda pw: pw == "dung"
+        self.addCleanup(setattr, auth, "check_ubuntu_password", old)
+
+    def refused(self, name):
+        try:
+            getattr(self.h, name)({})
+        except server.DesktopError:
+            return True
+        except Exception:
+            pass                    # qua được cửa rồi mới lỗi vì yêu cầu trống
+        return False
+
+    def test_only_chats_open_and_only_after_the_password(self):
+        self.assertTrue(all(self.refused(n) for n in self.SCREEN | self.CHAT))
+        self.h.post_claude({"password": "sai"})
+        self.assertEqual((self.sent[-1][0], self.app.claude_ok), (403, set()))
+        self.h.post_claude({"password": "dung"})
+        self.assertEqual(self.app.claude_ok, {"dt"})
+        self.assertEqual([n for n in self.CHAT if self.refused(n)], [])
+        self.assertEqual([n for n in self.SCREEN if not self.refused(n)], [])
+        self.assertTrue(self.d.is_locked)
+        self.h.token = lambda: "may-khac"
+        self.assertTrue(all(self.refused(n) for n in self.CHAT))
+
+    def test_too_many_wrong_passwords(self):
+        for _ in range(5):
+            self.h.post_claude({"password": "sai"})
+        self.h.post_claude({"password": "dung"})
+        self.assertEqual((self.sent[-1][0], self.app.claude_ok), (429, set()))
+
+
 APPS = {"google chrome": ("google-chrome.desktop", "Google Chrome"), "terminal": ("term.desktop", "Terminal"),
         "files": ("nautilus.desktop", "Files"), "settings": ("settings.desktop", "Settings"),
         "visual studio code": ("code.desktop", "Visual Studio Code"), "disks": ("disks.desktop", "Disks")}
@@ -672,6 +718,30 @@ class AgentTest(ChatHelp):
         self.session(self.A, "idle")
         self.agents.tidy()
         self.until(lambda: r.ended)
+
+    def test_going_back_to_vs_code_refuses_what_is_waiting(self):
+        for word in ("chay", "hoi"):
+            r = self.start(word)
+            self.until(lambda: r.asks)
+            self.agents.release(self.A)
+            self.assertTrue(r.ended)
+            got = json.loads(r.texts[-1]["t"].removeprefix("tra loi "))
+            self.assertEqual((got["behavior"], got["interrupt"]), ("deny", True))
+            self.assertIsNone(self.agents.get(self.A))
+
+    def test_running_work_is_not_cut_by_going_back(self):
+        r = self.start("lau")
+        self.until(lambda: r.state == "run")
+        with self.assertRaises(chats.ChatError):
+            self.agents.release(self.A)
+        r.halt()
+        self.until(lambda: r.state == "done")
+        r = self.start("chay")
+        self.until(lambda: r.asks)
+        r.tasks = ["việc nền"]                         # còn việc nền thì giữ nguyên, kể cả câu đang hỏi
+        with self.assertRaises(chats.ChatError):
+            self.agents.release(self.A)
+        self.assertEqual((list(r.asks), r.ended), (["q1"], False))
 
     def test_new_chat(self):
         with self.assertRaises(chats.ChatError):
