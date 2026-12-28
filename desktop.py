@@ -38,6 +38,8 @@ read -r x && [ "$x" = ok ] || loginctl lock-session "$1" """
 MAX_COPIED = 200_000
 MAX_TYPED = 60  # đoạn dài hơn thì dán thay vì gõ từng phím
 
+VSCODE = "stud code"
+
 
 class DesktopError(Exception):
     """Lỗi có thể đưa thẳng cho người dùng đọc."""
@@ -585,6 +587,25 @@ class Desktop:
                 self._combo([], "Enter" if c == "\n" else c)
         elif text:
             self._paste(text)
+
+    def bring_vscode(self):
+        """Đưa VS Code ra trước mọi cửa sổ, bằng ô tìm kiếm của GNOME như người ngồi tại máy.
+
+        GNOME không cho chương trình tự đẩy cửa sổ của mình lên. VSCODE là chữ mà bộ gõ tiếng Việt không biến thành
+        chữ khác, và chỉ khớp với VS Code. Máy có thêm ứng dụng cũng khớp thì thôi, kẻo mở nhầm.
+        """
+        found = [i for group in Gio.DesktopAppInfo.search(VSCODE) for i in group
+                 if (app := Gio.DesktopAppInfo.new(i)) and app.should_show()]
+        if found != ["code.desktop"]:
+            log.warning("tìm VS Code ra %s, nên không tự đưa cửa sổ ra trước", found)
+            return
+        self.input([["k", [], "super"]])
+        time.sleep(0.45)
+        with self.input_lock:
+            for c in VSCODE:
+                self._combo([], c)
+        time.sleep(0.6)
+        self.input([["k", [], "Enter"]])
 
     def copied_text(self):
         """Chữ đang được sao chép trên máy Ubuntu; chuỗi rỗng nếu không có chữ."""

@@ -33,6 +33,7 @@ function toast(text, stay) {
   clearTimeout(toastTimer); if (!stay) toastTimer = setTimeout(() => { $("toast").hidden = true; }, 2500);
 }
 
+const chat = { ctl: null, /** Ngừng theo dõi chat đang xem. */ leave() { this.ctl?.abort(); this.ctl = null; } };
 const voice = {
   rec: null, start: null,
   /** Ngừng nghe mà không gửi gì. */
@@ -40,12 +41,12 @@ const voice = {
 };
 
 // ---------- Tấm trượt ----------
-const SHEETS = ["menu", "files", "text", "voice", "pass", "help"];
+const SHEETS = ["menu", "files", "text", "voice", "chats", "chat", "pass", "help"];
 function openSheet(id) {
-  closeKeyboard(); for (const s of SHEETS) $(s).hidden = s !== id;
+  closeKeyboard(); chat.leave(); for (const s of SHEETS) $(s).hidden = s !== id;
   $("b-more").setAttribute("aria-expanded", id === "menu");
 }
-function closeSheets() { voice.hush(); for (const s of SHEETS) $(s).hidden = true; $("b-more").setAttribute("aria-expanded", "false"); }
+function closeSheets() { voice.hush(); chat.leave(); for (const s of SHEETS) $(s).hidden = true; $("b-more").setAttribute("aria-expanded", "false"); }
 for (const s of SHEETS) $(s).addEventListener("click", (e) => { if (e.target === $(s)) closeSheets(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
 
@@ -61,7 +62,7 @@ const GATES = {
 let gate = "wait";
 function showGate(kind, error) {
   const g = GATES[kind], changed = gate !== kind;
-  gate = kind; stopFrames(); closeKeyboard(); closeSheets(); toast("");
+  gate = kind; stopFrames(); closeKeyboard(); closeSheets(); askDone(); toast("");
   $("gate").hidden = false; $("bar").hidden = $("b-zoom").hidden = true; panels(); awake(false);
   $("gate-title").textContent = g.title || "Máy Ubuntu"; $("gate-text").textContent = g.text; showPw(false);
   $("gate-field").hidden = !g.pw; $("gate-keep").hidden = kind !== "login"; if (changed) $("gate-pw").value = "";
@@ -623,7 +624,7 @@ for (const [label, mods, key] of KEYROW) {
 function panels() {
   const type = typing(), up = tall.matches;
   $("keys").hidden = !!gate || !(keysOpen || type); $("keys").classList.toggle("all", up && !type);
-  $("pad").hidden = !!gate || !up || !padTall || type || keysOpen;
+  $("pad").hidden = !!gate || !up || !padTall || type || keysOpen || !$("ask").hidden;
   $("b-keys").setAttribute("aria-pressed", keysOpen && !(up && type));
   $("b-mode").setAttribute("aria-pressed", up ? !$("pad").hidden : padWide);
   if (view.w) place();
@@ -764,6 +765,193 @@ $("v-type").addEventListener("click", () => {
   const text = $("v-text").value.trim(); if (!text) return vNote("Nói hoặc gõ chữ trước đã.");
   voice.hush(); send(["t", text]); $("v-text").value = ""; closeSheets(); toast("Đã gõ vào Ubuntu");
 });
+
+// ---------- Chat Claude Code ----------
+const STATE = { run: "Đang chạy", wait: "Chờ bạn trả lời", done: "Đã xong", cut: "Dừng giữa chừng", new: "Vừa xong" };
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const pill = (state) => el("span", "st " + state, STATE[state]);
+function ago(now, at) {
+  const s = Math.max(0, now - at), n = (v, u) => `${Math.round(v)} ${u}`;
+  return s < 60 ? "vài giây trước" : s < 3600 ? n(s / 60, "phút trước") : s < 86400 ? n(s / 3600, "giờ trước") : n(s / 86400, "ngày trước");
+}
+const lasted = (s) => (s < 60 ? `${Math.max(1, s)} giây` : s < 3600 ? `${Math.floor(s / 60)} phút` : `${Math.floor(s / 3600)} giờ ${Math.floor((s % 3600) / 60)} phút`);
+Object.assign(chat, {
+  rows: [], mark: "", id: null, drafts: new Map(), was: null, unseen: new Set(),
+  /** Nhận danh sách mới: báo chat vừa xong hoặc đang chờ, kể cả khi đang xem màn hình. */
+  news(got) {
+    this.rows = got.chats; this.mark = got.mark; this.now = got.now;
+    const before = this.was; this.was = new Map(got.chats.map((c) => [c.id, c.state]));
+    for (const c of got.chats) {
+      const old = before?.get(c.id);
+      if (c.state === "run" || c.id === this.watching()) this.unseen.delete(c.id);
+      else if (c.open && old && old !== c.state && (old === "run" || c.state === "wait")) {
+        this.unseen.add(c.id); toast(c.state === "wait" ? `${c.name}: đang chờ bạn trả lời` : `${c.name}: đã xong`);
+      }
+    }
+    const n = got.chats.filter((c) => c.state === "wait" || this.unseen.has(c.id)).length;
+    $("b-chat-n").textContent = n; $("b-chat-n").hidden = !n;
+    $("b-chat").setAttribute("aria-label", n ? `Claude, ${n} chat cần xem` : "Claude");
+  },
+  watching() { return $("chat").hidden ? null : this.id; },
+  drawList() {
+    const part = (title, rows) => (rows.length ? [el("h3", "", title), ...rows.map((c) => this.row(c))] : []);
+    const top = $("c-list").scrollTop;
+    $("c-list").replaceChildren(...part("Đang mở", this.rows.filter((c) => c.open)), ...part("Đã đóng gần đây", this.rows.filter((c) => !c.open)));
+    $("c-list").scrollTop = top;
+    const run = this.rows.filter((c) => c.state === "run").length, wait = this.rows.filter((c) => c.state === "wait").length;
+    note("c-note", !this.rows.length ? "Chưa có chat Claude Code nào trên máy này."
+      : [run ? `${run} chat đang chạy` : "Không có chat nào đang chạy", wait ? `${wait} chat chờ bạn trả lời` : ""].filter(Boolean).join(", "));
+  },
+  row(c) {
+    const b = el("button"), said = c.state === "run" && c.doing ? c.doing : c.say;
+    b.append(el("b", "", c.name), pill(c.open && this.unseen.has(c.id) && c.state === "done" ? "new" : c.state),
+      el("small", "", `${c.folder}, ${c.state === "run" ? "chạy được " + lasted(this.now - c.since) : ago(this.now, c.at)}`));
+    if (said) b.append(el("span", "say", said));
+    b.addEventListener("click", () => this.open(c.id)); return b;
+  },
+  /** Đang mở danh sách thì máy báo ngay khi có thay đổi. */
+  async list() {
+    openSheet("chats"); this.drawList(); if (!this.rows.length) note("c-note", "Đang tìm các chat…");
+    const ctl = this.ctl = new AbortController(); let mark = "";
+    while (this.ctl === ctl) {
+      const got = await this.ask(ctl, `chats?wait=1&mark=${mark}`, "c-note"); if (!got) continue;
+      mark = got.mark; this.news(got); this.drawList();
+    }
+  },
+  async ask(ctl, path, where) {
+    try {
+      const res = await fetch("/api/" + path, { signal: ctl.signal }), body = await res.json().catch(() => ({}));
+      if (this.ctl !== ctl) return null;
+      if (res.ok) return body;
+      if (res.status === 401) { showGate("login"); return null; }
+      note(where, body.error || "Máy Ubuntu trả lời lỗi.");
+    } catch { if (this.ctl !== ctl) return null; note(where, "Đang nối lại…"); }
+    await sleep(1500); return null;
+  },
+  async open(id) {
+    openSheet("chat"); this.id = id; this.unseen.delete(id);
+    const row = this.rows.find((c) => c.id === id), box = $("c-log"); box.replaceChildren();
+    $("h-chat").textContent = row?.name || ""; $("c-state").textContent = "Đang đọc…";
+    $("c-text").value = this.drafts.get(id) || ""; grow(); this.head({ state: row?.state || "done", open: row?.open }, true);
+    const ctl = this.ctl = new AbortController(); let have = 0, mark = "", steps = null;
+    while (this.ctl === ctl) {
+      const got = await this.ask(ctl, `chat?id=${id}&have=${have}&mark=${encodeURIComponent(mark)}`, "c-state"); if (!got) continue;
+      const low = !have || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+      if (got.size - got.items.length !== have) { box.replaceChildren(); steps = null; }
+      if (!box.childElementCount && got.cut) box.append(el("p", "note", "Phần cũ hơn chỉ xem được trên máy"));
+      for (const i of got.items) {
+        if (i.k !== "do") { steps = null; box.append(bubble(i)); continue; }
+        if (!steps) { steps = el("details"); steps.append(el("summary"), el("ul")); box.append(steps); }
+        steps.lastChild.append(el("li", "", i.t));
+        const n = steps.lastChild.childElementCount; steps.firstChild.textContent = n === 1 ? i.t : `Đã làm ${n} việc`;
+      }
+      have = got.size; mark = got.mark; this.head(got);
+      if (low) box.scrollTop = box.scrollHeight;
+    }
+  },
+  head(c, quiet) {
+    if (!quiet) {
+      $("h-chat").textContent = c.name; $("c-state").replaceChildren(pill(c.state),
+        c.state === "run" ? (c.doing || "Đang suy nghĩ") : c.state === "wait" ? "Bấm Mở trên màn hình để trả lời trong VS Code" : c.folder);
+    }
+    this.name = $("h-chat").textContent; $("c-stop").hidden = c.state !== "run"; $("c-do").classList.toggle("one", c.state !== "run");
+    $("c-send").hidden = c.state === "wait"; $("c-show").classList.toggle("primary", c.state === "wait");
+  },
+  /** Đưa tab ra trước rồi cho nhìn màn hình thật. Chỉ gõ sau khi người dùng thấy đúng chat và bấm đồng ý. */
+  async bring(act) {
+    const id = this.id, name = this.name; closeSheets(); toast("Đang mở chat trong VS Code…", true);
+    try {
+      const { monitor: at, many } = await api("chat_open", { id }); if (gate) return;
+      if (at && at !== monitor && monitors.some((m) => m.id === at)) switchTo(at);
+      toast(""); askShow(id, name, act, many);
+    } catch (err) { if (!gate) { toast(""); this.open(id).catch(() => {}); note("c-state", say(err)); toast(say(err)); } }
+  },
+  /** Đang xem màn hình thì 3 giây hỏi một lần, để không giữ mất đường truyền của chuột và bàn phím. */
+  async watch() {
+    for (;;) {
+      await sleep(3000); if (gate || document.hidden || this.ctl) continue;
+      try { this.news(await api("chats?mark=" + this.mark)); } catch { /* phần nhận hình sẽ báo nếu mất kết nối */ }
+    }
+  },
+});
+let asking = null;
+const ASK = {
+  send: ["Gửi", "Đúng chat này thì bấm Gửi. Nếu ô nhắn chưa sáng, chạm vào ô đó trước."],
+  stop: ["Dừng Claude", "Đúng chat này thì bấm Dừng Claude."],
+  show: ["Xong", "Bạn trả lời ngay trên hình."],
+};
+function askShow(id, name, act, many) {
+  $("a-next").hidden = !many;
+  asking = { id, act }; const [yes, hint] = ASK[act];
+  $("a-what").textContent = name; $("a-hint").textContent = hint; $("a-yes").textContent = yes; $("a-yes").disabled = false;
+  $("a-text").textContent = chat.drafts.get(id) || ""; $("a-text").hidden = act !== "send"; $("ask").hidden = false; panels();
+}
+function askDone() { asking = null; $("ask").hidden = true; }
+// Nhiều cửa sổ VS Code: GNOME chỉ đưa cửa sổ dùng gần nhất ra trước, nên để người dùng tự lật tới đúng cái.
+$("a-next").addEventListener("click", () => send(["k", ["alt"], "`"]));
+$("a-no").addEventListener("click", () => { const { id } = asking; askDone(); panels(); chat.open(id); });
+$("a-yes").addEventListener("click", async () => {
+  const { id, act } = asking; if (act === "show") { askDone(); return panels(); }
+  $("a-yes").disabled = true; $("a-yes").textContent = act === "send" ? "Đang gửi…" : "Đang dừng…";
+  try {
+    const { ok } = act === "send" ? await api("chat_send", { id, text: chat.drafts.get(id) }) : await api("chat_stop", { id });
+    if (gate) return; askDone(); panels();
+    if (!ok) return toast(act === "send" ? "Chưa thấy chat nhận được. Nếu chữ đã nằm trong ô nhắn, bấm nút gửi trên hình." : "Claude vẫn đang chạy. Bấm nút dừng trên hình.", true);
+    if (act === "send") chat.drafts.delete(id);
+    chat.open(id);
+  } catch (err) { if (!gate) { askDone(); panels(); toast(say(err)); } }
+});
+/** Một mục trong chat. Chỉ dùng textContent nên nội dung chat không thể chèn mã vào trang. */
+function bubble(i) {
+  if (i.k === "note") return el("p", "note", i.t);
+  if (i.k === "me") return el("div", "me", i.t);
+  if (i.k === "ask") { const d = el("div", "ask"); d.append(el("b", "", i.t)); const u = el("ul"); for (const o of i.options) u.append(el("li", "", o)); d.append(u); return d; }
+  const d = el("div", "ai"); d.append(...rich(i.t)); return d;
+}
+/** Chữ đậm, mã và liên kết trong một dòng. */
+function inline(node, text) {
+  for (const p of text.split(/(`[^`\n]+`|\*\*[^\n]+?\*\*|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\/[^\s)<>]+)/)) {
+    if (!p) continue; const link = p.match(/^\[(.+)\]\((.+)\)$/) || (/^https?:/.test(p) && [p, p, p]);
+    if (/^`.+`$/.test(p)) node.append(el("code", "", p.slice(1, -1)));
+    else if (/^\*\*.+\*\*$/.test(p)) { const b = el("b"); inline(b, p.slice(2, -2)); node.append(b); }
+    else if (link && /^https?:/.test(link[2])) { const a = el("a", "", link[1]); a.href = link[2]; a.target = "_blank"; a.rel = "noopener noreferrer"; node.append(a); }
+    else node.append(link ? link[1] : p);
+  }
+  return node;
+}
+function rich(text) {
+  const out = [], lines = text.split("\n"); let para = [];
+  const flushPara = () => { if (para.length) out.push(inline(el("p"), para.join("\n"))); para = []; };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], m = l.match(/^\s*(?:[-*]|\d+\.)\s+(.*)/);
+    if (/^\s*```/.test(l)) {
+      flushPara(); const code = []; while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+      out.push(el("pre", "", code.join("\n")));
+    } else if (/^#{1,6} /.test(l)) { flushPara(); out.push(inline(el("h4"), l.replace(/^#+ /, ""))); }
+    else if (/^\s*\|.*\|\s*$/.test(l)) {
+      flushPara(); const t = el("table"), w = el("div", "wide"); let head = true; i--;
+      while (++i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
+        if (/^[\s|:-]+$/.test(lines[i])) { head = false; continue; }
+        const r = el("tr"); for (const c of lines[i].trim().slice(1, -1).split("|")) r.append(inline(el(head ? "th" : "td"), c.trim())); t.append(r); head = false;
+      }
+      i--; w.append(t); out.push(w);
+    } else if (m) {
+      flushPara(); let u = out[out.length - 1]; if (u?.tagName !== "UL") out.push(u = el("ul")); u.append(inline(el("li"), m[1]));
+    } else if (!l.trim()) flushPara(); else para.push(l);
+  }
+  flushPara(); return out;
+}
+function grow() { const t = $("c-text"); t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; }
+$("c-text").addEventListener("input", () => { chat.drafts.set(chat.id, $("c-text").value); grow(); });
+$("c-text").addEventListener("focus", () => document.body.classList.add("typing-chat"));
+$("c-text").addEventListener("blur", () => setTimeout(() => document.body.classList.remove("typing-chat"), 150));
+$("c-form").addEventListener("submit", (e) => { e.preventDefault(); if ($("c-text").value.trim()) { $("c-text").blur(); chat.bring("send"); } else $("c-text").focus(); });
+$("c-show").addEventListener("click", () => chat.bring("show"));
+$("c-stop").addEventListener("click", () => chat.bring("stop"));
+$("c-back").addEventListener("click", () => chat.list());
+$("c-close").addEventListener("click", closeSheets);
+$("b-chat").addEventListener("click", () => { askDone(); panels(); chat.list(); });
+chat.watch();
 
 // ---------- Đổi mật khẩu ----------
 const HINT = $("p-note").textContent;

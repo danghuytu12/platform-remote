@@ -23,7 +23,7 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 
 /* ---------- Màn hình Ubuntu và thanh điều khiển ---------- */
 #app { position: fixed; left: 0; right: 0; top: var(--vt); height: var(--vh); display: grid;
-  grid-template: "stage" 1fr "pad" auto "keys" auto "bar" auto / 100%; background: var(--red);
+  grid-template: "stage" 1fr "ask" auto "pad" auto "keys" auto "bar" auto / 100%; background: var(--red);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 #stage { grid-area: stage; min-height: 0; position: relative; overflow: hidden; touch-action: none; background: var(--black); }
 #screen { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
@@ -61,6 +61,9 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 #bar button:active { background: var(--red-press); }
 #bar [aria-pressed="true"], #bar [aria-expanded="true"] { background: var(--on); color: var(--black); }
 .typing #bar { padding-bottom: 4px; }
+#b-chat { position: relative; }
+#b-chat-n { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--on); color: var(--black); font: 700 12px/18px -apple-system, system-ui, sans-serif; text-align: center; }
 #mons { display: flex; align-items: center; gap: 2px; height: 24px; }
 #mons b { width: 16px; height: 12px; border: 1.8px solid currentColor; border-radius: 3px; }
 #mons b.on { background: currentColor; }
@@ -82,7 +85,7 @@ button[data-lock] { text-decoration: underline; text-decoration-thickness: 3px; 
 }
 /* iPhone xoay ngang: dồn nút sang phải để dành chiều cao cho màn hình. */
 @media (orientation: landscape) and (max-height: 500px) {
-  #app:not(.typing) { grid-template: "stage bar" 1fr "keys bar" auto / 1fr 76px; }
+  #app:not(.typing) { grid-template: "stage bar" 1fr "ask bar" auto "keys bar" auto / 1fr 76px; }
   #app:not(.typing) #bar { flex-direction: column; justify-content: center; padding: 4px 0; }
   #app:not(.typing) #bar button { flex: 0 1 60px; min-height: 40px; }
   .typing #bar { display: none; }
@@ -146,6 +149,45 @@ summary { min-height: 44px; display: flex; align-items: center; color: var(--dim
 #help-close { position: sticky; bottom: 0; box-shadow: 0 18px 0 14px var(--panel); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 18px; }
 dt { font-weight: 600; } dd { margin: 0; color: var(--dim); }
+
+/* ---------- Chat Claude Code ---------- */
+.panel.full { width: min(760px, 100%); height: 100%; display: flex; flex-direction: column; gap: 10px; border-radius: 0; overflow: hidden;
+  padding-top: max(12px, env(safe-area-inset-top)); }
+.full header { gap: 10px; flex: none; } .full > * { flex: none; }
+.full .grow { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#chat h2 { flex: 1; font-size: 19px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#c-list h3 { margin: 14px 0 4px; } #c-list h3:first-child { margin-top: 0; }
+#c-list button { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%; padding: 12px 2px; text-align: left;
+  background: none; border-radius: 0; border-top: 1px solid var(--key); }
+#c-list button:active { background: var(--key); }
+#c-list b { font-weight: 600; overflow-wrap: anywhere; } #c-list small { grid-column: 1 / -1; color: var(--dim); font-size: 14px; }
+#c-list .say { grid-column: 1 / -1; color: var(--dim); font-size: 15px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* Vàng: cần bạn. Viền trắng nhấp nháy: đang chạy. Xám: đã xong, đã xem. */
+.st { align-self: start; padding: 2px 9px; border-radius: 9px; font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--dim); background: var(--key); }
+.st.run { color: var(--text); background: none; box-shadow: inset 0 0 0 1.5px var(--text); }
+.st.run::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--text);
+  vertical-align: 1px; animation: beat 1.2s ease-in-out infinite; }
+.st.wait, .st.new { color: var(--black); background: var(--on); }
+@keyframes beat { 50% { opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { .st.run::before { animation: none; } }
+#c-state { font-size: 15px; overflow-wrap: anywhere; } #c-state .st { margin-right: 8px; }
+#c-log { padding-bottom: 8px; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+#c-log > * + * { margin-top: 12px; }
+#c-log .me { margin-left: 32px; padding: 10px 14px; border-radius: 14px; background: var(--key); white-space: pre-wrap; }
+#c-log .ai > * + * { margin-top: 8px; } #c-log .ai p { color: var(--text); white-space: pre-wrap; } #c-log h4 { font-size: 17px; }
+#c-log ul { margin: 0; padding-left: 20px; } #c-log li + li { margin-top: 4px; }
+#c-log a { color: inherit; text-underline-offset: 3px; }
+#c-log code { padding: 1px 5px; border-radius: 5px; background: var(--black); font: 14px/1.4 ui-monospace, Menlo, monospace; }
+#c-log pre { max-height: none; } #c-log .wide { overflow-x: auto; }
+#c-log table { border-collapse: collapse; font-size: 15px; } #c-log td, #c-log th { padding: 6px 10px; border: 1px solid var(--press); text-align: left; min-width: 90px; }
+#c-log .note { text-align: center; font-size: 14px; } #c-log .ask { padding: 12px 14px; border-radius: 14px; box-shadow: inset 0 0 0 2px var(--on); }
+#c-log details { color: var(--dim); font-size: 15px; } #c-log details li { overflow-wrap: anywhere; }
+#c-send { display: flex; gap: 8px; align-items: end; } #c-send textarea { flex: 1; min-height: 50px; max-height: 32vh; }
+.typing-chat #c-do { display: none; } #c-do.one { grid-template-columns: 1fr; }
+#ask { grid-area: ask; display: grid; gap: 8px; padding: 10px 12px; background: var(--panel); }
+#ask p { color: var(--dim); font-size: 15px; } #ask b { display: block; color: var(--text); font-size: 16px; }
+#a-text { padding: 8px 12px; border-radius: 10px; background: var(--key); max-height: 4.6em; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+#ask #a-text { color: var(--text); }
 
 /* ---------- Đăng nhập, mở khoá, mất kết nối ---------- */
 #gate { position: fixed; left: 0; right: 0; top: var(--vt); height: var(--vh); z-index: 9; display: grid; overflow-y: auto;

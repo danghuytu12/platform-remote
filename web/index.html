@@ -16,6 +16,8 @@
   <symbol id="i-keys" viewBox="0 0 24 24"><path d="M9 9h6v6H9zM9 9H6.5A2.5 2.5 0 1 1 9 6.5zM15 9V6.5A2.5 2.5 0 1 1 17.500 9zM15 15h2.500A2.500 2.500 0 1 1 15 17.500zM9 15v2.500A2.500 2.500 0 1 1 6.500 15z"/></symbol>
   <symbol id="i-pad" viewBox="0 0 24 24"><path d="M6 3.500 18.500 11l-5.700 1.400L10 18z"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20.500 11.500a7.500 7.500 0 0 1-11 6.600L4 19.500l1.400-4.900A7.500 7.500 0 1 1 20.500 11.500zM9.500 11.500h.01M13 11.500h.01M16.500 11.500h.01"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.500 5-7 7 7 7"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-in" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5M10.500 7.800v5.400M7.800 10.500h5.400"/></symbol>
   <symbol id="i-out" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5M7.800 10.500h5.400"/></symbol>
@@ -38,6 +40,13 @@
   </main>
   <button id="b-zoom" hidden aria-label="Phóng to"><svg><use href="#i-in"/></svg></button>
 
+  <section id="ask" aria-label="Gửi cho Claude" hidden>
+    <p><b id="a-what"></b><span id="a-hint"></span></p>
+    <p id="a-text"></p>
+    <button id="a-next" hidden>Đổi cửa sổ VS Code</button>
+    <div class="two"><button id="a-no">Quay lại</button><button id="a-yes" class="primary">Gửi</button></div>
+  </section>
+
   <section id="pad" aria-label="Bàn di" hidden>
     <div id="pad-area"><p id="pad-hint">Kéo để đưa con trỏ tới nơi, chạm để bấm</p></div>
     <div id="pad-roll" role="img" aria-label="Kéo lên xuống để cuộn trang"><svg><use href="#i-roll"/></svg><span>Cuộn</span></div>
@@ -47,10 +56,11 @@
   <div id="keys" hidden></div>
 
   <nav id="bar" hidden aria-label="Điều khiển">
-    <button id="b-kb" aria-pressed="false"><svg><use href="#i-kb"/></svg><span>Bàn phím</span></button>
-    <button id="b-keys" aria-pressed="false"><svg><use href="#i-keys"/></svg><span>Phím tắt</span></button>
+    <button id="b-kb" aria-pressed="false"><svg><use href="#i-kb"/></svg><span>Gõ chữ</span></button>
+    <button id="b-keys" aria-pressed="false"><svg><use href="#i-keys"/></svg><span>Phím</span></button>
     <button id="b-mode" aria-pressed="false"><svg><use href="#i-pad"/></svg><span>Bàn di</span></button>
     <button id="b-mon" hidden><i id="mons" aria-hidden="true"></i><span>Màn 1</span></button>
+    <button id="b-chat"><svg><use href="#i-chat"/></svg><span>Claude</span><i id="b-chat-n" hidden></i></button>
     <button id="b-voice"><svg><use href="#i-mic"/></svg><span>Nói</span></button>
     <button id="b-more" aria-expanded="false"><svg><use href="#i-more"/></svg><span>Thêm</span></button>
   </nav>
@@ -113,6 +123,23 @@
   <div class="two" id="v-send"><button type="button" id="v-type">Gõ chữ này vào Ubuntu</button><button class="primary" id="v-go">Thực hiện</button></div>
   <div class="two" id="v-yesno" hidden><button type="button" id="v-no">Không chạy</button><button type="button" class="primary" id="v-yes">Chạy</button></div>
   <button type="button" id="v-stop" hidden>Dừng lệnh</button>
+</form></div>
+
+<div id="chats" class="sheet" role="dialog" aria-labelledby="h-chats" hidden><div class="panel full">
+  <header><h2 id="h-chats">Chat Claude Code</h2><button id="c-close" class="x" aria-label="Đóng"><svg><use href="#i-x"/></svg></button></header>
+  <p id="c-note" role="status">Đang tìm các chat…</p>
+  <div id="c-list" class="grow"></div>
+</div></div>
+
+<div id="chat" class="sheet" role="dialog" aria-labelledby="h-chat" hidden><form class="panel full" id="c-form">
+  <header><button type="button" id="c-back" class="x" aria-label="Về danh sách chat"><svg><use href="#i-back"/></svg></button><h2 id="h-chat"></h2></header>
+  <p id="c-state" role="status"></p>
+  <div id="c-log" class="grow" tabindex="0" aria-label="Nội dung chat"></div>
+  <div id="c-send">
+    <textarea id="c-text" rows="1" aria-label="Nhắn cho Claude" placeholder="Nhắn cho Claude"></textarea>
+    <button class="primary" id="c-go">Gửi</button>
+  </div>
+  <div class="two" id="c-do"><button type="button" id="c-show">Mở trên màn hình</button><button type="button" id="c-stop">Dừng Claude</button></div>
 </form></div>
 
 <div id="pass" class="sheet" role="dialog" aria-labelledby="h-pass" hidden><form class="panel" id="p-form">

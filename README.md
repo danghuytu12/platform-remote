@@ -93,7 +93,7 @@ Bấm **Bàn di** để ẩn hoặc hiện bàn di.
 
 **Xoay ngang:** hình lớn nhất, không có ô bàn di riêng. Bấm **Bàn di** thì cả hình thành bàn di.
 
-**Phím tắt** có Esc, Tab, Ctrl, Alt, mũi tên... Bấm Ctrl rồi gõ `c` là Ctrl+C.
+**Gõ chữ** mở bàn phím iPhone. **Phím** có Esc, Tab, Ctrl, Alt, mũi tên... Bấm Ctrl rồi gõ `c` là Ctrl+C.
 
 **Ctrl, Shift, Alt kèm chuột:** bấm Ctrl một lần thì lần chạm kế tiếp là Ctrl+bấm chuột. Bấm Ctrl hai lần thì giữ luôn
 (tên phím được gạch chân), tiện để chọn nhiều tệp; bấm lần nữa để thả.
@@ -104,6 +104,23 @@ một bản đồ nhỏ hiện ra lúc bạn di chuyển, cho biết đang xem c
 **Khi mở bàn phím,** hình tự phóng to quanh con trỏ và hàng phím Esc, Tab, Ctrl... tự hiện. Đóng bàn phím thì hình trở lại như cũ.
 
 **Màn hình iPhone** không tự tắt khi đang dùng. Sau 5 phút không chạm thì iPhone tắt như bình thường.
+
+## Chat Claude Code
+
+Bấm **Claude** để xem các chat Claude Code trên máy. Con số vàng trên nút là số chat vừa xong hoặc đang chờ bạn mà bạn chưa xem.
+
+- **Danh sách:** chat nào đang chạy và chạy được bao lâu, chat nào chờ bạn trả lời, chat nào đã xong. Bên dưới là 20 chat đã đóng gần nhất.
+- **Đọc:** bấm vào một chat để đọc bạn đã hỏi gì, Claude trả lời gì và đang làm gì. Chữ mới tự hiện thêm sau mỗi đoạn Claude viết xong.
+- **Nhắn tiếp:** gõ rồi bấm **Gửi**. Máy đưa đúng tab trong VS Code ra trước và cho bạn nhìn màn hình thật. Đúng chat rồi thì bấm
+  **Gửi** lần nữa. Máy chỉ báo xong khi thấy chat đã nhận được tin. Chat đang chạy thì tin được xếp hàng.
+- **Dừng Claude:** cũng nhìn màn hình rồi bấm xác nhận.
+- **Chat đang hỏi bạn:** bấm **Mở trên màn hình** rồi chọn câu trả lời ngay trên hình.
+- **Mở nhiều cửa sổ VS Code:** nếu thấy cửa sổ khác thì bấm **Đổi cửa sổ VS Code** cho tới khi thấy đúng chat.
+
+Lần đầu, VS Code hỏi có cho Claude Code mở liên kết không. Đánh dấu vào ô "Do not ask me again" rồi bấm **Open** trên hình.
+
+Phần này chỉ dùng được khi máy đang mở khoá. Chat chạy trong cửa sổ lệnh thì đọc được nhưng không nhắn từ đây được.
+Nhắn tin sẽ thay nội dung đang sao chép trên máy Ubuntu.
 
 ## Ra lệnh bằng lời
 
@@ -172,9 +189,10 @@ Chức năng tắt màn hình ở bàn trong lúc dùng từ điện thoại đa
 - `desk.py`: biết có người chạm chuột hay bàn phím thật ở bàn.
 - `stream.py`: gửi hình liên tục và tự chỉnh độ nét theo mạng.
 - `commands.py`: hiểu yêu cầu bằng lời, hỏi Claude và chạy lệnh đã được đồng ý.
+- `chats.py`: đọc các chat Claude Code và mở đúng tab để nhắn tiếp.
 - `files.py`, `sound.py`: gửi và lấy tệp, âm thanh.
 - `auth.py`: mật khẩu và chống dò mật khẩu.
-- `tests.py`: tự kiểm tra phần mật khẩu, khoá máy, tệp và ra lệnh.
+- `tests.py`: tự kiểm tra phần mật khẩu, khoá máy, tệp, ra lệnh và chat.
 - `web/`: trang hiện trên iPhone.
 
 Mật khẩu (đã băm), danh sách điện thoại được nhớ (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`, ngoài thư mục này.

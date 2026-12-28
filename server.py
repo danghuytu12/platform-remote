@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,6 +31,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from gi.repository import GLib
 
 import auth
+import chats
 import commands
 import files
 import stream
@@ -84,6 +86,7 @@ class App:
         self.viewers = {}     # lần cuối mỗi iPhone điều khiển lúc máy đang mở
         self.trusted = set()  # iPhone đã nhập đúng mật khẩu Ubuntu trong lần đăng nhập này
         self.commander = commands.Commander(desktop, self.hide if HIDE_SCREENS else None, self.lock_now)
+        self.chats, self.chat_lock, self.chat_monitor = chats.Chats(), threading.Lock(), None
         self.flows = {}       # mỗi iPhone đang xem có một luồng hình
         self.turns = OrderedDict()   # thứ tự thao tác của mỗi trang đang mở
         self.turns_lock = threading.Lock()
@@ -234,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
         except DesktopError as e:
             self.error(409, str(e), reason=self.app.desktop.reason)
-        except (files.FileError, commands.CommandError) as e:
+        except (files.FileError, commands.CommandError, chats.ChatError) as e:
             self.error(400, str(e))
         except (ValueError, KeyError, TypeError, IndexError) as e:
             log.warning("yêu cầu không hợp lệ: %s", e)
@@ -429,6 +432,56 @@ class Handler(BaseHTTPRequestHandler):
     def post_cancel(self, data):
         self.app.commander.job(str(data["id"])).stop()
         self.reply(200, {"ok": True})
+
+    # --- Chat Claude Code ----------------------------------------------------
+    def get_chats(self, q):
+        self.need_screen()
+        seconds = 20 if q.get("wait") else 0
+        self.reply(200, self.app.chats.wait_listing(q.get("mark", [""])[0], seconds))
+
+    def get_chat(self, q):
+        self.need_screen()
+        self.reply(200, self.app.chats.read(q["id"][0], int(q.get("have", ["0"])[0]), q.get("mark", [""])[0]))
+
+    def post_chat_open(self, data):
+        """Đưa đúng tab ra trước. Chưa gõ gì: người dùng nhìn hình rồi mới quyết định gửi."""
+        self.need_screen()
+        chat = str(data["id"])
+        with self.app.chat_lock:
+            # Hai việc mỗi việc hơn một giây, làm cùng lúc cho nhanh.
+            with ThreadPoolExecutor(1) as other:
+                raising = other.submit(self.app.desktop.bring_vscode)
+                many = self.app.chats.bring(chat)
+                raising.result()
+        self.reply(200, {"monitor": self.app.chat_monitor, "many": many})
+
+    def post_chat_send(self, data):
+        self.need_screen()
+        chat, text, d = str(data["id"]), str(data["text"]).strip(), self.app.desktop
+        if not text:
+            raise chats.ChatError("Chưa có chữ nào để gửi.")
+        with self.app.chat_lock:
+            before = self.app.chats.log(chat).received
+            # Gọi lại lần nữa khi tab đã hiện: ô nhắn tự nhận chữ, và chắc chắn là đúng tab.
+            self.app.chats.bring(chat)
+            time.sleep(0.3)
+            d.input([["p", text]])
+            time.sleep(0.4)           # VS Code nhận chữ dán chậm hơn các ứng dụng khác
+            d.input([["k", [], "Enter"]])
+            ok = self.app.chats.arrived(chat, before)
+        if ok:
+            self.app.chat_monitor = d.monitor
+        self.reply(200, {"ok": ok})
+
+    def post_chat_stop(self, data):
+        self.need_screen()
+        chat = str(data["id"])
+        with self.app.chat_lock:
+            self.app.chats.bring(chat)
+            time.sleep(0.3)
+            self.app.desktop.input([["k", [], "Escape"]])
+            ok = self.app.chats.stopped(chat)
+        self.reply(200, {"ok": ok})
 
     # --- Hình liên tục -----------------------------------------------------
     def get_stream(self, q):

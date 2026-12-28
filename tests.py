@@ -1,7 +1,9 @@
 #!/usr/bin/python3
 """Kiểm tra phần mật khẩu và khoá máy: ./tests.py (không đụng tới màn hình thật)."""
 import io
+import json
 import os
+import socket
 import stat
 import tempfile
 import threading
@@ -10,6 +12,7 @@ import unittest
 from pathlib import Path
 
 import auth
+import chats
 import commands
 import files
 import desk
@@ -394,6 +397,120 @@ class FlowTest(unittest.TestCase):
     def test_modes(self):
         for mode, level in (("net", 3), ("nhe", 0), ("la", 2)):
             self.assertEqual(stream.Flow(mode).level, level)
+
+
+class ChatTest(unittest.TestCase):
+    A, B = "aaaaaaaa-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name)
+        for d in ("sessions", "projects/-du-an", "projects/-tmp-x"):
+            (self.home / d).mkdir(parents=True)
+        self.calls = []
+        self.chats = chats.Chats(self.home)
+        self.chats._code = lambda *a: self.calls.append(a)
+
+    def put(self, chat, *rows, folder="-du-an", end="\n"):
+        with open(self.home / "projects" / folder / f"{chat}.jsonl", "a") as f:
+            f.write("".join(json.dumps({"cwd": self.tmp.name, "timestamp": "2026-12-28T01:00:00Z", **r}) + end for r in rows))
+
+    def session(self, chat, status, start=None, **more):
+        start = start or Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
+        (self.home / "sessions" / f"{os.getpid()}.json").write_text(json.dumps(
+            {"pid": os.getpid(), "sessionId": chat, "procStart": start, "status": status, "entrypoint": "claude-vscode", **more}))
+
+    @staticmethod
+    def me(text, **more):
+        return {"type": "user", "message": {"content": [{"type": "text", "text": text}]}, **more}
+
+    @staticmethod
+    def ai(text, stop="end_turn"):
+        return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}], "stop_reason": stop}}
+
+    def items(self, chat):
+        return [(i["k"], i["t"]) for i in self.chats.read(chat, 0, "")["items"]]
+
+    def test_state_of_open_and_closed_chats(self):
+        self.put(self.A, self.me("sửa"), self.ai("đang sửa", "tool_use"))
+        self.put(self.B, self.me("hỏi"), self.ai("xong"))
+        for status, want in (("busy", "run"), ("waiting", "wait"), ("idle", "done")):
+            self.session(self.A, status)
+            self.assertEqual([(r["id"], r["open"], r["state"]) for r in self.chats.listing()],
+                             [(self.A, True, want), (self.B, False, "done")])
+        self.session(self.A, "busy", start="1")       # số tiến trình cũ nay là của chương trình khác
+        self.assertEqual({r["id"]: r["state"] for r in self.chats.listing()}, {self.A: "cut", self.B: "done"})
+
+    def test_automatic_chats_are_left_out(self):
+        self.put(self.A, self.me("x"), self.ai("y"), folder="-tmp-x")
+        self.assertEqual(self.chats.listing(), [])
+
+    def test_only_what_people_wrote(self):
+        self.put(self.A, self.me("<ide_opened_file>a.py</ide_opened_file>\nlàm đi"), self.me("nội bộ", isMeta=True),
+                 self.me("<task-notification>x</task-notification>", origin={"kind": "task-notification"}),
+                 self.me("việc phụ", isSidechain=True), self.ai("rồi"))
+        self.assertEqual(self.items(self.A), [("me", "làm đi"), ("ai", "rồi")])
+
+    def test_half_written_line_waits(self):
+        self.put(self.A, self.me("một"))
+        self.assertEqual(self.items(self.A), [("me", "một")])
+        self.put(self.A, self.ai("hai"), end="")
+        self.assertEqual(self.items(self.A), [("me", "một")])
+        with open(self.home / "projects/-du-an" / f"{self.A}.jsonl", "a") as f:
+            f.write("\nkhông phải json\n")
+        self.put(self.A, self.me("ba"))
+        self.assertEqual(self.items(self.A), [("me", "một"), ("ai", "hai"), ("me", "ba")])
+
+    def test_waiting_returns_as_soon_as_there_is_news(self):
+        self.put(self.A, self.me("một"))
+        first = self.chats.read(self.A, 0, "")
+        threading.Timer(0.3, lambda: self.put(self.A, self.ai("hai"))).start()
+        t = time.monotonic()
+        got = self.chats.read(self.A, first["size"], first["mark"], seconds=5)
+        self.assertLess(time.monotonic() - t, 1.5)
+        self.assertEqual([i["t"] for i in got["items"]], ["hai"])
+
+    def test_queued_message_counts_as_received(self):
+        self.put(self.A, self.me("một"))
+        before = self.chats.log(self.A).received
+        self.assertFalse(self.chats.arrived(self.A, before, seconds=0.2))
+        self.put(self.A, {"type": "queue-operation", "operation": "enqueue"})
+        self.assertTrue(self.chats.arrived(self.A, before, seconds=0.2))
+
+    def test_bad_ids_are_refused(self):
+        for bad in ("", "../../etc/passwd", self.A + "/..", self.A):
+            with self.assertRaises(chats.ChatError):
+                self.chats.read(bad, 0, "")
+
+    def test_opens_the_right_window(self):
+        self.put(self.A, self.me("một"))
+        link = f"vscode://anthropic.claude-code/open?session={self.A}"
+        self.chats.windows = lambda: [([self.tmp.name], None)]
+        self.assertFalse(self.chats.bring(self.A))
+        self.chats.windows = lambda: [(["/noi/khac"], 1), ([self.tmp.name], 2)]
+        self.assertTrue(self.chats.bring(self.A))
+        self.assertEqual(self.calls, [("--open-url", link), ("--open-url", link + "&windowId=2")])
+        self.chats.windows = lambda: [(["/noi/khac"], 1), ([self.tmp.name], None)]
+        with self.assertRaises(chats.ChatError):       # không chắc cửa sổ nào thì không đoán
+            self.chats.bring(self.A)
+        self.session(self.A, "idle", entrypoint="cli")
+        with self.assertRaises(chats.ChatError):
+            self.chats.bring(self.A)
+
+    def test_window_that_holds_an_open_chat(self):
+        self.put(self.A, self.me("một"))
+        self.session(self.A, "idle")
+        self.chats.numbers = lambda: {os.getppid(): 3}
+        self.chats.bring(self.A)
+        self.assertTrue(self.calls[0][1].endswith("&windowId=3"))
+
+    def test_who_listens(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            self.assertTrue(chats.listens(os.getpid(), s.getsockname()[1]))
+            self.assertFalse(chats.listens(os.getppid(), s.getsockname()[1]))
 
 
 class CertTest(unittest.TestCase):
