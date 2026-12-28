@@ -95,7 +95,7 @@ Không dùng được micro thì gõ vào ô, hoặc bấm biểu tượng micro
 
 - "Mở Chrome", "mở YouTube", "vào trang vnexpress.net", "tìm thời tiết Hà Nội trên Google"
 - "Tăng âm lượng", "âm lượng 30", "tắt tiếng"
-- "Chụp màn hình" (lưu vào thư mục Ảnh), "khoá máy", "máy còn bao nhiêu dung lượng"
+- "Chụp màn hình" (lưu vào thư mục Ảnh), "khoá máy", "khoá hẳn máy", "máy còn bao nhiêu dung lượng"
 - "Gõ chào bạn" để gõ chữ vào Ubuntu. Hoặc nói câu bất kỳ rồi bấm **Gõ chữ này vào Ubuntu** khi máy còn đang nghe.
 
 **Việc khác, máy hỏi lại trước khi làm:** ví dụ "tìm các tệp PDF tải về tuần này", "nén thư mục Tài liệu", "chương trình nào
@@ -108,6 +108,20 @@ cửa sổ cũng luôn hỏi lại.
 - **Dữ liệu đi đâu:** tiếng nói có thể được gửi tới Apple để chuyển thành chữ. Với việc không quen thuộc, câu bạn nói, đường dẫn
   thư mục cá nhân và tối đa 3 yêu cầu gần nhất kèm lệnh được gửi tới Claude. Kết quả chạy lệnh và nội dung tệp thì không gửi.
 - Phần này dùng tài khoản Claude Code đang đăng nhập trên máy Ubuntu và tính vào hạn mức của tài khoản đó.
+
+## Khoá máy mà vẫn dùng từ điện thoại
+
+- **Đang xem trên điện thoại:** chọn **Thêm → Khoá máy, vẫn dùng từ điện thoại**, hoặc nói "khoá máy". Màn hình ở bàn tắt,
+  điện thoại vẫn xem, điều khiển và chuyển giữa các màn như thường.
+- **Máy đã khoá sẵn:** mở trang trên điện thoại, nhập mật khẩu Ubuntu một lần. Màn hình ở bàn vẫn tắt. Những lần khoá sau,
+  chỉ cần bấm **Điều khiển tiếp**, cho tới khi bạn đăng nhập lại vào công cụ.
+- **Có người chạm chuột hay bàn phím ở bàn:** máy khoá thật ngay, và họ chỉ thấy màn hình khoá. Điện thoại dừng xem cho tới
+  khi bạn bấm tiếp.
+- **Thêm → Mở lại màn hình ở bàn:** bật màn hình lên và không khoá.
+- **Thêm → Khoá hẳn máy**, hoặc nói "khoá hẳn máy": khoá cả với điện thoại.
+
+Ubuntu chặn mọi điều khiển từ xa khi máy khoá thật. Vì vậy trong lúc bạn dùng từ điện thoại, máy chỉ tắt màn hình chứ chưa khoá
+thật, và công cụ canh để khoá ngay khi có người chạm vào. Nếu công cụ bị tắt đột ngột, máy cũng tự khoá.
 
 ## Trong nút Thêm
 
@@ -123,9 +137,9 @@ cửa sổ cũng luôn hỏi lại.
 ## Cần biết
 
 - **Máy phải đang bật và đã đăng nhập.** Máy tắt, ngủ, hoặc vừa khởi động lại mà chưa ai đăng nhập thì không vào được.
-- **Khi máy khoá**, iPhone hỏi mật khẩu Ubuntu để mở. Máy được mở khoá từ iPhone sẽ tự khoá lại khoảng 2 phút
-  sau khi bạn rời trang, hoặc ngay khi bạn đăng xuất.
-- **Người ngồi trước máy nhìn thấy mọi thứ bạn làm.** Họ cũng dừng được việc chia sẻ bằng biểu tượng trên thanh trên cùng.
+- **Khi máy khoá**, xem phần "Khoá máy mà vẫn dùng từ điện thoại". Điện thoại rời trang khoảng 2 phút, hoặc đăng xuất,
+  thì máy tự khoá thật.
+- **Người ngồi trước máy nhìn thấy mọi thứ bạn làm**, trừ khi bạn đã khoá máy. Họ cũng dừng được việc chia sẻ bằng biểu tượng trên thanh trên cùng.
 - **Gõ chữ có dấu sẽ thay nội dung đang sao chép** trên máy Ubuntu, vì chữ có dấu được đưa vào bằng cách dán.
 - **Chỉ dùng trong mạng nội bộ hoặc qua Tailscale.** Đừng mở cổng này trên bộ định tuyến để đi thẳng ra Internet.
 

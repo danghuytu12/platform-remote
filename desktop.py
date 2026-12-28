@@ -28,6 +28,11 @@ KEYS = {
     "PageUp": 0xFF55, "PageDown": 0xFF56, "Print": 0xFF61, **MODS,
     **{f"F{i}": 0xFFBD + i for i in range(1, 13)},
 }
+DC = "org.gnome.Mutter.DisplayConfig"
+DC_PATH = "/org/gnome/Mutter/DisplayConfig"
+SAVER = ("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver")
+LOCK_IF_KILLED = """trap "" TERM INT HUP
+read -r x && [ "$x" = ok ] || gdbus call --session -d org.gnome.ScreenSaver -o /org/gnome/ScreenSaver -m org.gnome.ScreenSaver.Lock"""
 MAX_COPIED = 200_000
 MAX_TYPED = 60  # đoạn dài hơn thì dán thay vì gõ từng phím
 
@@ -55,7 +60,10 @@ class Desktop:
         self.jpeg_key, self.jpeg = None, None
         self.running, self.reason = False, "idle"
         self.monitor = None
-        self.rd_path = self.stream_path = self.pipeline = None
+        self.rd_path = self.stream_path = None
+        self.views, self.latest = {}, {}       # mỗi màn hình đang quay: (luồng, ống dẫn hình), và hình mới nhất
+        self.hidden, self.layout = False, []   # đang tắt màn hình ở bàn, chỉ điện thoại thấy
+        self.sent, self.sending, self.sentinel = 0.0, 0, None
         self.subs, self.pressed = [], []
         self.inhibit_cookie = None
         try:
@@ -70,26 +78,32 @@ class Desktop:
         return res.unpack()
 
     def rd(self, method, args=None):
-        return self.call(RD, self.rd_path, RD + ".Session", method, args)
+        self.sending += 1
+        try:
+            return self.call(RD, self.rd_path, RD + ".Session", method, args)
+        finally:
+            self.sent = time.monotonic()
+            self.sending -= 1
 
     # --- Thông tin máy ---------------------------------------------------
+    def displays(self):
+        return self.call(DC, DC_PATH, DC, "GetCurrentState")
+
     def monitors(self):
-        state = self.call("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
-                          "org.gnome.Mutter.DisplayConfig", "GetCurrentState")
-        logical = sorted(state[2], key=lambda m: (m[0], m[1]))   # trái sang phải
+        if self.hidden:
+            return self.layout
+        logical = sorted(self.displays()[2], key=lambda m: (m[0], m[1]))   # trái sang phải
         return [{"id": m[5][0][0], "primary": m[4]} for m in logical if m[5]]
 
     def locked(self):
         try:
-            return self.call("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver",
-                             "org.gnome.ScreenSaver", "GetActive")[0]
+            return self.call(*SAVER, "GetActive")[0]
         except GLib.Error as e:
             log.warning("không đọc được trạng thái khoá: %s", e.message)
             return False
 
     def lock_screen(self):
-        self.call("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver",
-                  "org.gnome.ScreenSaver", "Lock", timeout=15000)
+        self.call(*SAVER, "Lock", timeout=15000)
 
     def unlock_screen(self):
         uid = str(GLib.get_user_name())
@@ -98,7 +112,7 @@ class Desktop:
         if not sid:
             raise DesktopError("Không tìm thấy phiên đăng nhập trên máy Ubuntu.")
         subprocess.run(["loginctl", "unlock-session", sid], check=True, timeout=5)
-        for _ in range(30):
+        for _ in range(40):
             if not self.locked():
                 return
             time.sleep(0.1)
@@ -116,6 +130,8 @@ class Desktop:
                     (m["id"] for m in mons if m["primary"]), ids[0])
             if self.running and monitor == self.monitor:
                 return
+            if self.hidden:
+                return self._look_at(monitor)
             self.stop("idle")
             if self.locked():
                 raise DesktopError("Máy Ubuntu đang khoá.")
@@ -129,52 +145,211 @@ class Desktop:
                 raise
 
     def _open(self, monitor):
+        with self.frame_cond:
+            self.monitor, self.sample = monitor, None
+        node = self._session([("RecordMonitor", GLib.Variant("(sa{sv})", (
+            monitor, {"cursor-mode": GLib.Variant("u", 1)})))])
+        (path, number), = node.items()
+        self._pipe(monitor, path, number)
+        self.stream_path = path
+        self.running, self.reason = True, ""
+        self._inhibit_idle()
+        log.info("bắt đầu chia sẻ màn hình %s", monitor)
+
+    def _session(self, streams):
+        """Mở một phiên điều khiển với các luồng hình đã cho. Trả {luồng: số của luồng hình}, đúng thứ tự."""
         self.rd_path = self.call(RD, RD_PATH, RD, "CreateSession")[0]
         sid = self.call(RD, self.rd_path, "org.freedesktop.DBus.Properties", "Get",
                         GLib.Variant("(ss)", (RD + ".Session", "SessionId")))[0]
         sc_path = self.call(SC, SC_PATH, SC, "CreateSession", GLib.Variant(
             "(a{sv})", ({"remote-desktop-session-id": GLib.Variant("s", sid)},)))[0]
-        self.stream_path = self.call(SC, sc_path, SC + ".Session", "RecordMonitor", GLib.Variant(
-            "(sa{sv})", (monitor, {"cursor-mode": GLib.Variant("u", 1)})))[0]
+        paths = [self.call(SC, sc_path, SC + ".Session", method, args)[0] for method, args in streams]
+        ready, nodes = threading.Event(), {}
 
-        ready, node = threading.Event(), []
+        def on_stream(_c, _s, path, _i, _n, params):
+            nodes[path] = params.unpack()[0]
+            if len(nodes) == len(paths):
+                ready.set()
 
-        def on_stream(_c, _s, _p, _i, _n, params):
-            node.append(params.unpack()[0])
-            ready.set()
-
-        self.subs = [
-            self.bus.signal_subscribe(SC, SC + ".Stream", "PipeWireStreamAdded",
-                                      self.stream_path, None, 0, on_stream),
-            self.bus.signal_subscribe(RD, RD + ".Session", "Closed",
-                                      self.rd_path, None, 0, self._on_closed, self.rd_path),
-        ]
+        self.subs = [self.bus.signal_subscribe(SC, SC + ".Stream", "PipeWireStreamAdded", p, None, 0, on_stream)
+                     for p in paths]
+        self.subs.append(self.bus.signal_subscribe(RD, RD + ".Session", "Closed",
+                                                   self.rd_path, None, 0, self._on_closed, self.rd_path))
         self.rd("Start")
         if not ready.wait(5):
             raise DesktopError("GNOME không gửi hình ảnh màn hình.")
+        return {p: nodes[p] for p in paths}
 
-        self.pipeline = Gst.parse_launch(
-            f"pipewiresrc path={node[0]} always-copy=true do-timestamp=true ! videoconvert ! "
+    def _pipe(self, monitor, path, number, size=None):
+        want = f"video/x-raw,width={size[0]},height={size[1]} ! " if size else ""
+        pipe = Gst.parse_launch(
+            f"pipewiresrc path={number} always-copy=true do-timestamp=true ! {want}videoconvert ! "
             "video/x-raw,format=BGRx ! "
             "appsink name=out max-buffers=1 drop=true sync=false emit-signals=true")
-        self.pipeline.get_by_name("out").connect("new-sample", self._on_sample)
-        with self.frame_cond:
-            self.sample = None
-        self.pipeline.set_state(Gst.State.PLAYING)
-        self.monitor, self.running, self.reason = monitor, True, ""
-        self._inhibit_idle()
-        log.info("bắt đầu chia sẻ màn hình %s", monitor)
+        pipe.get_by_name("out").connect("new-sample", self._on_sample, monitor)
+        self.views[monitor] = (path, pipe)
+        pipe.set_state(Gst.State.PLAYING)
 
-    def _on_sample(self, sink):
+    def _on_sample(self, sink, monitor):
         sample = sink.emit("pull-sample")
         if sample:
             s = sample.get_caps().get_structure(0)
+            w, h = s.get_value("width"), s.get_value("height")
+            if sample.get_buffer().get_size() < w * h * 4:
+                return Gst.FlowReturn.OK        # thỉnh thoảng GNOME gửi một khung hình rỗng
             with self.frame_cond:
-                self.sample = sample
-                self.size = (s.get_value("width"), s.get_value("height"))
-                self.seq += 1
-                self.frame_cond.notify_all()
+                self.latest[monitor] = (sample, (w, h))
+                if monitor == self.monitor:
+                    self.sample, self.size = self.latest[monitor]
+                    self.seq += 1
+                    self.frame_cond.notify_all()
         return Gst.FlowReturn.OK
+
+    # --- Tắt màn hình ở bàn, chỉ điện thoại thấy --------------------------
+    def unlock_hidden(self):
+        """Máy đang khoá: mở cho điện thoại dùng mà không bật màn hình ở bàn."""
+        with self.lock:
+            self._arm()
+            try:
+                self.unlock_screen()
+            except BaseException:
+                self._lock_for_sure()
+                self._disarm()
+                raise
+            self.hide_screens(was_locked=True)
+
+    def hide_screens(self, was_locked=False):
+        """Dời màn hình làm việc sang màn hình ảo rồi tắt các màn hình thật.
+
+        GNOME chặn điều khiển từ xa khi máy khoá, nên máy không khoá thật trong lúc này. Bù lại, máy khoá thật
+        ngay khi có người chạm chuột hay bàn phím ở bàn, khi màn hình thật bật lại, hoặc khi công cụ này dừng.
+        """
+        with self.lock:
+            if self.hidden:
+                return
+            if self.locked():
+                raise DesktopError("Máy Ubuntu đang khoá.")
+            self.stop("idle")
+            try:
+                self._open_hidden()
+            except (GLib.Error, DesktopError) as e:
+                if was_locked:
+                    self._lock_for_sure()
+                self.hidden = False
+                self.stop("error")
+                self._disarm()
+                log.warning("không tắt được màn hình ở bàn: %s", e)
+                raise DesktopError("Chưa tắt được màn hình ở bàn, nên chưa khoá kiểu này được.") from e
+
+    def _open_hidden(self):
+        _, mons, logical, _ = self.displays()
+        logical = sorted((m for m in logical if m[5]), key=lambda m: (m[0], m[1]))
+        modes = {m[0][0]: next((x for x in m[1] if x[6].get("is-current")), None) for m in mons}
+        if not logical or any(not modes.get(m[5][0][0]) for m in logical):
+            raise DesktopError("Không thấy màn hình nào đang bật trên máy Ubuntu.")
+        layout = [{"id": m[5][0][0], "primary": m[4]} for m in logical]
+        self._arm()
+        nodes = self._session([("RecordVirtual", GLib.Variant(
+            "(a{sv})", ({"cursor-mode": GLib.Variant("u", 1)},)))] * len(logical))
+        known, config = set(modes), []
+        for m, (path, number) in zip(logical, nodes.items()):
+            w, h = modes[m[5][0][0]][1:3]
+            self._pipe(m[5][0][0], path, number, (h, w) if m[3] % 2 else (w, h))   # màn xoay dọc
+            new = self._wait_for_new(known)
+            known.add(new[0][0])
+            mode = next(x for x in new[1] if x[6].get("is-current"))
+            scale = m[2] if any(abs(s - m[2]) < 0.01 for s in mode[5]) else 1.0
+            config.append((m[0], m[1], scale, 0, m[4], [(new[0][0], mode[0], {})]))
+        self.virtual = {c[5][0][0] for c in config}
+        # Kiểu 1 là tạm thời: phiên này kết thúc thì GNOME tự trả lại cách bố trí cũ.
+        self.call(DC, DC_PATH, DC, "ApplyMonitorsConfig", GLib.Variant(
+            "(uua(iiduba(ssa{sv}))a{sv})", (self.displays()[0], 1, config, {})), timeout=10000)
+        if not self._only_virtual():
+            raise DesktopError("Màn hình ở bàn vẫn sáng.")
+        ids = [m["id"] for m in layout]
+        self.layout, self.hidden, self.sent = layout, True, time.monotonic() + 1.5
+        self.running, self.reason = True, ""
+        self._look_at(self.monitor if self.monitor in ids else next((m["id"] for m in layout if m["primary"]), ids[0]))
+        self._inhibit_idle()
+        threading.Thread(target=self._watch_desk, args=(self.rd_path,), daemon=True).start()
+        log.info("đã tắt màn hình ở bàn, chỉ điện thoại thấy")
+
+    def _wait_for_new(self, known):
+        for _ in range(60):
+            for m in self.displays()[1]:
+                if m[0][0] not in known and any(x[6].get("is-current") for x in m[1]):
+                    return m
+            time.sleep(0.05)
+        raise DesktopError("GNOME không tạo được màn hình ảo.")
+
+    def _only_virtual(self):
+        used = {c[0] for m in self.displays()[2] for c in m[5]}
+        return bool(used) and used <= self.virtual
+
+    def _look_at(self, monitor):
+        with self.frame_cond:
+            self.monitor, self.stream_path = monitor, self.views[monitor][0]
+            self.sample, self.size = self.latest.get(monitor, (None, self.size))
+            self.seq += 1
+            self.frame_cond.notify_all()
+
+    def _touched(self):
+        """Có thao tác nào trên máy mà không phải do điện thoại gửi tới không."""
+        idle = self.call("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core",
+                         "org.gnome.Mutter.IdleMonitor", "GetIdletime")[0] / 1000
+        at = time.monotonic() - idle
+        return not self.sending and at > self.sent + 0.3
+
+    def _watch_desk(self, path):
+        while True:
+            time.sleep(0.25)
+            if not self.hidden or self.rd_path != path:
+                return
+            try:
+                why = "touched" if self._touched() else "" if self._only_virtual() else "desk"
+            except GLib.Error as e:
+                log.warning("không theo dõi được màn hình ở bàn: %s", e.message)
+                why = "desk"
+            if why:
+                with self.lock:
+                    if self.hidden and self.rd_path == path:
+                        self.stop(why)
+                return
+
+    def show_screens(self):
+        """Bật lại màn hình ở bàn mà không khoá máy."""
+        with self.lock:
+            if self.hidden:
+                self.hidden = False
+                self.stop("idle")
+                self._disarm()
+
+    def _arm(self):
+        """Chốt an toàn: một tiến trình riêng khoá máy nếu công cụ này chết đột ngột."""
+        if self.sentinel and self.sentinel.poll() is None:
+            return
+        self.sentinel = subprocess.Popen(["bash", "-c", LOCK_IF_KILLED], stdin=subprocess.PIPE,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+    def _disarm(self):
+        s, self.sentinel = self.sentinel, None
+        if s:
+            try:
+                s.communicate(b"ok\n", timeout=3)
+            except (OSError, subprocess.SubprocessError) as e:
+                log.warning("chốt an toàn không dừng: %s", e)
+
+    def _lock_for_sure(self):
+        for _ in range(3):
+            try:
+                self.lock_screen()
+            except GLib.Error as e:
+                log.warning("chưa khoá được máy: %s", e.message)
+            for _ in range(10):
+                if self.locked():
+                    return
+                time.sleep(0.05)
+        log.error("KHÔNG KHOÁ ĐƯỢC MÁY, màn hình ở bàn có thể đang mở")
 
     def _on_closed(self, _c, _s, _p, _i, _n, _params, path):
         # GNOME tự đóng: máy vừa khoá, hoặc ai đó bấm dừng chia sẻ tại máy.
@@ -187,12 +362,16 @@ class Desktop:
     def stop(self, reason="idle", tell_gnome=True):
         with self.lock:
             was_running, self.running, self.reason = self.running, False, reason
+            if self.hidden:            # phải khoá trước, rồi màn hình thật mới được bật lại
+                self._lock_for_sure()
+                self.hidden = False
+                self._disarm()
             for s in self.subs:
                 self.bus.signal_unsubscribe(s)
             self.subs = []
-            if self.pipeline:
-                self.pipeline.set_state(Gst.State.NULL)
-                self.pipeline = None
+            for _, pipe in self.views.values():
+                pipe.set_state(Gst.State.NULL)
+            self.views = {}
             if self.rd_path and tell_gnome:
                 try:
                     self.release_all()
@@ -203,6 +382,7 @@ class Desktop:
             self._uninhibit_idle()
             with self.frame_cond:
                 self.sample = self.jpeg = self.jpeg_key = None
+                self.latest = {}
                 self.frame_cond.notify_all()
             if was_running:
                 log.info("dừng chia sẻ màn hình (%s)", reason)

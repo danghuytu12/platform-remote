@@ -6,6 +6,7 @@
 - Có: gửi và lấy tệp, sao chép chữ qua lại, nghe tiếng, chuyển cửa sổ sang màn kia, mở khoá và khoá máy.
 - Có: nút **Nói** để ra lệnh bằng lời (`commands.py`). Việc quen thuộc làm ngay; việc khác Claude viết lệnh, người dùng xem rồi mới chạy. Không có quyền quản trị.
 - Giao diện theo màu Manchester United: đỏ cho khung và nút chính, vàng cho thứ đang bật, nền đen, màn đăng nhập có cổ áo chữ V. Không dùng huy hiệu câu lạc bộ. Màu đặt ở đầu `web/style.css`.
+- Có: khoá máy mà vẫn dùng từ điện thoại. Màn hình ở bàn tắt, hình chuyển sang màn hình ảo; có người chạm chuột hay bàn phím ở bàn thì máy khoá thật.
 - Dùng ở ngoài mạng: Tailscale đã cài trên máy và thấy iPhone; trang mở được qua địa chỉ Tailscale khi thử từ chính máy này.
 - Hình gửi liên tục và tự chỉnh độ nét theo mạng (`stream.py`); trình duyệt không hỗ trợ thì tự lùi về cách hỏi từng hình.
 - Tự chạy khi đăng nhập: có sẵn lệnh `./server.py tu-chay`, chưa bật. Có thể chạy ngầm tạm thời bằng `systemd-run`, tên `remote-ubuntu-tam`, mất khi khởi động lại máy.
@@ -15,21 +16,18 @@
 
 - Mọi tính năng ở trên trừ khoá và mở khoá: bằng iPhone giả lập trên màn hình ẩn, với loa ảo và thư mục giả.
 - Ra lệnh bằng lời: với giọng nói giả lập. Claude thật viết lệnh đúng ý với 10 câu thử, chỉ xem lệnh, không chạy.
-- Lấy hình từ hai màn hình thật. iPhone thật đã đăng nhập và xem được màn hình qua Tailscale.
+- Tắt hai màn hình thật, lấy hình cả hai màn từ màn hình ảo, rồi bật lại như cũ.
+- Lấy hình từ hai màn hình thật. iPhone thật đã đăng nhập và xem được màn hình qua Tailscale. Mở khoá từ iPhone bằng mật khẩu Ubuntu chạy được.
 - Quy tắc nhận hay chặn địa chỉ: bằng mạng ảo.
 - Phần mật khẩu, tự khoá lại, chứng chỉ và tệp: `./tests.py`.
-
-## Đang làm
-
-- Khoá máy mà vẫn dùng từ điện thoại: đã viết và đạt trên màn hình ẩn, chưa đưa vào dùng. Chờ người dùng đồng ý thử trên hai màn hình thật.
-- Bản đang làm nằm ở /tmp/claude-1000/s/767952543646/scratchpad/new2, mất nếu khởi động lại máy.
 
 ## Chưa thử
 
 - Giao diện và cách gửi hình mới trên iPhone thật.
 - Nút Nói với micro và Safari thật trên iPhone.
 - Âm thanh và lưu tệp về iPhone, trên iPhone thật.
-- Khoá máy, và mở khoá từ iPhone bằng mật khẩu Ubuntu đúng.
+- Mở máy đang khoá thật từ iPhone mà màn hình ở bàn vẫn tắt (mới đạt trên màn hình ẩn, với phần khoá giả lập).
+- Chạm chuột hay bàn phím thật ở bàn để máy tự khoá.
 - Bật tự chạy rồi khởi động lại máy.
 
 ## Cần sửa trên máy

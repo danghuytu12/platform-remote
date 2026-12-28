@@ -55,7 +55,8 @@ class App:
         self.root, self.inbox = root or Path.home(), inbox
         self.throttle = auth.Throttle()
         self.last_seen, self.relock = 0.0, False
-        self.commander = commands.Commander(desktop, self.lock_now)
+        self.trusted = set()  # iPhone đã nhập đúng mật khẩu Ubuntu trong lần đăng nhập này
+        self.commander = commands.Commander(desktop, self.hide, self.lock_now)
         self.flows = {}       # mỗi iPhone đang xem có một luồng hình
 
     def watch(self):
@@ -64,7 +65,7 @@ class App:
         try:
             if self.sound and time.monotonic() - self.sound.last_used > MUTE_AFTER:
                 self.sound.stop()
-            if away > STOP_AFTER and self.desktop.running:
+            if away > STOP_AFTER and self.desktop.running and not self.desktop.hidden:
                 self.desktop.stop("idle")
             if self.relock and self.desktop.locked():
                 self.relock = False     # ai đó đã khoá tại máy rồi
@@ -75,8 +76,24 @@ class App:
         return True
 
     def lock_now(self):
-        self.desktop.lock_screen()
+        """Khoá hẳn: màn hình ở bàn hiện màn hình khoá, điện thoại cũng không xem được."""
+        if self.desktop.hidden:
+            self.desktop.stop("locked")
+        else:
+            self.desktop.lock_screen()
         self.relock = False
+
+    def hide(self):
+        """Tắt màn hình ở bàn, điện thoại vẫn dùng tiếp."""
+        self.desktop.hide_screens()
+        self.relock = True
+
+    def open_for_phone(self):
+        """Máy đang khoá: mở cho điện thoại dùng, màn hình ở bàn vẫn tắt."""
+        if not self.desktop.locked():
+            return
+        self.desktop.unlock_hidden()
+        self.relock = True
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -212,6 +229,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_logout(self, _):
         self.app.sessions.drop(self.token())
+        self.app.trusted.discard(self.token())
         self.app.desktop.stop("idle")
         if self.app.relock:
             self.app.lock_now()
@@ -220,20 +238,28 @@ class Handler(BaseHTTPRequestHandler):
     def get_state(self, _):
         d = self.app.desktop
         self.reply(200, {"locked": d.locked(), "running": d.running, "reason": d.reason,
-                         "monitors": d.monitors(), "monitor": d.monitor})
+                         "monitors": d.monitors(), "monitor": d.monitor, "hidden": d.hidden,
+                         "trusted": self.token() in self.app.trusted})
 
     def post_start(self, data):
         self.app.desktop.start(data.get("monitor"))
         self.get_state(None)
 
     def post_unlock(self, data):
-        pw = str(data.get("password", ""))[:500]
-        if self.guarded("unlock", lambda: auth.check_ubuntu_password(pw),
-                        "Mật khẩu Ubuntu chưa đúng."):
-            self.app.desktop.unlock_screen()
-            self.app.relock = True
-            log.info("%s đã mở khoá máy", self.client_address[0])
+        pw, known = str(data.get("password", ""))[:500], self.token() in self.app.trusted
+        if known or self.guarded("unlock", lambda: auth.check_ubuntu_password(pw), "Mật khẩu Ubuntu chưa đúng."):
+            self.app.trusted.add(self.token())
+            self.app.open_for_phone()
+            log.info("%s đã mở máy để dùng từ xa", self.client_address[0])
             self.reply(200, {"ok": True})
+
+    def post_hide(self, _):
+        self.app.hide()
+        self.reply(200, {"ok": True})
+
+    def post_show(self, _):
+        self.app.desktop.show_screens()
+        self.reply(200, {"ok": True})
 
     def post_lock(self, _):
         self.app.lock_now()

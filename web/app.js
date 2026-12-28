@@ -9,7 +9,7 @@ const store = {
 
 let quality = QUALITY[store.get("net", "auto")] ? store.get("net", "auto") : "auto";
 let trackpad = store.get("bandi", "0") === "1";
-let monitors = [], monitor = null;
+let monitors = [], monitor = null, hiding = false;
 
 // ---------- Gọi máy Ubuntu ----------
 class ApiError extends Error {
@@ -51,7 +51,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet
 const GATES = {
   wait: { text: "Đang kết nối…" },
   login: { text: "Nhập mật khẩu bạn đã đặt cho công cụ này, không phải mật khẩu Ubuntu.", go: "Đăng nhập", pw: true },
-  locked: { title: "Máy đang khoá", text: "Nhập mật khẩu bạn dùng để đăng nhập Ubuntu.", go: "Mở khoá", pw: true },
+  locked: { title: "Máy đang khoá" },    // showLocked điền phần còn lại
   closed: { title: "Đã dừng chia sẻ", text: "Việc chia sẻ màn hình đã bị dừng tại máy Ubuntu.", go: "Kết nối lại" },
   offline: { title: "Mất kết nối", text: OFFLINE, go: "Thử lại" },
   error: { text: "Chưa xem được màn hình.", go: "Thử lại" },
@@ -66,6 +66,18 @@ function showGate(kind, error) {
   $("gate-pw").autocomplete = kind === "login" ? "current-password" : "off";
   $("gate-go").hidden = !g.go; $("gate-go").textContent = g.go || ""; $("gate-go").disabled = false;
   $("gate-err").hidden = !error; $("gate-err").textContent = error || "";
+}
+const WHY = {
+  touched: "Có người chạm chuột hoặc bàn phím ở máy, nên máy đã khoá lại. ",
+  desk: "Màn hình ở bàn vừa bật lên, nên máy đã khoá lại. ",
+};
+function showLocked(st) {
+  Object.assign(GATES.locked, {
+    pw: !st.trusted, go: st.trusted ? "Điều khiển tiếp" : "Mở trên điện thoại",
+    text: (WHY[st.reason] || "") + (st.trusted ? "" : "Nhập mật khẩu bạn dùng để đăng nhập Ubuntu. ")
+      + "Màn hình ở bàn sẽ tắt, chỉ điện thoại thấy.",
+  });
+  showGate("locked");
 }
 function showPw(on) {
   $("gate-pw").type = on ? "text" : "password"; $("gate-eye").textContent = on ? "Ẩn" : "Hiện"; $("gate-eye").setAttribute("aria-pressed", on);
@@ -87,9 +99,11 @@ $("gate-form").addEventListener("submit", async (e) => {
 async function connect(want) {
   try {
     let st = await api("state");
-    if (st.locked) return showGate("locked");
+    if (st.locked) return showLocked(st);
     st = await api("start", { monitor: want ?? monitor });
     monitors = st.monitors; monitor = st.monitor;
+    if (st.hidden && !hiding) toast("Màn hình ở bàn đã tắt, chỉ điện thoại thấy");
+    hiding = st.hidden; $("m-hide").textContent = hiding ? "Mở lại màn hình ở bàn" : "Khoá máy, vẫn dùng từ điện thoại";
     const i = monitors.findIndex((m) => m.id === monitor);
     $("b-mon").hidden = $("m-move").hidden = monitors.length < 2; $("b-mon").lastElementChild.textContent = `Màn ${i + 1}`;
     $("mons").replaceChildren(...monitors.map((m, k) => { const b = document.createElement("b"); b.className = k === i ? "on" : ""; return b; }));
@@ -209,7 +223,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function ended(reason) {
   if (reason === "idle") return connect();
   await sleep(500);   // máy vừa khoá thì cần chút thời gian mới báo là đã khoá
-  try { showGate((await api("state")).locked ? "locked" : "closed"); } catch (err) { handle(err); }
+  try { const st = await api("state"); if (st.locked) showLocked(st); else showGate("closed"); } catch (err) { handle(err); }
 }
 document.addEventListener("visibilitychange", () => {
   if (gate) { if (!document.hidden && ["offline", "error", "locked"].includes(gate) && !$("gate-pw").value) connect(); return; }
@@ -504,6 +518,11 @@ for (const r of document.querySelectorAll("[name=q]")) {
 }
 $("m-help").addEventListener("click", () => openSheet("help"));
 $("help-close").addEventListener("click", () => { closeSheets(); store.set("daxem", "1"); });
+$("m-hide").addEventListener("click", async () => {
+  closeSheets(); stopFrames(); toast(hiding ? "Đang mở lại…" : "Đang khoá…", true);
+  let why = ""; try { await api(hiding ? "show" : "hide", {}); } catch (err) { why = say(err); }
+  toast(""); await connect(); if (why && !gate) toast(why);
+});
 $("m-lock").addEventListener("click", async () => {
   closeSheets(); try { await api("lock", {}); } catch (err) { toast(say(err)); }
 });
@@ -576,7 +595,7 @@ async function vSend() {
   try {
     const got = await api("command", { text }); if (me !== vTurn) return;
     vBusy(false);
-    if (got.kind === "done") { $("v-text").value = ""; closeSheets(); return toast(got.say); }
+    if (got.kind === "done") { $("v-text").value = ""; closeSheets(); toast(got.say); if (got.refresh) { stopFrames(); connect(); } return; }
     vNote(""); $("v-say").textContent = got.say; $("v-cmd").textContent = got.command || "";
     $("v-more").hidden = !got.command; $("v-more").open = false; $("v-plan").hidden = false;
     $("v-plan").classList.toggle("danger", !!got.danger);

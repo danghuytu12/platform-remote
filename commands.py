@@ -105,6 +105,8 @@ def understand(text, apps):
         return "mute", False
     if re.fullmatch(r"chup (?:lai )?(?:anh )?man hinh", p):
         return "shot", None
+    if re.fullmatch(r"khoa han(?: (?:may|man hinh))?(?: tinh| ubuntu| lai)?|khoa (?:may|man hinh) han", p):
+        return "lock_fully", None
     if re.fullmatch(r"khoa (?:may|man hinh)(?: tinh| ubuntu| lai)?", p):
         return "lock", None
     if re.fullmatch(r"(?:hien|ve) (?:desktop|man hinh chinh)|(?:thu nho|an) (?:het|tat ca)(?: cua so)?", p):
@@ -260,8 +262,8 @@ class Job:
 
 # --- Ghép lại ------------------------------------------------------------------
 class Commander:
-    def __init__(self, desktop, lock_now, ask=ask_claude):
-        self.desktop, self.lock_now, self.ask = desktop, lock_now, ask
+    def __init__(self, desktop, hide, lock_now, ask=ask_claude):
+        self.desktop, self.hide, self.lock_now, self.ask = desktop, hide, lock_now, ask
         self.pending, self.jobs, self.history = OrderedDict(), OrderedDict(), deque(maxlen=3)
         self.guard = threading.Lock()
 
@@ -363,8 +365,12 @@ class Commander:
         return self.done(f"Đã lưu {path.name} vào {folder.name}")
 
     def do_lock(self, _):
+        self.hide()
+        return {**self.done("Màn hình ở bàn đã tắt, chỉ điện thoại thấy"), "refresh": True}
+
+    def do_lock_fully(self, _):
         self.lock_now()
-        return self.done("Đã khoá máy")
+        return self.done("Đã khoá hẳn máy")
 
     def do_keys(self, combo):
         self.desktop.input([["k", combo[0], combo[1]]])

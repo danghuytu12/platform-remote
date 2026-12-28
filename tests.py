@@ -17,7 +17,7 @@ import stream
 
 class FakeDesktop:
     def __init__(self):
-        self.running, self.is_locked, self.calls = True, False, []
+        self.running, self.is_locked, self.hidden, self.calls = True, False, False, []
 
     def stop(self, reason):
         self.running = False
@@ -29,6 +29,10 @@ class FakeDesktop:
     def lock_screen(self):
         self.is_locked = True
         self.calls.append("lock")
+
+    def hide_screens(self):
+        self.hidden = True
+        self.calls.append("hide")
 
 
 class AuthTest(unittest.TestCase):
@@ -121,6 +125,15 @@ class RelockTest(unittest.TestCase):
         self.away(500)
         self.assertEqual(self.d.calls, ["stop"])
 
+    def test_hidden_screens_stay_dark_until_locked(self):
+        """Màn hình ở bàn đang tắt thì không được ngừng quay suông, vì như vậy màn hình bật lại mà máy chưa khoá."""
+        self.app.hide()
+        self.away(40)
+        self.assertEqual(self.d.calls, ["hide"])
+        self.away(130)
+        self.assertEqual(self.d.calls, ["hide", "stop"])     # stop của Desktop tự khoá trước khi bật màn hình lại
+        self.assertFalse(self.app.relock)
+
     def test_locked_at_desk_cancels_relock(self):
         self.app.relock, self.d.is_locked = True, True
         self.away(5)
@@ -150,7 +163,7 @@ class CommandTest(unittest.TestCase):
             "Mở trình duyệt đi": ("browser", None), "tìm thời tiết Hà Nội trên Google": ("search", ("google", "thời tiết Hà Nội")),
             "gõ Xin chào các bạn": ("type", "Xin chào các bạn"), "Tăng âm lượng": ("louder", 10), "giảm âm lượng xuống 30%": ("volume", 30),
             "âm lượng 250": ("volume", 100), "tắt tiếng": ("mute", True), "bật âm thanh": ("mute", False), "Chụp màn hình giúp tôi": ("shot", None),
-            "khoá máy lại": ("lock", None), "khóa máy": ("lock", None), "máy còn bao nhiêu dung lượng": ("disk", None), "mấy giờ rồi?": ("clock", None),
+            "khoá máy lại": ("lock", None), "khoá hẳn máy": ("lock_fully", None), "khoá máy hẳn nhé": ("lock_fully", None), "khóa máy": ("lock", None), "máy còn bao nhiêu dung lượng": ("disk", None), "mấy giờ rồi?": ("clock", None),
             "đóng cửa sổ này": ("close", None), "tắt máy": ("power", "poweroff"), "khởi động lại máy": ("power", "reboot"),
         }.items():
             self.assertEqual(commands.understand(said, APPS), want, said)
@@ -163,7 +176,7 @@ class CommandTest(unittest.TestCase):
     def commander(self, **plan):
         plan = {"possible": True, "say": "Làm", "command": "echo xong", "danger": False, **plan}
         self.asked = []
-        return commands.Commander(FakeDesktop(), None, ask=lambda t, h: self.asked.append((t, h)) or plan)
+        return commands.Commander(FakeDesktop(), None, None, ask=lambda t, h: self.asked.append((t, h)) or plan)
 
     def test_runs_only_after_yes_and_only_once(self):
         mark = Path(tempfile.mkdtemp()) / "a"
