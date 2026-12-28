@@ -9,6 +9,7 @@
 - Có: gửi và lấy tệp, sao chép chữ qua lại, nghe tiếng, chuyển cửa sổ sang màn kia, mở khoá và khoá máy.
 - Có: nút **Nói** để ra lệnh bằng lời (`commands.py`). Việc quen thuộc làm ngay; việc khác Claude viết lệnh, người dùng xem rồi mới chạy. Không có quyền quản trị.
 - Có: nút **Claude** dùng như Claude Code: xem mọi chat, chat mới, chữ hiện dần, xin phép, hỏi ý kiến, dừng, ảnh, lệnh `/` (`agent.py`).
+- Máy đang khoá vẫn dùng được chat Claude: điện thoại nhập mật khẩu Ubuntu một lần rồi bấm **Chỉ dùng Claude**. Lý do ở `kb/decisions/2026-12-28-claude-khi-may-khoa.md`.
 - Chat đang rảnh ở VS Code: điện thoại hỏi rồi lấy về, bấm **VS Code** thì trả lại. Lý do ở `kb/decisions/2026-12-28-chay-chat-tu-dien-thoai.md`.
 - Chat đang chạy dở ở VS Code: mở đúng tab, người dùng nhìn hình rồi mới bấm Gửi (`kb/decisions/2026-12-28-nhan-vao-chat-claude.md`).
 - Khởi động lại công cụ làm dừng các chat đang chạy từ điện thoại: xem có chat nào đang chạy trước khi khởi động lại.
