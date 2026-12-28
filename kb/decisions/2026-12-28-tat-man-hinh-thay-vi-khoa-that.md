@@ -1,5 +1,8 @@
 # Tắt màn hình ở bàn thay vì khoá thật, trong lúc dùng từ điện thoại
 
+**Đã ngừng dùng ngày 2026-12-28.** Lúc 11:31, GNOME trên máy thật bị sập 18 giây sau khi chuyển sang màn hình ảo, người dùng bị đăng xuất.
+Chỗ sập nằm trong libwayland-server. Nhiều khả năng do thêm và gỡ màn hình khi ứng dụng đang chạy, nhưng chưa chứng minh được.
+
 **Đã chọn:** tắt các màn hình thật, chuyển hình sang màn hình ảo chỉ điện thoại thấy. Khoá thật ngay khi có người chạm chuột hay
 bàn phím ở bàn, khi màn hình thật bật lại, khi điện thoại rời đi khoảng 2 phút, hoặc khi công cụ dừng.
 

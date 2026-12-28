@@ -73,9 +73,9 @@ const WHY = {
 };
 function showLocked(st) {
   Object.assign(GATES.locked, {
-    pw: !st.trusted, go: st.trusted ? "Điều khiển tiếp" : "Mở trên điện thoại",
+    pw: !st.trusted, go: st.trusted ? "Điều khiển tiếp" : st.can_hide ? "Mở trên điện thoại" : "Mở khoá",
     text: (WHY[st.reason] || "") + (st.trusted ? "" : "Nhập mật khẩu bạn dùng để đăng nhập Ubuntu. ")
-      + (auto(st) ? "Điện thoại tự dùng tiếp khi không ai chạm vào máy trong vài giây." : "Màn hình ở bàn sẽ tắt, chỉ điện thoại thấy."),
+      + (auto(st) ? "Điện thoại tự dùng tiếp khi không ai chạm vào máy trong vài giây." : st.can_hide ? "Màn hình ở bàn sẽ tắt, chỉ điện thoại thấy." : "Màn hình ở bàn cũng sẽ mở theo."),
   });
   showGate("locked"); if (auto(st)) resumeSoon();
 }
@@ -117,6 +117,7 @@ async function connect(want) {
     st = await api("start", { monitor: want ?? monitor });
     monitors = st.monitors; monitor = st.monitor;
     if (st.hidden && !hiding) toast("Màn hình ở bàn đã tắt, chỉ điện thoại thấy");
+    $("m-hide").hidden = !st.can_hide; $("m-lock").textContent = st.can_hide ? "Khoá hẳn máy" : "Khoá máy";
     hiding = st.hidden; $("m-hide").textContent = hiding ? "Mở lại màn hình ở bàn" : "Khoá máy, vẫn dùng từ điện thoại";
     const i = monitors.findIndex((m) => m.id === monitor);
     $("b-mon").hidden = $("m-move").hidden = monitors.length < 2; $("b-mon").lastElementChild.textContent = `Màn ${i + 1}`;

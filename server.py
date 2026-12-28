@@ -47,6 +47,9 @@ STOP_AFTER = 30     # giây không ai xem thì ngừng quay màn hình
 MUTE_AFTER = 5      # giây không ai nghe thì ngừng lấy âm thanh
 STILL_VIEWING = 40  # giây kể từ lần cuối thấy iPhone, vẫn coi là đang điều khiển
 RELOCK_AFTER = 120  # giây không ai xem thì khoá lại máy đã mở khoá từ xa
+# Tắt màn hình ở bàn trong lúc dùng từ điện thoại. Đang khoá lại, vì ngày 2026-12-28 GNOME trên máy thật bị sập
+# 18 giây sau khi làm việc này, mất mọi ứng dụng đang mở. Đừng bật nếu chưa đổi sang cách không thêm, gỡ màn hình.
+HIDE_SCREENS = False
 log = logging.getLogger("server")
 
 
@@ -59,7 +62,7 @@ class App:
         desktop.on_locked = self.just_locked
         self.viewers = {}     # lần cuối mỗi iPhone điều khiển lúc máy đang mở
         self.trusted = set()  # iPhone đã nhập đúng mật khẩu Ubuntu trong lần đăng nhập này
-        self.commander = commands.Commander(desktop, self.hide, self.lock_now)
+        self.commander = commands.Commander(desktop, self.hide if HIDE_SCREENS else None, self.lock_now)
         self.flows = {}       # mỗi iPhone đang xem có một luồng hình
 
     def watch(self):
@@ -84,6 +87,8 @@ class App:
         iPhone nào đang điều khiển lúc đó thì được dùng tiếp mà không phải nhập mật khẩu Ubuntu.
         """
         self.relock = False
+        if not HIDE_SCREENS:
+            return
         now = time.monotonic()
         self.trusted |= {t for t, at in self.viewers.items() if now - at < STILL_VIEWING}
 
@@ -96,6 +101,8 @@ class App:
 
     def hide(self):
         """Tắt màn hình ở bàn, điện thoại vẫn dùng tiếp."""
+        if not HIDE_SCREENS:
+            raise DesktopError("Chức năng này đang tạm tắt.")
         self.desktop.hide_screens()
         self.relock = True
 
@@ -103,7 +110,10 @@ class App:
         """Máy đang khoá: mở cho điện thoại dùng, màn hình ở bàn vẫn tắt."""
         if not self.desktop.locked():
             return
-        self.desktop.unlock_hidden()
+        if HIDE_SCREENS:
+            self.desktop.unlock_hidden()
+        else:
+            self.desktop.unlock_screen()
         self.relock = True
 
 
@@ -254,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, {"locked": d.locked(), "running": d.running, "reason": d.reason,
                          "monitors": d.monitors(), "monitor": d.monitor, "hidden": d.hidden,
                          "trusted": self.token() in self.app.trusted,
-                         "quiet": round(d.desk.quiet(), 1)})
+                         "can_hide": HIDE_SCREENS, "quiet": round(d.desk.quiet(), 1)})
 
     def post_start(self, data):
         self.app.desktop.start(data.get("monitor"))
@@ -263,7 +273,8 @@ class Handler(BaseHTTPRequestHandler):
     def post_unlock(self, data):
         pw, known = str(data.get("password", ""))[:500], self.token() in self.app.trusted
         if known or self.guarded("unlock", lambda: auth.check_ubuntu_password(pw), "Mật khẩu Ubuntu chưa đúng."):
-            self.app.trusted.add(self.token())
+            if HIDE_SCREENS:
+                self.app.trusted.add(self.token())
             self.app.open_for_phone()
             log.info("%s đã mở máy để dùng từ xa", self.client_address[0])
             self.reply(200, {"ok": True})

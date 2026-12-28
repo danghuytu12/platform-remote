@@ -365,12 +365,14 @@ class Commander:
         return self.done(f"Đã lưu {path.name} vào {folder.name}")
 
     def do_lock(self, _):
+        if not self.hide:
+            return self.do_lock_fully(None)
         self.hide()
         return {**self.done("Màn hình ở bàn đã tắt, chỉ điện thoại thấy"), "refresh": True}
 
     def do_lock_fully(self, _):
         self.lock_now()
-        return self.done("Đã khoá hẳn máy")
+        return self.done("Đã khoá máy")
 
     def do_keys(self, combo):
         self.desktop.input([["k", combo[0], combo[1]]])

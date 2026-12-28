@@ -6,8 +6,8 @@
 - Có: gửi và lấy tệp, sao chép chữ qua lại, nghe tiếng, chuyển cửa sổ sang màn kia, mở khoá và khoá máy.
 - Có: nút **Nói** để ra lệnh bằng lời (`commands.py`). Việc quen thuộc làm ngay; việc khác Claude viết lệnh, người dùng xem rồi mới chạy. Không có quyền quản trị.
 - Giao diện theo màu Manchester United: đỏ cho khung và nút chính, vàng cho thứ đang bật, nền đen, màn đăng nhập có cổ áo chữ V. Không dùng huy hiệu câu lạc bộ. Màu đặt ở đầu `web/style.css`.
-- Có: khoá máy mà vẫn dùng từ điện thoại. Màn hình ở bàn tắt, hình chuyển sang màn hình ảo; chạm chuột hay bàn phím ở bàn thì máy khoá thật.
-- Khoá ở bàn khi điện thoại đang xem: sau 4 giây không ai chạm vào máy, điện thoại tự dùng tiếp, không hỏi mật khẩu.
+- Tắt màn hình ở bàn trong lúc dùng từ điện thoại: đã viết nhưng **đang tắt** (`HIDE_SCREENS = False` trong `server.py`) vì GNOME trên máy thật bị sập khi dùng.
+- Khi máy khoá, điện thoại phải nhập mật khẩu Ubuntu, và màn hình ở bàn mở theo.
 - Dùng ở ngoài mạng: Tailscale đã cài trên máy và thấy iPhone; trang mở được qua địa chỉ Tailscale khi thử từ chính máy này.
 - Hình gửi liên tục và tự chỉnh độ nét theo mạng (`stream.py`); trình duyệt không hỗ trợ thì tự lùi về cách hỏi từng hình.
 - Tự chạy khi đăng nhập: có sẵn lệnh `./server.py tu-chay`, chưa bật. Có thể chạy ngầm tạm thời bằng `systemd-run`, tên `remote-ubuntu-tam`, mất khi khởi động lại máy.
@@ -17,15 +17,13 @@
 
 - Mọi tính năng ở trên trừ khoá và mở khoá: bằng iPhone giả lập trên màn hình ẩn, với loa ảo và thư mục giả.
 - Ra lệnh bằng lời: với giọng nói giả lập. Claude thật viết lệnh đúng ý với 10 câu thử, chỉ xem lệnh, không chạy.
-- Tắt hai màn hình thật, lấy hình cả hai màn từ màn hình ảo, rồi bật lại như cũ.
 - Lấy hình từ hai màn hình thật. iPhone thật đã đăng nhập và xem được màn hình qua Tailscale.
-- Trên máy và iPhone thật: mở máy đang khoá mà màn hình ở bàn vẫn tắt. Chạm chuột hoặc bàn phím ở bàn thì máy khoá ngay.
 - Quy tắc nhận hay chặn địa chỉ: bằng mạng ảo.
 - Phần mật khẩu, tự khoá lại, chứng chỉ và tệp: `./tests.py`.
 
 ## Chưa thử
 
-- Trên máy thật: khoá ở bàn rồi điện thoại tự dùng tiếp (mới đạt trên màn hình ẩn).
+- Làm đen màn hình ở bàn bằng bảng màu (`SetCrtcGamma`) thay cho màn hình ảo. Mới đọc được là hai màn đều có bảng màu.
 - Giao diện và cách gửi hình mới trên iPhone thật.
 - Nút Nói với micro và Safari thật trên iPhone.
 - Âm thanh và lưu tệp về iPhone, trên iPhone thật.

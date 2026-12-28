@@ -143,8 +143,22 @@ class DeskTest(unittest.TestCase):
 
 class RelockTest(unittest.TestCase):
     def setUp(self):
+        self.set_hide(True)
         self.d = FakeDesktop()
         self.app = server.App(self.d, None)
+
+    def set_hide(self, on):
+        old, server.HIDE_SCREENS = server.HIDE_SCREENS, on
+        self.addCleanup(setattr, server, "HIDE_SCREENS", old)
+
+    def test_switched_off_means_screens_never_hidden(self):
+        self.set_hide(False)
+        with self.assertRaises(server.DesktopError):
+            self.app.hide()
+        self.app.viewers = {"dang-xem": time.monotonic()}
+        self.app.just_locked()
+        self.assertEqual(self.app.trusted, set())     # không ai được mở khoá màn hình ở bàn mà không có mật khẩu
+        self.assertEqual(self.d.calls, [])
 
     def away(self, seconds):
         self.app.last_seen = time.monotonic() - seconds
