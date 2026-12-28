@@ -1,0 +1,8 @@
+{
+  "uuid": "dieu-khien@local",
+  "name": "Điều khiển từ iPhone",
+  "description": "Cho iPhone đã ghép đôi xem cửa sổ đang mở, bấm chuột và gõ chữ trên máy này.",
+  "shell-version": ["46", "47", "48", "49", "50", "51", "52"],
+  "session-modes": ["user", "unlock-dialog"],
+  "version-name": "1.0"
+}

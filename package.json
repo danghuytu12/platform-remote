@@ -1,0 +1,19 @@
+{
+  "name": "dieu-khien-mac",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android từ iPhone",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "bash scripts/build.sh",
+    "cai-dat": "bash scripts/install.sh",
+    "cap-nhat": "bash scripts/update.sh",
+    "goi-ubuntu": "bash scripts/ubuntu.sh",
+    "goi-windows": "bash scripts/windows.sh",
+    "goi-android": "bash scripts/android.sh",
+    "mat-khau": "node scripts/password.mjs",
+    "go-bo": "bash scripts/uninstall.sh"
+  }
+}

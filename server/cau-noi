@@ -1,0 +1,11 @@
+#!/bin/sh
+# VS Code gọi tệp này thay cho claude (cài đặt claudeCode.claudeProcessWrapper) để điện thoại dùng chung được chat đang mở.
+# Không tìm thấy node hay phần nối thì chạy thẳng claude, VS Code vẫn dùng như thường.
+[ $# -gt 0 ] || { echo "Tệp này do VS Code tự gọi, không chạy tay." >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
+node=${DKM_NODE:-}
+[ -n "$node" ] || node=$(plutil -extract DKMNodePath raw "$here/../../Info.plist" 2>/dev/null) || node=
+[ -x "$node" ] || node="$here/../../node/bin/node"
+[ -x "$node" ] || node=$(command -v node)
+if [ -x "$node" ] && [ -f "$here/bridge.mjs" ]; then exec "$node" "$here/bridge.mjs" "$@"; fi
+exec "$@"

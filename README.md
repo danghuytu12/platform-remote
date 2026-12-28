@@ -1,3 +1,12 @@
+# Điều khiển các máy từ iPhone
+
+Bản gộp, dùng cho máy Mac, Ubuntu, Windows và điện thoại Android. Cách cài và cách dùng: [HUONG-DAN.md](HUONG-DAN.md).
+Phần Windows và Android mới viết, chưa được thử trên máy thật.
+
+Phần dưới đây và các tệp `.py`, thư mục `web/` ở ngoài cùng là bản cũ chỉ dành cho Ubuntu, giữ lại cho máy còn đang dùng.
+
+---
+
 # Điều khiển máy Ubuntu từ iPhone
 
 Mở Safari trên iPhone để xem màn hình máy Ubuntu, bấm chuột và gõ chữ. iPhone không cần cài app.

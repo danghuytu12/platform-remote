@@ -1,0 +1,10 @@
+{
+  "name": "Máy Mac",
+  "short_name": "Máy Mac",
+  "lang": "vi",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101013",
+  "theme_color": "#101013",
+  "icons": [{ "src": "/mu.png", "sizes": "512x512", "type": "image/png" }]
+}
