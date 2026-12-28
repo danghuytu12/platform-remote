@@ -42,14 +42,19 @@ def listing(root, rel):
     return out
 
 
-def download_dir():
+def user_dir(kind, fallback):
+    """Thư mục chuẩn của người dùng, ví dụ DOWNLOAD hoặc PICTURES."""
     try:
-        got = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True, timeout=3).stdout.strip()
+        got = subprocess.run(["xdg-user-dir", kind], capture_output=True, text=True, timeout=3).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         got = ""
-    path = Path(got) if got else Path.home() / "Downloads"
+    path = Path(got) if got else Path.home() / fallback
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def download_dir():
+    return user_dir("DOWNLOAD", "Downloads")
 
 
 def clean_name(name):

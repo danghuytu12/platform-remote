@@ -66,7 +66,7 @@ button[data-lock] { text-decoration: underline; text-decoration-thickness: 3px; 
 @media (orientation: landscape) and (max-height: 500px) {
   #app:not(.typing) { grid-template: "stage bar" 1fr "keys bar" auto / 1fr 76px; }
   #app:not(.typing) #bar { flex-direction: column; justify-content: center; padding: 4px 0; }
-  #app:not(.typing) #bar button { flex: 0 1 62px; min-height: 44px; }
+  #app:not(.typing) #bar button { flex: 0 1 60px; min-height: 40px; }
   .typing #bar { display: none; }
 }
 
@@ -103,6 +103,18 @@ fieldset :focus-visible + span { outline: 2px solid var(--text); outline-offset:
 .panel .bad, #gate #gate-err { color: var(--bad); }
 ::placeholder { color: var(--dim); }
 
+#v-ask { position: relative; }
+#v-ask textarea { padding-right: 76px; }
+#v-mic { position: absolute; right: 10px; bottom: 16px; width: 56px; height: 56px; padding: 0; display: grid; place-items: center;
+  border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+#v-mic[aria-pressed="true"] { animation: hear 1.2s ease-in-out infinite; }
+@keyframes hear { 50% { box-shadow: 0 0 0 9px #ff7f4d55; } }
+@media (prefers-reduced-motion: reduce) { #v-mic[aria-pressed="true"] { animation: none; box-shadow: 0 0 0 6px #ff7f4d55; } }
+#v-plan { display: grid; gap: 8px; } #v-plan #v-say { color: var(--text); font-size: 17px; }
+#v-plan.danger #v-say::after { content: "Việc này có thể khó hoàn tác."; display: block; margin-top: 6px; color: var(--bad); font-size: 15px; }
+summary { min-height: 44px; display: flex; align-items: center; color: var(--dim); }
+.panel pre { max-height: 34vh; overflow: auto; padding: 12px 14px; border-radius: 10px; background: var(--shell); white-space: pre-wrap;
+  overflow-wrap: anywhere; font: 14px/1.5 ui-monospace, Menlo, monospace; -webkit-user-select: text; user-select: text; }
 .tall { height: 100%; grid-template-rows: auto auto auto auto auto 1fr; overflow: hidden; border-radius: 0; padding-top: max(18px, env(safe-area-inset-top)); }
 #f-save { grid-row: 4; display: grid; place-items: center; border-radius: 10px; text-decoration: none; }
 .row { grid-row: 5; display: flex; align-items: center; gap: 12px; min-width: 0; }

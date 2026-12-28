@@ -14,6 +14,7 @@
   <symbol id="i-keys" viewBox="0 0 24 24"><path d="M9 9h6v6H9zM9 9H6.5A2.5 2.5 0 1 1 9 6.5zM15 9V6.5A2.5 2.5 0 1 1 17.500 9zM15 15h2.500A2.500 2.500 0 1 1 15 17.500zM9 15v2.500A2.500 2.500 0 1 1 6.500 15z"/></symbol>
   <symbol id="i-touch" viewBox="0 0 24 24"><path d="M9 11V5.500a1.750 1.750 0 0 1 3.500 0V11l4.700 1.100a2.300 2.300 0 0 1 1.750 2.600l-.7 4.300a2.500 2.500 0 0 1-2.450 2.100h-4a3 3 0 0 1-2.400-1.200L5.600 15.200a1.700 1.700 0 0 1 2.600-2.200l.8.800z"/></symbol>
   <symbol id="i-pad" viewBox="0 0 24 24"><path d="M6 3.500 18.500 11l-5.700 1.400L10 18z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-in" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5M10.500 7.800v5.400M7.800 10.500h5.400"/></symbol>
   <symbol id="i-out" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5M7.800 10.500h5.400"/></symbol>
@@ -42,6 +43,7 @@
     <button id="b-keys" aria-pressed="false"><svg><use href="#i-keys"/></svg><span>Phím tắt</span></button>
     <button id="b-mode"><svg><use href="#i-touch"/></svg><span>Chạm</span></button>
     <button id="b-mon" hidden><i id="mons" aria-hidden="true"></i><span>Màn 1</span></button>
+    <button id="b-voice"><svg><use href="#i-mic"/></svg><span>Nói</span></button>
     <button id="b-more" aria-expanded="false"><svg><use href="#i-more"/></svg><span>Thêm</span></button>
   </nav>
   <textarea id="typer" rows="1" autocapitalize="off" autocomplete="off" autocorrect="off"
@@ -87,6 +89,23 @@
   <div class="two"><button id="t-get">Lấy từ Ubuntu</button><button id="t-copy">Chép vào iPhone</button></div>
 </div></div>
 
+<div id="voice" class="sheet" role="dialog" aria-labelledby="h-voice" hidden><form class="panel" id="v-form">
+  <header><h2 id="h-voice">Bạn cần máy làm gì?</h2><button type="button" id="v-close" class="x" aria-label="Đóng"><svg><use href="#i-x"/></svg></button></header>
+  <div id="v-ask">
+    <textarea id="v-text" rows="3" aria-label="Yêu cầu" placeholder="Ví dụ: mở Chrome, tăng âm lượng, tìm các tệp PDF tải về hôm nay"></textarea>
+    <button type="button" id="v-mic" aria-pressed="false" aria-label="Nói"><svg><use href="#i-mic"/></svg></button>
+  </div>
+  <p id="v-note" role="status" hidden></p>
+  <div id="v-plan" hidden>
+    <p id="v-say"></p>
+    <details id="v-more"><summary>Xem lệnh sẽ chạy</summary><pre id="v-cmd"></pre></details>
+  </div>
+  <pre id="v-out" tabindex="0" aria-label="Kết quả" hidden></pre>
+  <div class="two" id="v-send"><button type="button" id="v-type">Gõ chữ này vào Ubuntu</button><button class="primary" id="v-go">Thực hiện</button></div>
+  <div class="two" id="v-yesno" hidden><button type="button" id="v-no">Không chạy</button><button type="button" class="primary" id="v-yes">Chạy</button></div>
+  <button type="button" id="v-stop" hidden>Dừng lệnh</button>
+</form></div>
+
 <div id="pass" class="sheet" role="dialog" aria-labelledby="h-pass" hidden><form class="panel" id="p-form">
   <header><h2 id="h-pass">Đổi mật khẩu</h2><button type="button" id="p-close" class="x" aria-label="Đóng"><svg><use href="#i-x"/></svg></button></header>
   <input type="text" autocomplete="username" value="remote-ubuntu" hidden>
@@ -108,6 +127,7 @@
     <dt>Kéo một ngón</dt><dd>Xem chỗ khác khi đang phóng to, nếu không thì cuộn trang</dd>
   </dl>
   <p>Khó bấm trúng chỗ nhỏ? Bấm nút <b>Chạm</b> để đổi sang <b>Bàn di</b>: kéo một ngón để đưa con trỏ tới nơi, rồi chạm để bấm.</p>
+  <p>Bấm <b>Nói</b> để ra lệnh bằng lời, ví dụ “mở Chrome”. Việc phức tạp sẽ hỏi bạn trước khi chạy.</p>
   <p>Phím Ctrl, Shift, Alt: bấm một lần để dùng cho lần chạm kế tiếp, bấm hai lần để giữ luôn.</p>
   <button id="help-close" class="primary">Đã hiểu</button>
 </div></div>

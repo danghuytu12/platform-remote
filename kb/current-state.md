@@ -4,6 +4,7 @@
 - Cách dùng và cách xử lý trục trặc: `README.md`.
 - Có: xem màn hình, chuột, bàn phím, gõ tiếng Việt, phím tắt, giữ Ctrl/Shift/Alt khi bấm chuột, hai màn hình.
 - Có: gửi và lấy tệp, sao chép chữ qua lại, nghe tiếng, chuyển cửa sổ sang màn kia, mở khoá và khoá máy.
+- Có: nút **Nói** để ra lệnh bằng lời (`commands.py`). Việc quen thuộc làm ngay; việc khác Claude viết lệnh, người dùng xem rồi mới chạy. Không có quyền quản trị.
 - Dùng ở ngoài mạng: Tailscale đã cài trên máy và thấy iPhone; trang mở được qua địa chỉ Tailscale khi thử từ chính máy này.
 - Hình gửi liên tục và tự chỉnh độ nét theo mạng (`stream.py`); trình duyệt không hỗ trợ thì tự lùi về cách hỏi từng hình.
 - Tự chạy khi đăng nhập: có sẵn lệnh `./server.py tu-chay`, chưa bật. Có thể chạy ngầm tạm thời bằng `systemd-run`, tên `remote-ubuntu-tam`, mất khi khởi động lại máy.
@@ -12,6 +13,7 @@
 ## Đã thử được
 
 - Mọi tính năng ở trên trừ khoá và mở khoá: bằng iPhone giả lập trên màn hình ẩn, với loa ảo và thư mục giả.
+- Ra lệnh bằng lời: với giọng nói giả lập. Claude thật viết lệnh đúng ý với 10 câu thử, chỉ xem lệnh, không chạy.
 - Lấy hình từ hai màn hình thật. iPhone thật đã đăng nhập và xem được màn hình qua Tailscale.
 - Quy tắc nhận hay chặn địa chỉ: bằng mạng ảo.
 - Phần mật khẩu, tự khoá lại, chứng chỉ và tệp: `./tests.py`.
@@ -19,6 +21,7 @@
 ## Chưa thử
 
 - Giao diện và cách gửi hình mới trên iPhone thật.
+- Nút Nói với micro và Safari thật trên iPhone.
 - Âm thanh và lưu tệp về iPhone, trên iPhone thật.
 - Khoá máy, và mở khoá từ iPhone bằng mật khẩu Ubuntu đúng.
 - Bật tự chạy rồi khởi động lại máy.

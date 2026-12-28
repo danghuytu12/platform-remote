@@ -31,13 +31,19 @@ function toast(text, stay) {
   clearTimeout(toastTimer); if (!stay) toastTimer = setTimeout(() => { $("toast").hidden = true; }, 2500);
 }
 
+const voice = {
+  rec: null, start: null,
+  /** Ngừng nghe mà không gửi gì. */
+  hush() { const r = this.rec; this.rec = null; $("v-mic").setAttribute("aria-pressed", "false"); if (r) { r.abort(); if (sound.on && !gate) sound.run(); } },
+};
+
 // ---------- Tấm trượt ----------
-const SHEETS = ["menu", "files", "text", "pass", "help"];
+const SHEETS = ["menu", "files", "text", "voice", "pass", "help"];
 function openSheet(id) {
   closeKeyboard(); for (const s of SHEETS) $(s).hidden = s !== id;
   $("b-more").setAttribute("aria-expanded", id === "menu");
 }
-function closeSheets() { for (const s of SHEETS) $(s).hidden = true; $("b-more").setAttribute("aria-expanded", "false"); }
+function closeSheets() { voice.hush(); for (const s of SHEETS) $(s).hidden = true; $("b-more").setAttribute("aria-expanded", "false"); }
 for (const s of SHEETS) $(s).addEventListener("click", (e) => { if (e.target === $(s)) closeSheets(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
 
@@ -533,6 +539,74 @@ $("t-copy").addEventListener("click", async () => {
   let ok = false;
   try { await navigator.clipboard.writeText(box.value); ok = true; } catch { box.focus(); box.select(); ok = document.execCommand("copy"); }
   note("t-note", ok ? "Đã sao chép vào iPhone." : "Safari không cho sao chép. Hãy giữ tay vào chữ rồi chọn Sao chép.");
+});
+
+// ---------- Ra lệnh bằng lời ----------
+const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+const USE_KEYBOARD = "Bấm biểu tượng micro trên bàn phím iPhone để nói, hoặc gõ yêu cầu.";
+voice.start = () => {
+  if (!Rec) { vNote(USE_KEYBOARD); $("v-text").focus(); return; }
+  voice.hush(); const r = voice.rec = new Rec(); let quiet, heard = "", failed = "";
+  r.lang = "vi-VN"; r.interimResults = true; r.continuous = false;
+  // Im lặng một lúc sau khi nói thì coi như nói xong; Safari không phải lúc nào cũng tự dừng.
+  const wait = (ms) => { clearTimeout(quiet); quiet = setTimeout(() => r.stop(), ms); };
+  r.onresult = (e) => {
+    heard = [...e.results].map((x) => x[0].transcript).join(" ").trim(); $("v-text").value = heard; wait(1500);
+  };
+  r.onerror = (e) => { failed = e.error; };
+  r.onend = () => {
+    clearTimeout(quiet); if (voice.rec !== r) return;     // đã đóng tấm hoặc bấm nói lại
+    voice.rec = null; $("v-mic").setAttribute("aria-pressed", "false"); if (sound.on) sound.run();
+    if (heard) return vSend();
+    if (["not-allowed", "service-not-allowed", "language-not-supported"].includes(failed)) vNote("Safari chưa cho dùng micro. " + USE_KEYBOARD);
+    else if (failed === "network") vNote("Không nhận được giọng nói vì mạng. " + USE_KEYBOARD);
+    else vNote("Chưa nghe thấy gì. Bấm micro để nói lại.");
+  };
+  sound.turn++;      // tạm ngừng tiếng Ubuntu để micro không nghe nhầm
+  try { r.start(); } catch { voice.rec = null; return vNote(USE_KEYBOARD); }
+  $("v-text").value = ""; vReset(); $("v-mic").setAttribute("aria-pressed", "true"); vNote("Đang nghe…"); wait(8000);
+};
+function vNote(text) { note("v-note", text); }
+function vReset() { $("v-plan").hidden = $("v-out").hidden = $("v-yesno").hidden = $("v-stop").hidden = true; $("v-send").hidden = false; vNote(""); vBusy(false); }
+function vBusy(on) { $("v-go").disabled = $("v-type").disabled = $("v-mic").disabled = on; }
+let vTurn = 0, vJob = null;
+async function vSend() {
+  const text = $("v-text").value.trim(); if (!text) return vNote("Nói hoặc gõ yêu cầu trước đã.");
+  const me = ++vTurn; $("v-text").blur(); vReset(); vBusy(true); vNote("Đang tìm cách làm…");
+  try {
+    const got = await api("command", { text }); if (me !== vTurn) return;
+    vBusy(false);
+    if (got.kind === "done") { $("v-text").value = ""; closeSheets(); return toast(got.say); }
+    vNote(""); $("v-say").textContent = got.say; $("v-cmd").textContent = got.command || "";
+    $("v-more").hidden = !got.command; $("v-more").open = false; $("v-plan").hidden = false;
+    $("v-plan").classList.toggle("danger", !!got.danger);
+    if (got.kind === "confirm") { vJob = got.id; $("v-send").hidden = true; $("v-yesno").hidden = false; }
+  } catch (err) { if (me === vTurn) { vBusy(false); vNote(say(err)); } }
+}
+async function vRun() {
+  const me = ++vTurn, id = vJob; $("v-yesno").hidden = true; $("v-stop").hidden = false; vNote("Đang chạy…");
+  try {
+    await api("run", { id });
+    for (;;) {
+      const r = await api("job?id=" + encodeURIComponent(id)); if (me !== vTurn) return;
+      $("v-out").textContent = r.output; $("v-out").hidden = !r.output;
+      if (!r.done) continue;
+      $("v-stop").hidden = true; $("v-send").hidden = false;
+      return vNote(r.stopped || (r.ok ? "Đã xong." : "Lệnh chạy bị lỗi."));
+    }
+  } catch (err) { if (me === vTurn) { $("v-stop").hidden = true; $("v-send").hidden = false; vNote(say(err)); } }
+}
+$("b-voice").addEventListener("click", () => { openSheet("voice"); vTurn++; vReset(); $("v-text").value = ""; voice.start(); });
+$("v-mic").addEventListener("click", () => { if (voice.rec) voice.rec.stop(); else { vTurn++; voice.start(); } });
+$("v-text").addEventListener("focus", () => { if (voice.rec) { voice.hush(); vNote(""); } });
+$("v-form").addEventListener("submit", (e) => { e.preventDefault(); voice.hush(); vSend(); });
+$("v-close").addEventListener("click", closeSheets);
+$("v-yes").addEventListener("click", vRun);
+$("v-no").addEventListener("click", () => { vTurn++; vReset(); vNote("Đã bỏ, chưa chạy gì."); });
+$("v-stop").addEventListener("click", () => api("cancel", { id: vJob }).catch((err) => vNote(say(err))));
+$("v-type").addEventListener("click", () => {
+  const text = $("v-text").value.trim(); if (!text) return vNote("Nói hoặc gõ chữ trước đã.");
+  voice.hush(); send(["t", text]); $("v-text").value = ""; closeSheets(); toast("Đã gõ vào Ubuntu");
 });
 
 // ---------- Đổi mật khẩu ----------

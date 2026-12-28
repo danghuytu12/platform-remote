@@ -1,3 +1,5 @@
 {"type":"skill","name":"brainstorming","digest":"{\"skill\":\"superpowers:brainstorming\"}","timestamp":"2026-12-28T01:20:45Z"}
 {"type":"skill","name":"init-kb","digest":"{\"skill\":\"vibemaestro-sdlc:init-kb\"}","timestamp":"2026-12-28T01:31:52Z"}
 {"type":"skill","name":"frontend-design","digest":"{\"skill\":\"frontend-design:frontend-design\"}","timestamp":"2026-12-28T02:34:07Z"}
+{"type":"skill","name":"brainstorming","digest":"{\"skill\":\"superpowers:brainstorming\",\"args\":\"Chuyển UI của dự án trong thư mục hiện tạ","timestamp":"2026-12-28T02:59:19Z"}
+{"type":"skill","name":"frontend-design","digest":"{\"skill\":\"frontend-design:frontend-design\"}","timestamp":"2026-12-28T02:59:34Z"}

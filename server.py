@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from gi.repository import GLib
 
 import auth
+import commands
 import files
 import stream
 from desktop import Desktop, DesktopError
@@ -54,6 +55,7 @@ class App:
         self.root, self.inbox = root or Path.home(), inbox
         self.throttle = auth.Throttle()
         self.last_seen, self.relock = 0.0, False
+        self.commander = commands.Commander(desktop, self.lock_now)
         self.flows = {}       # mỗi iPhone đang xem có một luồng hình
 
     def watch(self):
@@ -160,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
         except DesktopError as e:
             self.error(409, str(e), reason=self.app.desktop.reason)
-        except files.FileError as e:
+        except (files.FileError, commands.CommandError) as e:
             self.error(400, str(e))
         except (ValueError, KeyError, TypeError, IndexError) as e:
             log.warning("yêu cầu không hợp lệ: %s", e)
@@ -319,6 +321,23 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = False
         self.reply(200, {"name": path.name, "folder": path.parent.name})
 
+
+    # --- Ra lệnh ----------------------------------------------------------
+    def post_command(self, data):
+        self.need_screen()
+        self.reply(200, self.app.commander.handle(data["text"]))
+
+    def post_run(self, data):
+        self.need_screen()
+        self.app.commander.run(str(data["id"]))
+        self.reply(200, {"ok": True})
+
+    def get_job(self, q):
+        self.reply(200, self.app.commander.job(q["id"][0]).report(wait=15))
+
+    def post_cancel(self, data):
+        self.app.commander.job(str(data["id"])).stop()
+        self.reply(200, {"ok": True})
 
     # --- Hình liên tục -----------------------------------------------------
     def get_stream(self, q):

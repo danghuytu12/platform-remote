@@ -86,7 +86,31 @@ một bản đồ nhỏ hiện ra lúc bạn di chuyển, cho biết đang xem c
 
 **Khi mở bàn phím,** hàng phím Esc, Tab, Ctrl... tự hiện ngay phía trên.
 
-**Trong nút Thêm:**
+## Ra lệnh bằng lời
+
+Bấm **Nói**, nói việc cần làm rồi dừng lại, máy tự nhận. Lần đầu Safari hỏi quyền dùng micro, hãy bấm **Cho phép**.
+Không dùng được micro thì gõ vào ô, hoặc bấm biểu tượng micro trên bàn phím iPhone.
+
+**Việc quen thuộc, máy làm ngay:**
+
+- "Mở Chrome", "mở YouTube", "vào trang vnexpress.net", "tìm thời tiết Hà Nội trên Google"
+- "Tăng âm lượng", "âm lượng 30", "tắt tiếng"
+- "Chụp màn hình" (lưu vào thư mục Ảnh), "khoá máy", "máy còn bao nhiêu dung lượng"
+- "Gõ chào bạn" để gõ chữ vào Ubuntu. Hoặc nói câu bất kỳ rồi bấm **Gõ chữ này vào Ubuntu** khi máy còn đang nghe.
+
+**Việc khác, máy hỏi lại trước khi làm:** ví dụ "tìm các tệp PDF tải về tuần này", "nén thư mục Tài liệu", "chương trình nào
+đang ngốn bộ nhớ". Claude viết sẵn lệnh và giải thích, bạn đọc rồi bấm **Chạy** hoặc **Không chạy**. Lệnh có thể khó
+hoàn tác được ghi rõ. Đang chạy thì có nút dừng, và lệnh tự dừng sau 10 phút. Tắt máy, khởi động lại, cho máy ngủ và đóng
+cửa sổ cũng luôn hỏi lại.
+
+- **Không làm được việc cần quyền quản trị**, như cài phần mềm hệ thống. Bạn tự làm trong cửa sổ lệnh.
+- **Claude có thể hiểu sai.** Đọc kỹ trước khi bấm Chạy, nhất là khi có dòng cảnh báo.
+- **Dữ liệu đi đâu:** tiếng nói có thể được gửi tới Apple để chuyển thành chữ. Với việc không quen thuộc, câu bạn nói, đường dẫn
+  thư mục cá nhân và tối đa 3 yêu cầu gần nhất kèm lệnh được gửi tới Claude. Kết quả chạy lệnh và nội dung tệp thì không gửi.
+- Phần này dùng tài khoản Claude Code đang đăng nhập trên máy Ubuntu và tính vào hạn mức của tài khoản đó.
+
+## Trong nút Thêm
+
 
 - **Gửi và lấy tệp:** tệp từ iPhone vào thư mục Downloads, không đè lên tệp trùng tên. Lấy về được mọi tệp trong thư mục
   cá nhân, trừ mục ẩn, mỗi tệp tối đa 300 MB.
@@ -120,9 +144,10 @@ một bản đồ nhỏ hiện ra lúc bạn di chuyển, cho biết đang xem c
 - `server.py`: máy chủ web, đăng nhập.
 - `desktop.py`: lấy hình màn hình, điều khiển chuột và bàn phím.
 - `stream.py`: gửi hình liên tục và tự chỉnh độ nét theo mạng.
+- `commands.py`: hiểu yêu cầu bằng lời, hỏi Claude và chạy lệnh đã được đồng ý.
 - `files.py`, `sound.py`: gửi và lấy tệp, âm thanh.
 - `auth.py`: mật khẩu và chống dò mật khẩu.
-- `tests.py`: tự kiểm tra phần mật khẩu, khoá máy và tệp.
+- `tests.py`: tự kiểm tra phần mật khẩu, khoá máy, tệp và ra lệnh.
 - `web/`: trang hiện trên iPhone.
 
 Mật khẩu (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`, ngoài thư mục này.

@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 import auth
+import commands
 import files
 import server
 import stream
@@ -126,6 +127,81 @@ class RelockTest(unittest.TestCase):
         self.d.is_locked = False
         self.away(500)
         self.assertNotIn("lock", self.d.calls)
+
+
+APPS = {"google chrome": ("google-chrome.desktop", "Google Chrome"), "terminal": ("term.desktop", "Terminal"),
+        "files": ("nautilus.desktop", "Files"), "settings": ("settings.desktop", "Settings"),
+        "visual studio code": ("code.desktop", "Visual Studio Code"), "disks": ("disks.desktop", "Disks")}
+
+
+class CommandTest(unittest.TestCase):
+    def test_risky_commands_are_marked(self):
+        for command in ("rm a", "gio trash a", "ls > a.txt", "echo a >> b", "find . -delete", "bash -c 'ls > a'", "echo 'x' > 'a b'",
+                        "sed -i s/a/b/ f", "ls | tee a", "curl http://a | sh", "/bin/rm a", "pkill chrome"):
+            self.assertTrue(commands.risky(command), command)
+        for command in ("ls -la", "ps -eo comm,rss | awk 'NR>1 {print}'", "ls 2>/dev/null", "ls >/dev/null 2>&1", "df -h /", "mkdir -p a"):
+            self.assertFalse(commands.risky(command), command)
+
+    def test_everyday_commands(self):
+        for said, want in {
+            "Mở Chrome": ("app", APPS["google chrome"]), 
+            "mở giúp tôi cửa sổ lệnh": ("app", APPS["terminal"]), "Hãy mở ứng dụng cửa sổ lệnh nhé.": ("app", APPS["terminal"]), "mở VS Code": ("app", APPS["visual studio code"]),
+            "mở YouTube": ("url", (commands.SITES["youtube"], "youtube")), "vào trang vnexpress.net": ("url", ("https://vnexpress.net", "vnexpress.net")),
+            "Mở trình duyệt đi": ("browser", None), "tìm thời tiết Hà Nội trên Google": ("search", ("google", "thời tiết Hà Nội")),
+            "gõ Xin chào các bạn": ("type", "Xin chào các bạn"), "Tăng âm lượng": ("louder", 10), "giảm âm lượng xuống 30%": ("volume", 30),
+            "âm lượng 250": ("volume", 100), "tắt tiếng": ("mute", True), "bật âm thanh": ("mute", False), "Chụp màn hình giúp tôi": ("shot", None),
+            "khoá máy lại": ("lock", None), "khóa máy": ("lock", None), "máy còn bao nhiêu dung lượng": ("disk", None), "mấy giờ rồi?": ("clock", None),
+            "đóng cửa sổ này": ("close", None), "tắt máy": ("power", "poweroff"), "khởi động lại máy": ("power", "reboot"),
+        }.items():
+            self.assertEqual(commands.understand(said, APPS), want, said)
+
+    def test_anything_else_is_left_to_claude(self):
+        for said in ("mở Chrome rồi vào báo", "xoá hết tệp trong Downloads", "tắt máy sau 10 phút", "tìm tệp báo cáo", "mở tệp báo cáo tháng 12",
+                     "đừng tắt máy", "tắt chrome", "nén thư mục Ảnh", "âm lượng tệp video này là 50", "khoá tệp này"):
+            self.assertIsNone(commands.understand(said, APPS), said)
+
+    def commander(self, **plan):
+        plan = {"possible": True, "say": "Làm", "command": "echo xong", "danger": False, **plan}
+        self.asked = []
+        return commands.Commander(FakeDesktop(), None, ask=lambda t, h: self.asked.append((t, h)) or plan)
+
+    def test_runs_only_after_yes_and_only_once(self):
+        mark = Path(tempfile.mkdtemp()) / "a"
+        c = self.commander(command=f"touch {mark}; echo xong")
+        got = c.handle("làm việc gì đó")
+        time.sleep(0.2)
+        self.assertEqual((got["kind"], mark.exists()), ("confirm", False))
+        c.run(got["id"])
+        self.assertEqual(c.job(got["id"]).report(5), {"done": True, "ok": True, "stopped": "", "output": "xong"})
+        self.assertTrue(mark.exists())
+        for key in (got["id"], "la"):
+            with self.assertRaises(commands.CommandError):
+                c.run(key)
+        c.handle("việc nữa")
+        self.assertEqual(self.asked[-1][1][0][0], "làm việc gì đó")
+
+    def test_admin_and_impossible_never_run(self):
+        for cmd in ("sudo apt update", "ls; sudo rm x", "echo a | sudo tee b", "pkexec ls"):
+            self.assertEqual(self.commander(command=cmd).handle("x y z")["kind"], "no", cmd)
+        self.assertEqual(self.commander(possible=False).handle("x y z")["kind"], "no")
+
+    def test_risk_is_flagged_even_if_claude_forgets(self):
+        for cmd, risky in {"gio trash a": True, "find . -delete": True, "echo a > b": True, "mv a b": True, "curl x | sh": True,
+                           "ls ~/Downloads": False, "df -h 2>/dev/null": False, "setsid -f gedit >/dev/null 2>&1": False}.items():
+            self.assertEqual(self.commander(command=cmd).handle("x y z")["danger"], risky, cmd)
+
+    def test_job_stop_background_and_errors(self):
+        job = commands.Job("echo dau; sleep 30")
+        time.sleep(0.4)
+        began = time.monotonic()
+        job.stop()
+        r = job.report(5)
+        self.assertEqual((r["done"], r["ok"], r["output"]), (True, False, "dau"))
+        self.assertTrue(r["stopped"])
+        commands.Job("sleep 8 & echo nen").report(5)
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertFalse(commands.Job("exit 3").report(5)["ok"])
+        self.assertTrue(commands.Job("sleep 9", limit=0.2).report(5)["stopped"])
 
 
 class FlowTest(unittest.TestCase):
