@@ -20,6 +20,7 @@ Máy Ubuntu này đã có sẵn mọi thứ công cụ cần.
    ```
 
    Lần chạy đầu tiên hiện mật khẩu đăng nhập. Hãy lưu lại, vì mật khẩu chỉ hiện một lần.
+   Muốn tự đặt mật khẩu dễ nhớ hơn, chạy `./server.py dat-mat-khau`.
 
 3. **Trên iPhone**, nối cùng mạng với máy Ubuntu, mở Camera và quét mã vuông trên màn hình.
    Safari sẽ báo "Kết nối này không riêng tư" vì chứng chỉ do chính máy bạn tạo ra.
@@ -102,7 +103,8 @@ Mất iPhone thì xoá nó khỏi trang quản lý ở bước 5, rồi đổi m
 - **iPhone không mở được trang:** kiểm tra hai máy cùng mạng, đã chạy lệnh tường lửa, và `./server.py` còn đang chạy.
   Wi-Fi dành cho khách thường chặn các máy thấy nhau.
 - **Địa chỉ thay đổi:** xem địa chỉ mới ở cửa sổ đang chạy công cụ. Safari sẽ báo chứng chỉ thêm một lần.
-- **Quên mật khẩu:** chạy `./server.py mat-khau-moi`, rồi tắt và chạy lại công cụ.
+- **Quên hoặc muốn đổi mật khẩu:** chạy `./server.py dat-mat-khau` để tự đặt, hoặc `./server.py mat-khau-moi` để máy tạo
+  ngẫu nhiên. Có hiệu lực ngay, và iPhone đang đăng nhập sẽ phải đăng nhập lại.
 - **Xem chi tiết lỗi:** chạy `./server.py --verbose`.
 
 ## Các tệp

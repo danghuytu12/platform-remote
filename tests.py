@@ -44,6 +44,30 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.file.stat().st_mode), 0o600)
         self.assertNotIn(self.password, self.file.read_text())
 
+    def test_own_password(self):
+        old = self.sessions.create()
+        auth.set_password(self.file, "Mèo Con 88 xinh")
+        self.assertFalse(self.sessions.valid(old))          # đổi mật khẩu thì phải đăng nhập lại
+        self.assertTrue(self.sessions.check_password("Mèo Con 88 xinh"))
+        self.assertTrue(self.sessions.check_password("Me\u0300o Con 88 xinh"))   # cách bỏ dấu khác
+        self.assertFalse(self.sessions.check_password("mèo con 88 xinh"))
+        self.assertFalse(self.sessions.check_password(self.password))
+        self.assertEqual(stat.S_IMODE(self.file.stat().st_mode), 0o600)
+        self.assertTrue(self.sessions.valid(self.sessions.create()))
+
+    def test_weak_passwords(self):
+        before = self.file.read_text()
+        for bad in ("", "ngan1", "1234567890", "aaaaaaaab", " co dau cach", "Password99", "x" * 201):
+            with self.assertRaises(ValueError, msg=bad):
+                auth.set_password(self.file, bad)
+        self.assertEqual(before, self.file.read_text())
+
+    def test_old_file_still_works(self):
+        cfg = auth.json.loads(self.file.read_text())
+        del cfg["exact"]
+        self.file.write_text(auth.json.dumps(cfg))
+        self.assertTrue(auth.Sessions(self.file).check_password(self.password.upper()))
+
     def test_session_expires_and_drops(self):
         t = self.sessions.create()
         self.assertTrue(self.sessions.valid(t))

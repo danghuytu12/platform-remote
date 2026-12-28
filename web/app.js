@@ -34,7 +34,7 @@ function toast(text) {
 // ---------- Màn chờ: đăng nhập, mở khoá, kết nối lại ----------
 const GATES = {
   wait: { text: "Đang kết nối…" },
-  login: { text: "Nhập mật khẩu hiện trên máy Ubuntu lúc chạy công cụ lần đầu.", go: "Đăng nhập", pw: true },
+  login: { text: "Nhập mật khẩu của công cụ (không phải mật khẩu Ubuntu).", go: "Đăng nhập", pw: true },
   locked: { text: "Máy đang khoá. Nhập mật khẩu bạn dùng để đăng nhập Ubuntu.", go: "Mở khoá", pw: true },
   closed: { text: "Việc chia sẻ màn hình đã bị dừng tại máy Ubuntu.", go: "Kết nối lại" },
   offline: { text: OFFLINE, go: "Thử lại" },

@@ -9,9 +9,11 @@ import os
 import secrets
 import threading
 import time
+import unicodedata
 
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"   # bỏ ký tự dễ nhầm: i l o 0 1
 SESSION_HOURS = 12
+MIN_LENGTH = 8
 
 
 def _hash(password, salt):
@@ -24,11 +26,42 @@ def write_private(path, data):
         f.write(data)
 
 
+def _store(path, password, exact):
+    # Ghi ra tệp tạm rồi đổi tên, để công cụ đang chạy không bao giờ đọc phải tệp dở dang.
+    salt, tmp = secrets.token_bytes(16), path.with_suffix(".tmp")
+    write_private(tmp, json.dumps({"salt": salt.hex(), "hash": _hash(password, salt), "exact": exact}))
+    os.replace(tmp, path)
+
+
 def new_password(path):
+    """Mật khẩu ngẫu nhiên: gõ hoa hay thường đều được."""
     password = "-".join("".join(secrets.choice(ALPHABET) for _ in range(4)) for _ in range(3))
-    salt = secrets.token_bytes(16)
-    write_private(path, json.dumps({"salt": salt.hex(), "hash": _hash(password, salt)}))
+    _store(path, password, exact=False)
     return password
+
+
+def weakness(password):
+    """Lý do mật khẩu tự đặt chưa dùng được; chuỗi rỗng nếu dùng được."""
+    if len(password) < MIN_LENGTH:
+        return f"Mật khẩu cần ít nhất {MIN_LENGTH} ký tự."
+    if len(password) > 200:
+        return "Mật khẩu quá dài."
+    if password != password.strip():
+        return "Mật khẩu không được bắt đầu hoặc kết thúc bằng dấu cách."
+    if password.isdigit():
+        return "Mật khẩu chỉ có số thì dễ đoán, hãy thêm chữ."
+    if len(set(password.lower())) < 5:
+        return "Mật khẩu lặp lại quá nhiều ký tự giống nhau."
+    if any(w in password.lower() for w in ("password", "matkhau", "12345678", "qwerty")):
+        return "Mật khẩu này quá phổ biến, hãy chọn mật khẩu khác."
+    return ""
+
+
+def set_password(path, password):
+    """Mật khẩu tự đặt: phải gõ đúng cả chữ hoa, chữ thường."""
+    if why := weakness(password):
+        raise ValueError(why)
+    _store(path, unicodedata.normalize("NFC", password), exact=True)
 
 
 class Throttle:
@@ -55,13 +88,26 @@ class Throttle:
 
 class Sessions:
     def __init__(self, path):
-        with open(path) as f:
-            self.cfg = json.load(f)
+        self.path, self.stamp = path, None
         self.tokens, self.lock = {}, threading.Lock()
+        self._reload()
+
+    def _reload(self):
+        """Mật khẩu vừa đổi thì dùng ngay, và mọi máy đang đăng nhập phải đăng nhập lại."""
+        with self.lock:
+            st = os.stat(self.path)
+            stamp = (st.st_ino, st.st_mtime_ns)
+            if stamp != self.stamp:
+                with open(self.path) as f:
+                    self.cfg = json.load(f)
+                self.stamp, self.tokens = stamp, {}
 
     def check_password(self, password):
-        got = _hash(password.strip().lower(), bytes.fromhex(self.cfg["salt"]))
-        return hmac.compare_digest(got, self.cfg["hash"])
+        self._reload()
+        cfg = self.cfg
+        password = (unicodedata.normalize("NFC", password) if cfg.get("exact")
+                    else password.strip().lower())
+        return hmac.compare_digest(_hash(password, bytes.fromhex(cfg["salt"])), cfg["hash"])
 
     def create(self):
         token = secrets.token_urlsafe(32)
@@ -72,6 +118,7 @@ class Sessions:
         return token
 
     def valid(self, token):
+        self._reload()
         with self.lock:
             return self.tokens.get(token, 0) > time.time()
 

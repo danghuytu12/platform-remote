@@ -2,12 +2,14 @@
 """Điều khiển máy Ubuntu này từ iPhone bằng Safari.
 
   ./server.py               chạy (dừng bằng Ctrl+C)
-  ./server.py mat-khau-moi  tạo mật khẩu mới
+  ./server.py dat-mat-khau  tự đặt mật khẩu đăng nhập
+  ./server.py mat-khau-moi  để máy tạo mật khẩu ngẫu nhiên mới
   ./server.py dia-chi       hiện địa chỉ và mã vuông để mở trên iPhone
   ./server.py tu-chay       tự chạy mỗi khi đăng nhập vào máy
   ./server.py bo-tu-chay    thôi tự chạy
 """
 import argparse
+import getpass
 import ipaddress
 import json
 import logging
@@ -403,6 +405,28 @@ def autostart(on, port):
         print("\n  Đã bỏ tự chạy và tắt bản đang chạy ngầm (nếu có).\n")
 
 
+def ask_password(path):
+    """Hỏi mật khẩu ngay tại cửa sổ lệnh; chữ gõ vào không hiện ra và không lưu lại ở đâu."""
+    if not sys.stdin.isatty():
+        sys.exit("Hãy chạy lệnh này trong cửa sổ lệnh.")
+    print(f"\n  Đặt mật khẩu đăng nhập từ iPhone: ít nhất {auth.MIN_LENGTH} ký tự, có chữ.")
+    print("  Đừng dùng lại mật khẩu Ubuntu. Khi gõ sẽ không hiện gì, đó là bình thường.\n")
+    while True:
+        try:
+            password = getpass.getpass("  Mật khẩu mới: ")
+            if why := auth.weakness(password):
+                print(f"  {why}\n")
+                continue
+            if getpass.getpass("  Gõ lại lần nữa: ") != password:
+                print("  Hai lần gõ không giống nhau, hãy thử lại.\n")
+                continue
+        except (EOFError, KeyboardInterrupt):
+            sys.exit("\n  Chưa đổi gì.")
+        auth.set_password(path, password)
+        print("\n  Đã đổi mật khẩu, dùng được ngay. iPhone đang đăng nhập sẽ phải đăng nhập lại.\n")
+        return
+
+
 def ensure_cert(folder, *ips):
     """Chứng chỉ tự ký để mã hoá đường truyền; làm lại khi có địa chỉ mới hoặc sắp hết hạn."""
     ips = [ip for ip in ips if ip]
@@ -424,7 +448,7 @@ def ensure_cert(folder, *ips):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("lenh", nargs="?", choices=["mat-khau-moi", "dia-chi", "tu-chay", "bo-tu-chay"])
+    p.add_argument("lenh", nargs="?", choices=["dat-mat-khau", "mat-khau-moi", "dia-chi", "tu-chay", "bo-tu-chay"])
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--config", type=Path, default=Path.home() / ".config/remote-ubuntu")
     p.add_argument("--verbose", action="store_true")
@@ -439,13 +463,15 @@ def main():
         return show_address(lan_ip(), a.port)
     if a.lenh == "bo-tu-chay":
         return autostart(False, a.port)
+    if a.lenh == "dat-mat-khau":
+        return ask_password(pw_file)
     if a.lenh == "mat-khau-moi" or not pw_file.exists():
         print(f"\n  Mật khẩu đăng nhập: {auth.new_password(pw_file)}")
         print("  Hãy lưu lại ngay, mật khẩu chỉ hiện một lần này.")
         if a.lenh == "mat-khau-moi":
-            print("  Nếu công cụ đang chạy, hãy tắt rồi chạy lại để dùng mật khẩu mới.")
-            print(f"  Nếu công cụ tự chạy ngầm: systemctl --user restart {UNIT}\n")
+            print("  Dùng được ngay. iPhone đang đăng nhập sẽ phải đăng nhập lại.\n")
             return
+        print("  Muốn tự đặt mật khẩu dễ nhớ hơn: ./server.py dat-mat-khau")
     if a.lenh == "tu-chay":
         autostart(True, a.port)
         return show_address(lan_ip(), a.port)

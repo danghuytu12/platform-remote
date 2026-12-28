@@ -6,7 +6,7 @@
 - Có: gửi và lấy tệp, sao chép chữ qua lại, nghe tiếng, chuyển cửa sổ sang màn kia, mở khoá và khoá máy.
 - Dùng ở ngoài mạng: Tailscale đã cài trên máy và thấy iPhone; trang mở được qua địa chỉ Tailscale khi thử từ chính máy này.
 - Tự chạy khi đăng nhập: có sẵn lệnh `./server.py tu-chay`, chưa bật. Có thể chạy ngầm tạm thời bằng `systemd-run`, tên `remote-ubuntu-tam`, mất khi khởi động lại máy.
-- Mật khẩu (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`.
+- Mật khẩu tự đặt bằng `./server.py dat-mat-khau`, có hiệu lực ngay. Mật khẩu (đã băm) và chứng chỉ nằm ở `~/.config/remote-ubuntu`.
 
 ## Đã thử được
 
