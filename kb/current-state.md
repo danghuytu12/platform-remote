@@ -37,7 +37,7 @@
 - Quay cùng lúc hai màn hình thật và chuyển màn từ iPhone thật.
 - Từ iPhone thật: lấy một chat đang mở ở VS Code và nhắn tiếp, tin tới Claude.
 - Dùng chung chat: bằng VS Code thật trên màn hình ẩn và Claude thật. Nhắn từ hai phía, xin phép rồi trả lời ở từng phía.
-- Hai bảng mới: iPhone giả lập cỡ thường, cỡ nhỏ và xoay ngang, với Claude giả. Effort và tệp gửi kèm: với Claude thật.
+- Hai bảng mới: iPhone giả lập cỡ thường, cỡ nhỏ và xoay ngang, với Claude giả. Effort và tệp gửi kèm: với Claude thật. Rớt mạng giữa chat: với Claude thật, máy hẹn giờ chạy tiếp đúng (Claude tự thử lại khoảng 3 phút rồi mới báo lỗi).
 - Quy tắc nhận hay chặn địa chỉ: bằng mạng ảo.
 - Phần mật khẩu, tự khoá lại, chứng chỉ và tệp: `./tests.py`.
 
