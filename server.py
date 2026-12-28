@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from gi.repository import GLib
 
+import agent
 import auth
 import chats
 import commands
@@ -47,6 +48,7 @@ STATIC = {
 }
 TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 MAX_BODY = 256 * 1024
+MAX_CHAT = 12 * 1024 * 1024    # tin nhắn cho Claude có thể kèm ảnh
 STOP_AFTER = 30     # giây không ai xem thì ngừng quay màn hình
 MUTE_AFTER = 5      # giây không ai nghe thì ngừng lấy âm thanh
 STILL_VIEWING = 40  # giây kể từ lần cuối thấy iPhone, vẫn coi là đang điều khiển
@@ -87,6 +89,7 @@ class App:
         self.trusted = set()  # iPhone đã nhập đúng mật khẩu Ubuntu trong lần đăng nhập này
         self.commander = commands.Commander(desktop, self.hide if HIDE_SCREENS else None, self.lock_now)
         self.chats, self.chat_lock, self.chat_monitor = chats.Chats(), threading.Lock(), None
+        self.agents = agent.Agents(self.chats)
         self.flows = {}       # mỗi iPhone đang xem có một luồng hình
         self.turns = OrderedDict()   # thứ tự thao tác của mỗi trang đang mở
         self.turns_lock = threading.Lock()
@@ -103,6 +106,7 @@ class App:
         """Mỗi 5 giây: không còn ai xem thì ngừng quay, rồi khoá lại nếu cần."""
         away = time.monotonic() - self.last_seen
         try:
+            self.agents.tidy()
             if self.sound and time.monotonic() - self.sound.last_used > MUTE_AFTER:
                 self.sound.stop()
             if away > STOP_AFTER and self.desktop.running and not self.desktop.hidden:
@@ -178,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
-                         "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+                         "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'")
         for k, v in headers:
             self.send_header(k, v)
         self.end_headers()
@@ -220,11 +224,13 @@ class Handler(BaseHTTPRequestHandler):
                 name, ctype = STATIC[url.path]
                 return self.reply(200, (WEB / name).read_bytes(), ctype)
             upload = method == "POST" and url.path == "/api/upload"
-            data = self.read_json() if method == "POST" and not upload else None
+            signed = self.app.sessions.valid(self.token())
+            big = signed and url.path in ("/api/chat_say", "/api/chat_new")
+            data = self.read_json(MAX_CHAT if big else MAX_BODY) if method == "POST" and not upload else None
             if method == "POST" and url.path == "/api/login":
                 return self.login(data)
             self.close_connection |= upload    # lỡ từ chối thì không đọc tiếp phần tệp gửi dở
-            if not self.app.sessions.valid(self.token()):
+            if not signed:
                 return self.error(401, "Bạn cần đăng nhập lại.")
             self.app.last_seen = time.monotonic()
             if self.app.desktop.running:
@@ -238,6 +244,7 @@ class Handler(BaseHTTPRequestHandler):
         except DesktopError as e:
             self.error(409, str(e), reason=self.app.desktop.reason)
         except (files.FileError, commands.CommandError, chats.ChatError) as e:
+            log.info("không làm được %s: %s", urlsplit(self.path).path, e)
             self.error(400, str(e))
         except (ValueError, KeyError, TypeError, IndexError) as e:
             log.warning("yêu cầu không hợp lệ: %s", e)
@@ -246,13 +253,13 @@ class Handler(BaseHTTPRequestHandler):
             log.exception("lỗi khi xử lý %s", self.path)
             self.error(500, "Máy Ubuntu gặp lỗi, xem chi tiết ở cửa sổ đang chạy công cụ.")
 
-    def read_json(self):
+    def read_json(self, limit=MAX_BODY):
         try:
             size = int(self.headers.get("Content-Length", 0))
         except ValueError:
             size = -1
         # Bắt buộc kiểu JSON: trang web khác không gửi lén được yêu cầu loại này.
-        if not 0 <= size <= MAX_BODY or self.headers.get("Content-Type") != "application/json":
+        if not 0 <= size <= limit or self.headers.get("Content-Type") != "application/json":
             self.close_connection = True
             raise ValueError("nội dung gửi lên không đúng dạng")
         data = json.loads(self.rfile.read(size) or b"{}")
@@ -442,6 +449,45 @@ class Handler(BaseHTTPRequestHandler):
     def get_chat(self, q):
         self.need_screen()
         self.reply(200, self.app.chats.read(q["id"][0], int(q.get("have", ["0"])[0]), q.get("mark", [""])[0]))
+
+    def get_chat_step(self, q):
+        self.need_screen()
+        self.reply(200, self.app.chats.step(q["id"][0], q["step"][0]))
+
+    def get_chat_options(self, q):
+        self.need_screen()
+        self.reply(200, self.app.agents.options(q.get("id", [""])[0]))
+
+    @staticmethod
+    def said(data):
+        return {"text": str(data.get("text", "")).strip(), "pictures": list(data.get("pictures") or []),
+                "mode": str(data.get("mode") or ""), "model": str(data.get("model") or "")[:80]}
+
+    def post_chat_new(self, data):
+        self.need_screen()
+        self.reply(200, {"id": self.app.agents.new(str(data["folder"]), **self.said(data))})
+
+    def post_chat_say(self, data):
+        """Nhắn thẳng cho Claude. Trả `need` nếu phải hỏi người dùng trước hoặc phải nhắn qua màn hình."""
+        self.need_screen()
+        self.reply(200, {"need": self.app.agents.say(str(data["id"]), take=data.get("take") is True, **self.said(data))})
+
+    def post_chat_answer(self, data):
+        self.need_screen()
+        if data["do"] not in ("allow", "always", "deny"):
+            raise ValueError("không có câu trả lời này")
+        self.app.agents.running(str(data["id"])).answer(str(data["ask"]), data["do"], str(data.get("text", "")).strip()[:4000], data.get("answers"))
+        self.reply(200, {"ok": True})
+
+    def post_chat_halt(self, data):
+        self.need_screen()
+        self.app.agents.running(str(data["id"])).halt()
+        self.reply(200, {"ok": True})
+
+    def post_chat_set(self, data):
+        self.need_screen()
+        self.app.agents.running(str(data["id"])).set(str(data.get("mode") or ""), str(data.get("model") or "")[:80])
+        self.reply(200, {"ok": True})
 
     def post_chat_open(self, data):
         """Đưa đúng tab ra trước. Chưa gõ gì: người dùng nhìn hình rồi mới quyết định gửi."""
@@ -716,6 +762,7 @@ def main():
     for s in (signal.SIGINT, signal.SIGTERM):
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, s, loop.quit)
     loop.run()
+    app.agents.close()
     app.sound.stop()
     app.desktop.stop("idle")
     if app.relock:

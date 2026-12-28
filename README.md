@@ -107,20 +107,30 @@ một bản đồ nhỏ hiện ra lúc bạn di chuyển, cho biết đang xem c
 
 ## Chat Claude Code
 
-Bấm **Claude** để xem các chat Claude Code trên máy. Con số vàng trên nút là số chat vừa xong hoặc đang chờ bạn mà bạn chưa xem.
+Bấm **Claude** để dùng Claude Code ngay trên điện thoại, không cần nhìn màn hình máy. Con số vàng trên nút là số chat vừa xong
+hoặc đang chờ bạn mà bạn chưa xem.
 
-- **Danh sách:** chat nào đang chạy và chạy được bao lâu, chat nào chờ bạn trả lời, chat nào đã xong. Bên dưới là 20 chat đã đóng gần nhất.
-- **Đọc:** bấm vào một chat để đọc bạn đã hỏi gì, Claude trả lời gì và đang làm gì. Chữ mới tự hiện thêm sau mỗi đoạn Claude viết xong.
-- **Nhắn tiếp:** gõ rồi bấm **Gửi**. Máy đưa đúng tab trong VS Code ra trước và cho bạn nhìn màn hình thật. Đúng chat rồi thì bấm
-  **Gửi** lần nữa. Máy chỉ báo xong khi thấy chat đã nhận được tin. Chat đang chạy thì tin được xếp hàng.
-- **Dừng Claude:** cũng nhìn màn hình rồi bấm xác nhận.
-- **Chat đang hỏi bạn:** bấm **Mở trên màn hình** rồi chọn câu trả lời ngay trên hình.
-- **Mở nhiều cửa sổ VS Code:** nếu thấy cửa sổ khác thì bấm **Đổi cửa sổ VS Code** cho tới khi thấy đúng chat.
+- **Danh sách:** chat nào đang chạy, chờ bạn trả lời, đã xong, và 20 chat đã đóng gần nhất. Bấm vào chat nào cũng nhắn tiếp được.
+- **Chat mới:** chọn thư mục rồi nhắn.
+- **Nhắn:** chữ của Claude hiện dần khi đang viết. Đang chạy vẫn nhắn thêm được. Kèm được tối đa 4 ảnh mỗi lần.
+- **Dừng:** khi Claude đang chạy và ô nhắn trống, nút Gửi thành nút **Dừng**.
+- **Claude xin phép:** bạn thấy đúng lệnh sẽ chạy hoặc chữ sẽ sửa, rồi chọn **Cho phép**, **Từ chối** hoặc **Luôn cho phép**.
+  Gõ vào ô nhắn rồi gửi thì Claude bỏ việc đó và làm theo lời bạn.
+- **Claude hỏi ý kiến, xin duyệt kế hoạch:** bấm câu trả lời ngay trong chat.
+- **Việc Claude đã làm:** chạm vào từng dòng để xem lệnh và kết quả.
+- **Hai ô dưới cùng:** cách hỏi quyền và mô hình. "Không hỏi gì" chỉ có khi bạn đã bật nó trong cài đặt Claude Code của VS Code.
+- **Lệnh có sẵn:** gõ `/` để chọn, ví dụ `/compact`. Danh sách có sau tin nhắn đầu tiên.
 
-Lần đầu, VS Code hỏi có cho Claude Code mở liên kết không. Đánh dấu vào ô "Do not ask me again" rồi bấm **Open** trên hình.
+**Dùng chung với VS Code.** Mỗi lúc chỉ một nơi giữ chat:
 
-Phần này chỉ dùng được khi máy đang mở khoá. Chat chạy trong cửa sổ lệnh thì đọc được nhưng không nhắn từ đây được.
-Nhắn tin sẽ thay nội dung đang sao chép trên máy Ubuntu.
+- Chat đang mở ở VS Code và đã xong: lần đầu nhắn từ điện thoại, trang hỏi bạn có chuyển chat sang không. Chuyển rồi, tab ở VS Code báo
+  "Claude Code stopped unexpectedly". Nội dung không mất.
+- Muốn làm tiếp ở máy: bấm **VS Code** trong chat. Tab mở lại với đủ phần đã nhắn từ điện thoại.
+- Chat đang chạy dở ở VS Code: không chuyển được. Nhắn hoặc dừng thì máy đưa VS Code ra cho bạn nhìn rồi mới bấm.
+- Chat đang mở trong cửa sổ lệnh: chỉ đọc được.
+
+Đóng trang thì Claude vẫn chạy tiếp trên máy. Tắt hoặc khởi động lại công cụ thì các chat đang chạy từ điện thoại dừng theo; nhắn lại là
+tiếp tục được. Phần này chỉ dùng được khi máy đang mở khoá.
 
 ## Ra lệnh bằng lời
 
@@ -189,7 +199,8 @@ Chức năng tắt màn hình ở bàn trong lúc dùng từ điện thoại đa
 - `desk.py`: biết có người chạm chuột hay bàn phím thật ở bàn.
 - `stream.py`: gửi hình liên tục và tự chỉnh độ nét theo mạng.
 - `commands.py`: hiểu yêu cầu bằng lời, hỏi Claude và chạy lệnh đã được đồng ý.
-- `chats.py`: đọc các chat Claude Code và mở đúng tab để nhắn tiếp.
+- `chats.py`: đọc các chat Claude Code và mở đúng tab trong VS Code.
+- `agent.py`: chạy chat Claude Code từ điện thoại.
 - `files.py`, `sound.py`: gửi và lấy tệp, âm thanh.
 - `auth.py`: mật khẩu và chống dò mật khẩu.
 - `tests.py`: tự kiểm tra phần mật khẩu, khoá máy, tệp, ra lệnh và chat.

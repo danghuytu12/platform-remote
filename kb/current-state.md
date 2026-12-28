@@ -8,8 +8,11 @@
 - Đăng nhập có ô "Nhớ điện thoại này 30 ngày", mặc định không chọn; đăng xuất hoặc đổi mật khẩu thì hết nhớ.
 - Có: gửi và lấy tệp, sao chép chữ qua lại, nghe tiếng, chuyển cửa sổ sang màn kia, mở khoá và khoá máy.
 - Có: nút **Nói** để ra lệnh bằng lời (`commands.py`). Việc quen thuộc làm ngay; việc khác Claude viết lệnh, người dùng xem rồi mới chạy. Không có quyền quản trị.
-- Có: nút **Claude** xem mọi chat Claude Code (đang chạy, chờ trả lời, đã xong), đọc nội dung, nhắn tiếp và dừng (`chats.py`).
-- Nhắn vào chat: máy mở đúng tab VS Code, người dùng nhìn hình rồi mới bấm Gửi; chỉ báo xong khi chat đã nhận tin đó. Lý do ở `kb/decisions/2026-12-28-nhan-vao-chat-claude.md`.
+- Có: nút **Claude** dùng như Claude Code: xem mọi chat, chat mới, chữ hiện dần, xin phép, hỏi ý kiến, dừng, ảnh, lệnh `/` (`agent.py`).
+- Chat đang rảnh ở VS Code: điện thoại hỏi rồi lấy về, bấm **VS Code** thì trả lại. Lý do ở `kb/decisions/2026-12-28-chay-chat-tu-dien-thoai.md`.
+- Chat đang chạy dở ở VS Code: mở đúng tab, người dùng nhìn hình rồi mới bấm Gửi (`kb/decisions/2026-12-28-nhan-vao-chat-claude.md`).
+- Khởi động lại công cụ làm dừng các chat đang chạy từ điện thoại: xem có chat nào đang chạy trước khi khởi động lại.
+- Tiện ích `claude-code-harness` của người dùng tự đồng ý khi Claude sửa tệp, kể cả ở chế độ "Hỏi trước khi làm".
 - Giao diện theo màu Manchester United: đỏ cho khung và nút chính, vàng cho thứ đang bật, nền đen, màn đăng nhập có cổ áo chữ V. Không dùng huy hiệu câu lạc bộ. Màu đặt ở đầu `web/style.css`.
 - Tắt màn hình ở bàn trong lúc dùng từ điện thoại: đã viết nhưng **đang tắt** (`HIDE_SCREENS = False` trong `server.py`) vì GNOME trên máy thật bị sập khi dùng.
 - Hai màn hình được quay cùng lúc khi đang xem, nên chuyển màn không phải mở lại phiên. Thao tác được gửi song song tối đa 4 gói, máy xếp lại đúng thứ tự.
@@ -24,6 +27,7 @@
 - Mọi tính năng ở trên trừ khoá và mở khoá: bằng iPhone giả lập trên màn hình ẩn, với loa ảo và thư mục giả.
 - Ra lệnh bằng lời: với giọng nói giả lập. Claude thật viết lệnh đúng ý với 10 câu thử, chỉ xem lệnh, không chạy.
 - Đọc danh sách chat thật (chỉ xem). Mở, nhắn, dừng chat với VS Code và Claude Code thật trên màn hình ẩn, có một và hai cửa sổ VS Code.
+- Chat từ iPhone giả lập với Claude thật: xin phép, hỏi ý kiến, ảnh, dừng, xếp hàng tin, đổi chế độ, mở lại, chuyển qua lại với VS Code thật.
 - Lấy hình từ hai màn hình thật. iPhone thật đã đăng nhập và xem được màn hình qua Tailscale.
 - Quay cùng lúc hai màn hình thật và chuyển màn từ iPhone thật.
 - Quy tắc nhận hay chặn địa chỉ: bằng mạng ảo.
@@ -31,7 +35,7 @@
 
 ## Chưa thử
 
-- Nút Claude trên iPhone thật và nhắn vào VS Code người dùng đang mở. Lần đầu VS Code sẽ hỏi có cho mở liên kết không.
+- Nút Claude trên iPhone thật, và lấy chat từ VS Code người dùng đang mở. Lần đầu bấm **VS Code**, VS Code sẽ hỏi có cho mở liên kết không.
 - Độ trễ trên iPhone thật: các số đo hiện có là trên màn hình ẩn.
 - Làm đen màn hình ở bàn bằng bảng màu (`SetCrtcGamma`) thay cho màn hình ảo. Mới đọc được là hai màn đều có bảng màu.
 - Bàn di, chạm để phóng to và ô nhớ điện thoại trên iPhone thật. Mới thử bằng iPhone giả lập.

@@ -5,12 +5,14 @@ import json
 import os
 import socket
 import stat
+import subprocess
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 
+import agent
 import auth
 import chats
 import commands
@@ -399,7 +401,7 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(stream.Flow(mode).level, level)
 
 
-class ChatTest(unittest.TestCase):
+class ChatHelp(unittest.TestCase):
     A, B = "aaaaaaaa-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002"
 
     def setUp(self):
@@ -432,6 +434,8 @@ class ChatTest(unittest.TestCase):
     def items(self, chat):
         return [(i["k"], i["t"]) for i in self.chats.read(chat, 0, "")["items"]]
 
+
+class ChatTest(ChatHelp):
     def test_state_of_open_and_closed_chats(self):
         self.put(self.A, self.me("sửa"), self.ai("đang sửa", "tool_use"))
         self.put(self.B, self.me("hỏi"), self.ai("xong"))
@@ -511,6 +515,181 @@ class ChatTest(unittest.TestCase):
             s.listen()
             self.assertTrue(chats.listens(os.getpid(), s.getsockname()[1]))
             self.assertFalse(chats.listens(os.getppid(), s.getsockname()[1]))
+
+
+FAKE_CLAUDE = """#!/usr/bin/python3
+import json, sys
+def out(**k): print(json.dumps(k), flush=True)
+def state(s): out(type="system", subtype="session_state_changed", state=s)
+def text(t, i="m1"):
+    out(type="stream_event", event={"type": "message_start", "message": {"id": i}})
+    out(type="stream_event", event={"type": "content_block_start", "content_block": {"type": "text"}})
+    for c in t.split("|"): out(type="stream_event", event={"type": "content_block_delta", "delta": {"type": "text_delta", "text": c}})
+    out(type="assistant", message={"id": i, "content": [{"type": "text", "text": t.replace("|", "")}]})
+print("args " + " ".join(sys.argv[1:]), file=sys.stderr)
+for line in sys.stdin:
+    d = json.loads(line)
+    if d["type"] == "control_request":
+        r = d["request"]
+        got = {"models": [{"value": "opus", "displayName": "Opus"}], "commands": [{"name": "compact"}]} if r["subtype"] == "initialize" else {}
+        bad = r.get("mode") == "auto"
+        out(type="control_response", response={"subtype": "error" if bad else "success", "request_id": d["request_id"], "error": "khong co", "response": got})
+        if r["subtype"] == "interrupt": state("idle")
+    elif d["type"] == "control_response":
+        got = d["response"]["response"]
+        text("tra loi " + json.dumps(got, sort_keys=True), "m2"); state("idle")
+    else:
+        t = d["message"]["content"][-1].get("text", "")
+        state("running")
+        if t == "chet": sys.exit(3)
+        if t == "chay": out(type="control_request", request_id="q1", request={"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "rm x"},
+            "permission_suggestions": [{"type": "addDirectories", "directories": ["/"]}, {"type": "addRules", "behavior": "allow", "rules": [{"toolName": "Bash", "ruleContent": "rm x"}]}]})
+        elif t == "hoi": out(type="control_request", request_id="q2", request={"subtype": "can_use_tool", "tool_name": "AskUserQuestion",
+            "input": {"questions": [{"question": "Mau?", "options": [{"label": "Do"}]}]}})
+        elif t != "lau": text("xin |chao"); state("idle")
+"""
+
+
+class AgentTest(ChatHelp):
+    def setUp(self):
+        super().setUp()
+        self.program = self.home / "claude"
+        self.program.write_text(FAKE_CLAUDE)
+        self.program.chmod(0o755)
+        self.agents = agent.Agents(self.chats, str(self.program))
+        self.addCleanup(self.agents.close)
+        for name, value in (("may_skip", lambda: False), ("IDLE", 600)):
+            old = getattr(agent, name)
+            setattr(agent, name, value)
+            self.addCleanup(setattr, agent, name, old)
+
+    def until(self, check, seconds=5):
+        end = time.monotonic() + seconds
+        while not check():
+            self.assertLess(time.monotonic(), end, "chờ quá lâu")
+            time.sleep(0.01)
+
+    def start(self, text):
+        self.put(self.A, self.me("cũ"), self.ai("rồi"))
+        self.assertIsNone(self.agents.say(self.A, text))
+        return self.agents.get(self.A)
+
+    def test_words_appear_then_give_way_to_the_log(self):
+        r = self.start("chào")
+        self.until(lambda: r.state == "done" and r.view()["texts"])
+        self.assertEqual((r.view()["texts"], r.view()["mine"]), (["xin chao"], ["chào"]))
+        self.put(self.A, self.me("chào", timestamp="2099-01-01T00:00:00Z"), self.ai("xin chao"))
+        got = self.chats.read(self.A, 0, "")
+        self.assertEqual([i["t"] for i in got["items"]], ["cũ", "rồi", "chào", "xin chao"])
+        self.assertEqual((got["live"]["texts"], got["live"]["mine"], got["where"], got["state"]), ([], [], "phone", "done"))
+
+    def test_permission_is_asked_and_answered_once(self):
+        for do, want in (("allow", {"behavior": "allow", "updatedInput": {"command": "rm x"}}),
+                         ("always", {"behavior": "allow", "updatedInput": {"command": "rm x"}, "updatedPermissions": [
+                             {"type": "addRules", "behavior": "allow", "rules": [{"toolName": "Bash", "ruleContent": "rm x"}]}]})):
+            r = self.start("chay")
+            self.until(lambda: r.asks)
+            a = r.view()["asks"][0]
+            self.assertEqual((r.state, a["detail"], a["always"]), ("wait", "rm x", "Luôn cho phép: rm x"))
+            r.answer("q1", do)
+            self.until(lambda: r.state == "done")
+            self.assertEqual(json.loads(r.view()["texts"][-1].removeprefix("tra loi ")), want)
+            with self.assertRaises(chats.ChatError):
+                r.answer("q1", "allow")
+
+    def test_refusing_with_a_word_of_advice(self):
+        r = self.start("chay")
+        self.until(lambda: r.asks)
+        r.answer("q1", "deny", "dùng mv")
+        self.until(lambda: r.state == "done")
+        got = json.loads(r.view()["texts"][-1].removeprefix("tra loi "))
+        self.assertEqual((got["behavior"], got.get("interrupt")), ("deny", None))
+        self.put(self.A, {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "x", "is_error": True, "content": got["message"]}]}})
+        self.assertEqual(self.items(self.A)[-1], ("me", "dùng mv"))
+
+    def test_only_real_questions_are_answered(self):
+        r = self.start("hoi")
+        self.until(lambda: r.asks)
+        r.answer("q2", "allow", answers={"Mau?": "Do", "la": "x"})
+        self.until(lambda: r.state == "done")
+        self.assertIn('"answers": {"Mau?": "Do"}', r.view()["texts"][-1])
+
+    def test_stop_and_modes(self):
+        r = self.start("lau")
+        self.until(lambda: r.state == "run")
+        r.halt()
+        self.until(lambda: r.state == "done")
+        r.set(mode="acceptEdits")
+        self.until(lambda: r.mode == "acceptEdits")
+        r.set(mode="auto")
+        self.until(lambda: "Không đổi được" in r.notice)
+        self.assertEqual(r.mode, "acceptEdits")
+        for bad in ("bypassPermissions", "la"):        # không hỏi gì: chỉ khi người dùng đã tự bật trong VS Code
+            with self.assertRaises(chats.ChatError):
+                r.set(mode=bad)
+
+    def test_claude_dying_is_told_and_the_chat_can_go_on(self):
+        r = self.start("chet")
+        self.until(lambda: r.ended)
+        self.assertIn("hãy gửi lại: chet", r.notice)
+        self.assertIsNone(self.agents.get(self.A))
+        self.assertIsNone(self.agents.say(self.A, "chào"))
+        self.assertIsNot(self.agents.get(self.A), r)
+
+    def test_message_sent_while_closing_is_not_lost(self):
+        r = self.start("chào")
+        self.until(lambda: r.state == "done")
+        r.closing = True
+        threading.Timer(0.3, r.close).start()
+        self.assertIsNone(self.agents.say(self.A, "nữa"))
+        self.assertEqual(self.agents.get(self.A).view()["mine"], ["nữa"])
+
+    def test_one_holder_at_a_time(self):
+        self.put(self.A, self.me("một"))
+        self.session(self.A, "idle")
+        self.assertEqual(self.agents.say(self.A, "chào"), "take")
+        self.session(self.A, "busy")
+        self.assertEqual(self.agents.say(self.A, "chào", take=True), "screen")
+        self.session(self.A, "idle", entrypoint="cli")
+        with self.assertRaises(chats.ChatError):
+            self.agents.say(self.A, "chào", take=True)
+        self.assertEqual(self.agents.all, {})
+        other = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(other.kill)
+        (self.home / "sessions" / f"{os.getpid()}.json").unlink()
+        (self.home / "sessions" / f"{other.pid}.json").write_text(json.dumps({
+            "pid": other.pid, "sessionId": self.A, "status": "idle", "entrypoint": "claude-vscode",
+            "procStart": Path(f"/proc/{other.pid}/stat").read_text().rsplit(")", 1)[1].split()[19]}))
+        threading.Thread(target=other.wait, daemon=True).start()
+        self.assertIsNone(self.agents.say(self.A, "chào", take=True))
+        self.assertEqual(other.wait(3), -15)
+
+    def test_gives_way_when_vs_code_opens_the_chat(self):
+        r = self.start("chào")
+        self.until(lambda: r.state == "done")
+        self.agents.tidy()
+        self.assertFalse(r.closing)
+        self.session(self.A, "idle")
+        self.agents.tidy()
+        self.until(lambda: r.ended)
+
+    def test_new_chat(self):
+        with self.assertRaises(chats.ChatError):
+            self.agents.new("/etc", "chào")
+        with self.assertRaises(chats.ChatError):
+            self.agents.new(str(Path.home()), "  ".strip())
+        chat = self.agents.new(str(Path.home()), "chào\nbạn")
+        got = self.chats.read(chat, 0, "")
+        self.assertEqual((got["name"], got["items"], got["where"]), ("chào", [], "phone"))
+        self.assertEqual([(c["id"], c["name"]) for c in self.chats.listing()], [(chat, "chào")])
+        self.until(lambda: self.agents.commands)
+        self.assertEqual(self.agents.options(chat)["commands"][0]["name"], "compact")
+
+    def test_bad_pictures_are_refused(self):
+        for bad in (["data:text/html,x"], [5], ["QQ=="] * 5):
+            with self.assertRaises(chats.ChatError):
+                agent.message("x", bad)
+        self.assertEqual(agent.message("", ["QQ=="])[0]["source"]["data"], "QQ==")
 
 
 class CertTest(unittest.TestCase):

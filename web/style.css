@@ -181,9 +181,28 @@ dt { font-weight: 600; } dd { margin: 0; color: var(--dim); }
 #c-log pre { max-height: none; } #c-log .wide { overflow-x: auto; }
 #c-log table { border-collapse: collapse; font-size: 15px; } #c-log td, #c-log th { padding: 6px 10px; border: 1px solid var(--press); text-align: left; min-width: 90px; }
 #c-log .note { text-align: center; font-size: 14px; } #c-log .ask { padding: 12px 14px; border-radius: 14px; box-shadow: inset 0 0 0 2px var(--on); }
-#c-log details { color: var(--dim); font-size: 15px; } #c-log details li { overflow-wrap: anywhere; }
+#c-live:empty { display: none; } #c-live > * + * { margin-top: 12px; } #c-log .soon { opacity: .6; } #c-log.answering > .ask:nth-last-child(2) { display: none; }
+/* Việc Claude làm: một dòng mỗi việc, chạm để xem lệnh và kết quả. */
+.steps { border-left: 2px solid var(--press); } .steps button { width: 100%; min-height: 40px; padding: 6px 12px; text-align: left; background: none;
+  border-radius: 0; color: var(--dim); font-size: 15px; overflow-wrap: anywhere; }
+.steps button:active { background: var(--key); } .steps .more { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.steps:not(.all) .do:nth-last-child(n+4) { display: none; } .do > div { padding: 0 0 10px 12px; } .do small { display: block; margin: 8px 0 4px; color: var(--dim); }
+#c-log pre, #c-ask pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; } .add { color: #a5e3a8; } .cut { color: var(--bad); }
+#c-ask { display: grid; gap: 8px; max-height: 52%; overflow-y: auto; padding: 14px; border-radius: 14px; box-shadow: inset 0 0 0 2px var(--on); }
+#c-ask > * { min-width: 0; overflow-wrap: anywhere; } #c-ask small { color: var(--dim); font-size: 14px; } #c-ask pre { max-height: 24vh; }
+#c-ask .pick { display: grid; gap: 2px; padding: 10px 14px; text-align: left; } #c-ask .pick[aria-pressed="true"] { background: var(--on); color: var(--black); }
+#c-ask .pick[aria-pressed="true"] small { color: var(--black); } #c-ask .plan > * + * { margin-top: 8px; } #c-ask ul { margin: 0; padding-left: 20px; }
+#c-cmds { max-height: 34vh; overflow-y: auto; border-radius: 10px; background: var(--key); }
+#c-cmds button { display: grid; width: 100%; padding: 8px 14px; text-align: left; } #c-cmds small { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#c-pics { display: flex; gap: 8px; } #c-pics button { position: relative; padding: 0; width: 64px; height: 64px; overflow: hidden; }
+#c-pics img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#c-pics button::after { content: "×"; position: absolute; top: 2px; right: 2px; width: 22px; font: 700 16px/22px system-ui; border-radius: 50%; background: var(--black); }
+#c-pic { padding: 0 10px; min-height: 50px; } #c-go { min-width: 72px; } #c-go.stop { background: var(--text); color: var(--black); }
+#c-do { display: flex; gap: 8px; } #c-do > * { flex: 1 1 0; min-width: 0; }
+.full select { appearance: none; -webkit-appearance: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--key); color: var(--text);
+  font: inherit; font-size: 16px; text-overflow: ellipsis; } #c-do select, #c-do button { font-size: 15px; padding: 0 10px; white-space: nowrap; }
 #c-send { display: flex; gap: 8px; align-items: end; } #c-send textarea { flex: 1; min-height: 50px; max-height: 32vh; }
-.typing-chat #c-do { display: none; } #c-do.one { grid-template-columns: 1fr; }
+#c-show { flex: none; font-size: 15px; } #c-text::placeholder { white-space: nowrap; }
 #ask { grid-area: ask; display: grid; gap: 8px; padding: 10px 12px; background: var(--panel); }
 #ask p { color: var(--dim); font-size: 15px; } #ask b { display: block; color: var(--text); font-size: 16px; }
 #a-text { padding: 8px 12px; border-radius: 10px; background: var(--key); max-height: 4.6em; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

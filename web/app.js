@@ -33,7 +33,7 @@ function toast(text, stay) {
   clearTimeout(toastTimer); if (!stay) toastTimer = setTimeout(() => { $("toast").hidden = true; }, 2500);
 }
 
-const chat = { ctl: null, /** Ngừng theo dõi chat đang xem. */ leave() { this.ctl?.abort(); this.ctl = null; } };
+const chat = { ctl: null, /** Ngừng theo dõi chat đang xem. */ leave() { this.ctl?.abort(); this.ctl = null; this.confirming = false; } };
 const voice = {
   rec: null, start: null,
   /** Ngừng nghe mà không gửi gì. */
@@ -828,34 +828,196 @@ Object.assign(chat, {
     } catch { if (this.ctl !== ctl) return null; note(where, "Đang nối lại…"); }
     await sleep(1500); return null;
   },
+  /** Mở một chat; không có id là chat mới. */
   async open(id) {
     openSheet("chat"); this.id = id; this.unseen.delete(id);
-    const row = this.rows.find((c) => c.id === id), box = $("c-log"); box.replaceChildren();
-    $("h-chat").textContent = row?.name || ""; $("c-state").textContent = "Đang đọc…";
-    $("c-text").value = this.drafts.get(id) || ""; grow(); this.head({ state: row?.state || "done", open: row?.open }, true);
-    const ctl = this.ctl = new AbortController(); let have = 0, mark = "", steps = null;
+    const row = this.rows.find((c) => c.id === id), box = $("c-log"), live = el("div"); live.id = "c-live"; box.replaceChildren(live);
+    this.last = {}; this.asked = null; $("c-ask").hidden = true; $("c-ask").replaceChildren(); this.showPics();
+    $("h-chat").textContent = id ? row?.name || "" : "Chat mới"; $("c-state").textContent = id ? "Đang đọc…" : ""; $("c-where").hidden = !!id;
+    $("c-text").value = this.drafts.get(id) || ""; grow(); this.head({ state: row?.state || "done", where: row?.phone ? "phone" : "" }, true);
+    const ctl = this.ctl = new AbortController(); this.loadOptions(ctl);
+    if (!id) return;
+    let have = 0, mark = "", steps = null;
     while (this.ctl === ctl) {
       const got = await this.ask(ctl, `chat?id=${id}&have=${have}&mark=${encodeURIComponent(mark)}`, "c-state"); if (!got) continue;
-      const low = !have || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-      if (got.size - got.items.length !== have) { box.replaceChildren(); steps = null; }
-      if (!box.childElementCount && got.cut) box.append(el("p", "note", "Phần cũ hơn chỉ xem được trên máy"));
+      const low = !have || this.stick || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+      if (got.size - got.items.length !== have) { box.replaceChildren(live); steps = null; }
+      if (box.childElementCount === 1 && got.cut) live.before(el("p", "note", "Phần cũ hơn chỉ xem được trên máy"));
       for (const i of got.items) {
-        if (i.k !== "do") { steps = null; box.append(bubble(i)); continue; }
-        if (!steps) { steps = el("details"); steps.append(el("summary"), el("ul")); box.append(steps); }
-        steps.lastChild.append(el("li", "", i.t));
-        const n = steps.lastChild.childElementCount; steps.firstChild.textContent = n === 1 ? i.t : `Đã làm ${n} việc`;
+        if (i.k !== "do") { steps = null; live.before(bubble(i)); continue; }
+        if (!steps) live.before(steps = stepBox()); steps.add(id, i);
       }
-      have = got.size; mark = got.mark; this.head(got);
+      have = got.size; mark = got.mark; this.stick = false; this.head(got); this.drawLive(live, got);
       if (low) box.scrollTop = box.scrollHeight;
     }
   },
-  head(c, quiet) {
-    if (!quiet) {
-      $("h-chat").textContent = c.name; $("c-state").replaceChildren(pill(c.state),
-        c.state === "run" ? (c.doing || "Đang suy nghĩ") : c.state === "wait" ? "Bấm Mở trên màn hình để trả lời trong VS Code" : c.folder);
+  /** Phần đang diễn ra: chữ Claude đang viết, tin vừa gửi, thông báo. */
+  drawLive(live, c) {
+    const l = c.live, out = [];
+    if (l) {
+      for (const t of l.texts) out.push(bubble({ k: "ai", t }));
+      for (const t of l.mine) out.push(el("div", "me soon", t));
+      if (l.notice) out.push(bubble({ k: "ai", t: l.notice }));
+      if (l.tasks.length) out.push(el("p", "note", `Đang chạy nền: ${l.tasks.join("; ")}`));
     }
-    this.name = $("h-chat").textContent; $("c-stop").hidden = c.state !== "run"; $("c-do").classList.toggle("one", c.state !== "run");
-    $("c-send").hidden = c.state === "wait"; $("c-show").classList.toggle("primary", c.state === "wait");
+    live.replaceChildren(...out); this.drawAsk(l?.asks[0], l?.asks.length || 0);
+  },
+  /** Claude hỏi quyền, hỏi ý kiến hoặc xin duyệt kế hoạch. Chỉ vẽ lại khi sang câu khác để không mất lựa chọn đang bấm. */
+  drawAsk(a, count) {
+    if (this.confirming) return; const box = $("c-ask");
+    $("c-log").classList.toggle("answering", a?.kind === "ask");
+    if ((a?.id || null) === this.asked) return; this.asked = a?.id || null; box.hidden = !a; box.replaceChildren(); if (!a) return;
+    $("c-text").placeholder = a.kind === "ask" ? "Hoặc tự trả lời" : "Hoặc dặn thêm";
+    const btn = (text, cls, act) => { const b = el("button", cls, text); b.type = "button"; b.addEventListener("click", () => act(b)); return b; };
+    const reply = (doIt, answers) => this.reply(a, doIt, "", answers);
+    if (a.kind === "ask") {
+      const picked = new Map(a.questions.map((q) => [q.question, []])), many = a.questions.length > 1 || a.questions.some((q) => q.multiSelect);
+      const all = () => a.questions.every((q) => picked.get(q.question).length), done = btn("Trả lời", "primary", () => finish()); done.disabled = true;
+      const finish = () => reply("allow", Object.fromEntries([...picked].map(([q, v]) => [q, v.join(", ")])));
+      for (const q of a.questions) {
+        box.append(el("b", "", q.question));
+        for (const o of q.options) {
+          const b = btn("", "pick", () => {
+            const v = picked.get(q.question), on = v.includes(o.label);
+            picked.set(q.question, q.multiSelect ? (on ? v.filter((x) => x !== o.label) : [...v, o.label]) : [o.label]);
+            if (!many) return finish();
+            for (const x of box.querySelectorAll(".pick")) if (x.q === q.question) x.setAttribute("aria-pressed", picked.get(q.question).includes(x.label));
+            done.disabled = !all();
+          });
+          b.q = q.question; b.label = o.label; if (many) b.setAttribute("aria-pressed", "false");
+          b.append(el("span", "", o.label)); if (o.description) b.append(el("small", "", o.description)); box.append(b);
+        }
+      }
+      if (many) box.append(done);
+      box.append(btn("Bỏ qua câu hỏi", "", () => reply("deny")));
+    } else {
+      box.append(el("b", "", a.kind === "plan" ? a.name : `Cho Claude làm việc này? ${a.name}`));
+      if (a.kind === "plan") { const d = el("div", "plan"); d.append(...rich(a.detail)); box.append(d); } else if (a.detail) box.append(code(a.detail));
+      if (count > 1) box.append(el("small", "", `Còn ${count - 1} việc nữa đang chờ`));
+      const two = el("div", "two"); two.append(btn(a.kind === "plan" ? "Chưa duyệt" : "Từ chối", "", () => reply("deny")),
+        btn(a.kind === "plan" ? "Duyệt, hỏi khi sửa" : "Cho phép", "primary", () => reply("allow"))); box.append(two);
+      if (a.always) box.append(btn(a.always, "", () => reply("always")));
+    }
+    box.scrollTop = 0;
+  },
+  async reply(a, act, text, answers) {
+    for (const b of $("c-ask").querySelectorAll("button")) b.disabled = true;
+    try { await api("chat_answer", { id: this.id, ask: a.id, do: act, text, answers }); return true; }
+    catch (err) { if (!gate) toast(say(err)); this.asked = null; return false; }
+  },
+  head(c, quiet) {
+    this.last = c;
+    if (!quiet) {
+      $("h-chat").textContent = c.name;
+      $("c-state").replaceChildren(pill(c.state), c.state === "run" ? `${c.doing || "Đang suy nghĩ"}, ${lasted(Math.max(0, c.now - c.since))}`
+        : c.state === "wait" && c.where !== "phone" ? "Chat này đang mở trong VS Code" : c.folder);
+    }
+    this.name = $("h-chat").textContent; const far = c.state === "wait" && c.where !== "phone";
+    $("c-send").hidden = $("c-mode").hidden = $("c-model").hidden = far; $("c-far").hidden = !far;
+    $("c-show").hidden = far || !this.id || (c.where === "phone" && c.state !== "done") || c.where === "other";
+    if (c.state !== "wait") $("c-text").placeholder = c.state === "run" ? "Nhắn thêm" : "Nhắn Claude";
+    this.drawGo(); if (!quiet) this.drawPicks();
+    if (c.where === "phone" && c.live?.ready && !this.options.commands.length && !this.loading) { this.loading = true; this.loadOptions(this.ctl).finally(() => { this.loading = false; }); }
+  },
+  /** Ô nhắn trống mà Claude đang chạy thì nút Gửi thành nút Dừng, như trong Claude Code. */
+  drawGo() {
+    const stop = this.last.state === "run" && !$("c-text").value.trim() && !this.pics.length;
+    $("c-go").textContent = stop ? "Dừng" : "Gửi"; $("c-go").classList.toggle("stop", stop); return stop;
+  },
+  // --- Chế độ, mô hình, lệnh có sẵn ---
+  options: { modes: [], models: [], commands: [] }, picks: new Map(),
+  async loadOptions(ctl) {
+    try {
+      const o = await api("chat_options?id=" + (this.id || "")); if (this.ctl !== ctl) return; this.options = o;
+      $("c-folder").replaceChildren(...o.folders.map((f) => new Option(f.name, f.path)));
+      const kept = store.get("chat-folder", ""); if (o.folders.some((f) => f.path === kept)) $("c-folder").value = kept;
+      this.drawPicks();
+    } catch (err) { if (!gate && this.ctl === ctl) toast(say(err)); }
+  },
+  drawPicks() {
+    const p = this.picks.get(this.id) || {}, o = this.options, c = this.last;
+    const fill = (box, list, now) => {
+      if (document.activeElement === box) return; const key = JSON.stringify([list, now]); if (box.key === key) return; box.key = key;
+      box.replaceChildren(...list.map((m) => new Option(m.name, m.value))); box.value = now;
+    };
+    fill($("c-mode"), o.modes, p.mode || (o.modes.some((m) => m.value === c.mode) ? c.mode : "default"));
+    const own = o.models.find((m) => m.value === c.model || (m.full && m.full === c.model)), models = [...o.models];
+    if (!own && c.model) models.unshift({ value: c.model, name: c.model.replace(/^claude-/, "") });
+    fill($("c-model"), models, p.model || own?.value || c.model || models[0]?.value || "");
+  },
+  async pick(kind, value) {
+    const id = this.id, name = $("c-" + kind).selectedOptions[0]?.text;
+    if (this.last.where === "phone") {
+      try { await api("chat_set", { id, [kind]: value }); toast(`Đã đổi sang ${name}`); } catch (err) { if (!gate) toast(say(err)); $("c-" + kind).key = ""; }
+    } else this.picks.set(id, { ...this.picks.get(id), [kind]: value });
+  },
+  drawCommands() {
+    const m = $("c-text").value.match(/^\/(\S*)$/), box = $("c-cmds"); box.hidden = true; if (!m) return;
+    const q = m[1].toLowerCase(), all = this.options.commands;
+    const hit = [...all.filter((c) => c.name.toLowerCase().startsWith(q)), ...all.filter((c) => !c.name.toLowerCase().startsWith(q) && c.name.toLowerCase().includes(q))].slice(0, 30);
+    box.replaceChildren(...hit.map((c) => {
+      const b = el("button"); b.type = "button"; b.append(el("b", "", "/" + c.name), el("small", "", c.say));
+      b.addEventListener("click", () => { $("c-text").value = `/${c.name} `; wrote(); $("c-text").focus(); }); return b;
+    })); box.hidden = !hit.length; box.scrollTop = 0;
+  },
+  // --- Ảnh ---
+  pics: [],
+  showPics() {
+    $("c-pics").hidden = !this.pics.length;
+    $("c-pics").replaceChildren(...this.pics.map((p, n) => {
+      const b = el("button"), i = el("img"); b.type = "button"; b.setAttribute("aria-label", `Bỏ ảnh ${n + 1}`); i.src = "data:image/jpeg;base64," + p; i.alt = "";
+      b.append(i); b.addEventListener("click", () => { this.pics.splice(n, 1); this.showPics(); }); return b;
+    })); this.drawGo();
+  },
+  async addPics(list) {
+    for (const f of [...list].slice(0, 4 - this.pics.length)) {
+      const url = URL.createObjectURL(f);
+      try {
+        const i = new Image(); i.src = url; await i.decode();
+        const k = Math.min(1, 1568 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement("canvas");
+        c.width = Math.round(i.naturalWidth * k); c.height = Math.round(i.naturalHeight * k); c.getContext("2d").drawImage(i, 0, 0, c.width, c.height);
+        this.pics.push(c.toDataURL("image/jpeg", 0.85).split(",")[1]);
+      } catch { toast("Không đọc được ảnh này"); } finally { URL.revokeObjectURL(url); }
+    }
+    this.showPics();
+  },
+  // --- Gửi và dừng ---
+  sending: false,
+  async send(take) {
+    const id = this.id, text = $("c-text").value.trim(), pictures = this.pics, a = this.last.live?.asks[0];
+    if (this.sending || (!text && !pictures.length)) return; this.sending = true; $("c-go").disabled = true;
+    const sent = () => { this.stick = true; this.drafts.delete(id); this.picks.delete(id); if (this.id === id) { $("c-text").value = ""; this.pics = []; this.showPics(); wrote(); } };
+    try {
+      if (a && this.last.where === "phone" && text) {
+        // Đang có câu hỏi: chữ gõ vào là câu trả lời khác, hoặc lời dặn làm khác đi.
+        const answers = a.kind === "ask" ? Object.fromEntries(a.questions.map((q) => [q.question, text])) : null;
+        if (await this.reply(a, answers ? "allow" : "deny", text, answers)) sent(); return;
+      }
+      const p = this.picks.get(id) || {};
+      if (!id) {
+        const folder = $("c-folder").value; if (!folder) return toast("Hãy chọn thư mục trước"); store.set("chat-folder", folder);
+        const got = await api("chat_new", { folder, text, pictures, mode: p.mode || $("c-mode").value, model: p.model || "" }); if (gate) return; sent();
+        if (!$("chat").hidden && !this.id) this.open(got.id); return;
+      }
+      const { need } = await api("chat_say", { id, text, pictures, mode: $("c-mode").value, model: p.model || "", take: take === true });
+      if (gate) return; if (!need) return sent();
+      if (need === "take") return this.askTake();
+      if (pictures.length) return toast("Claude đang chạy trong VS Code. Chờ xong mới gửi ảnh được.");
+      this.sending = false; this.bring("send");
+    } catch (err) { if (!gate) toast(say(err)); } finally { this.sending = false; $("c-go").disabled = false; }
+  },
+  confirming: false,
+  askTake() {
+    const box = $("c-ask"), two = el("div", "two"), no = el("button", "", "Để sau"), yes = el("button", "primary", "Chuyển và gửi"); no.type = yes.type = "button";
+    const end = () => { this.confirming = false; this.asked = null; box.hidden = true; box.replaceChildren(); };
+    this.confirming = true; no.addEventListener("click", end); yes.addEventListener("click", () => { end(); this.send(true); }); two.append(no, yes);
+    box.replaceChildren(el("b", "", "Chuyển chat này sang điện thoại?"),
+      el("small", "", "Chat đang mở trong VS Code. Chuyển rồi, tab ở đó sẽ báo “Claude Code stopped unexpectedly”. Nội dung không mất: khi điện thoại chạy xong, bấm VS Code để làm tiếp ở máy. Lệnh chạy nền trong chat này, nếu có, sẽ dừng."), two);
+    box.hidden = false;
+  },
+  async stop() {
+    if (this.last.where !== "phone") return this.bring("stop");
+    try { await api("chat_halt", { id: this.id }); } catch (err) { if (!gate) toast(say(err)); }
   },
   /** Đưa tab ra trước rồi cho nhìn màn hình thật. Chỉ gõ sau khi người dùng thấy đúng chat và bấm đồng ý. */
   async bring(act) {
@@ -878,7 +1040,7 @@ let asking = null;
 const ASK = {
   send: ["Gửi", "Đúng chat này thì bấm Gửi. Nếu ô nhắn chưa sáng, chạm vào ô đó trước."],
   stop: ["Dừng Claude", "Đúng chat này thì bấm Dừng Claude."],
-  show: ["Xong", "Bạn trả lời ngay trên hình."],
+  show: ["Xong", "Bạn thao tác ngay trên hình."],
 };
 function askShow(id, name, act, many) {
   $("a-next").hidden = !many;
@@ -901,6 +1063,31 @@ $("a-yes").addEventListener("click", async () => {
     chat.open(id);
   } catch (err) { if (!gate) { askDone(); panels(); toast(say(err)); } }
 });
+/** Lệnh, chỗ sửa hoặc kết quả: dòng thêm và dòng bỏ khác màu, vẫn có dấu + và - để phân biệt. */
+function code(text) {
+  const p = el("pre");
+  for (const l of text.split("\n")) p.append(el("span", l.startsWith("+ ") ? "add" : l.startsWith("- ") ? "cut" : "", l + "\n"));
+  return p;
+}
+/** Nhóm việc Claude làm liền nhau. Hiện 3 việc mới nhất, chạm vào một việc để xem đã chạy gì và ra sao. */
+function stepBox() {
+  const box = el("div", "steps"), more = el("button", "more"); more.type = "button"; more.hidden = true; box.append(more);
+  more.addEventListener("click", () => { box.classList.toggle("all"); label(); });
+  const label = () => { const n = box.querySelectorAll(".do").length - 3; more.hidden = n < 1; more.textContent = box.classList.contains("all") ? "Thu gọn" : `Xem ${n} việc trước đó`; };
+  box.add = (id, i) => {
+    const d = el("div", "do"), b = el("button", "", i.t); b.type = "button"; b.setAttribute("aria-expanded", "false"); d.append(b); box.append(d); label();
+    b.addEventListener("click", async () => {
+      if (b.getAttribute("aria-expanded") === "true") { b.setAttribute("aria-expanded", "false"); return b.nextSibling?.remove(); }
+      b.setAttribute("aria-expanded", "true");
+      try {
+        const got = await api(`chat_step?id=${id}&step=${encodeURIComponent(i.id)}`), v = el("div"); if (b.getAttribute("aria-expanded") !== "true") return;
+        b.nextSibling?.remove(); if (got.in) v.append(code(got.in));
+        v.append(el("small", got.bad ? "bad" : "", got.out ? (got.bad ? "Báo lỗi" : "Kết quả") : "Chưa có kết quả")); if (got.out) v.append(el("pre", "", got.out)); d.append(v);
+      } catch (err) { b.setAttribute("aria-expanded", "false"); if (!gate) toast(say(err)); }
+    });
+  };
+  return box;
+}
 /** Một mục trong chat. Chỉ dùng textContent nên nội dung chat không thể chèn mã vào trang. */
 function bubble(i) {
   if (i.k === "note") return el("p", "note", i.t);
@@ -942,12 +1129,19 @@ function rich(text) {
   flushPara(); return out;
 }
 function grow() { const t = $("c-text"); t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; }
-$("c-text").addEventListener("input", () => { chat.drafts.set(chat.id, $("c-text").value); grow(); });
+function wrote() { chat.drafts.set(chat.id, $("c-text").value); grow(); chat.drawCommands(); chat.drawGo(); }
+$("c-text").addEventListener("input", wrote);
 $("c-text").addEventListener("focus", () => document.body.classList.add("typing-chat"));
 $("c-text").addEventListener("blur", () => setTimeout(() => document.body.classList.remove("typing-chat"), 150));
-$("c-form").addEventListener("submit", (e) => { e.preventDefault(); if ($("c-text").value.trim()) { $("c-text").blur(); chat.bring("send"); } else $("c-text").focus(); });
-$("c-show").addEventListener("click", () => chat.bring("show"));
-$("c-stop").addEventListener("click", () => chat.bring("stop"));
+$("c-form").addEventListener("submit", (e) => {
+  e.preventDefault(); if (chat.drawGo()) return chat.stop();
+  if ($("c-text").value.trim() || chat.pics.length) { $("c-text").blur(); chat.send(); } else $("c-text").focus();
+});
+$("c-pic").addEventListener("click", () => $("c-file").click());
+$("c-file").addEventListener("change", () => { chat.addPics($("c-file").files).finally(() => { $("c-file").value = ""; }); });
+for (const k of ["mode", "model"]) $("c-" + k).addEventListener("change", () => { const b = $("c-" + k); b.blur(); chat.pick(k, b.value); });
+$("c-new").addEventListener("click", () => chat.open(null));
+for (const k of ["c-show", "c-far"]) $(k).addEventListener("click", () => chat.bring("show"));
 $("c-back").addEventListener("click", () => chat.list());
 $("c-close").addEventListener("click", closeSheets);
 $("b-chat").addEventListener("click", () => { askDone(); panels(); chat.list(); });

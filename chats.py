@@ -1,7 +1,7 @@
-"""Xem và nhắn tiếp các chat Claude Code trên máy này.
+"""Xem các chat Claude Code trên máy này, và đưa đúng tab trong VS Code ra trước.
 
-Chỉ đọc những gì Claude Code tự ghi ra: ~/.claude/sessions có chat đang mở và trạng thái, ~/.claude/projects có
-nội dung. Không ghi gì vào đó. Muốn nhắn thì đưa đúng tab trong VS Code ra trước rồi gõ như người ngồi tại máy.
+Chạy chat từ điện thoại nằm ở agent.py. Ở đây chỉ đọc những gì Claude Code tự ghi ra: ~/.claude/sessions có chat đang mở và trạng thái, ~/.claude/projects có
+nội dung. Không ghi gì vào đó.
 """
 import json
 import logging
@@ -22,6 +22,8 @@ TAIL = 400_000              # đọc bấy nhiêu cuối nhật ký là đủ bi
 MAX_TAIL = 24_000_000       # nhật ký dài mấy cũng chỉ đọc chừng này
 WANT_ITEMS = 60             # mở một chat thì cố lấy ít nhất chừng này mục
 MAX_TEXT = 20_000
+MAX_DETAIL = 6_000          # lệnh, chỗ sửa hoặc kết quả của một việc
+SAID = "The user said: "     # đứng trước lời dặn của người dùng khi họ từ chối một việc
 STATES = {"busy": "run", "waiting": "wait"}
 # Những đoạn máy tự chèn vào tin nhắn, người dùng không gõ.
 INSERTED = re.compile(r"<(system-reminder|ide_[a-z_]+|local-command-[a-z]+|command-(?:message|args))\b[^>]*>.*?</\1>\s*", re.S)
@@ -61,16 +63,73 @@ def step(name, args):
     return f"{name}: {said}" if said else name
 
 
+def detail(name, args):
+    """Đúng những gì Claude sẽ chạy hoặc sửa, để người dùng đọc trước khi đồng ý."""
+    args = args if isinstance(args, dict) else {}
+    lines = lambda mark, text: "\n".join(mark + l for l in str(text).split("\n"))
+    if name == "Bash":
+        out = str(args.get("command", ""))
+    elif name == "Edit" or name == "MultiEdit":
+        edits = args.get("edits") or [args]
+        out = "\n".join(lines("- ", e.get("old_string", "")) + "\n" + lines("+ ", e.get("new_string", "")) for e in edits)
+        out = shorten(out) + f"\n\nTệp: {args.get('file_path', '')}"
+    elif name == "Write":
+        out = shorten(lines("+ ", args.get("content", ""))) + f"\n\nTệp: {args.get('file_path', '')}"
+    else:
+        out = "\n".join(f"{k}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}" for k, v in args.items())
+    return out if name in ("Edit", "MultiEdit", "Write") else shorten(out)
+
+
+def shorten(text):
+    return text if len(text) <= MAX_DETAIL else text[:MAX_DETAIL] + f"\n… còn {len(text) - MAX_DETAIL} ký tự nữa"
+
+
+def result_text(content):
+    if isinstance(content, list):
+        content = "\n".join(b.get("text", "(hình)" if b.get("type") == "image" else "") for b in content if isinstance(b, dict))
+    return shorten(str(content or "").strip())
+
+
+def opening(path, limit=16_000_000):
+    """Các dòng đầu của nhật ký. Đọc từng dòng vì một dòng có thể chứa cả tấm ảnh."""
+    with open(path, "rb") as f:
+        for line in f:
+            yield line
+            if f.tell() > limit:
+                return
+
+
 def first_folder(path):
     """Thư mục lúc bắt đầu chat, cũng là thư mục VS Code đang mở (về sau Claude có thể sang thư mục khác)."""
-    with open(path, "rb") as f:
-        for line in f.read(300_000).split(b"\n"):
-            if b'"cwd"' in line:
-                try:
-                    return str(json.loads(line).get("cwd") or "")
-                except ValueError:
-                    continue
+    for line in opening(path):
+        if b'"cwd"' in line:
+            try:
+                if cwd := json.loads(line).get("cwd"):
+                    return str(cwd)
+            except (ValueError, AttributeError):
+                continue
     return ""
+
+
+def first_words(path):
+    """Câu đầu tiên người dùng gõ. Dùng làm tên khi chat chưa được đặt tên."""
+    for line in opening(path):
+        if b'"type":"user"' in line or b'"type": "user"' in line:
+            try:
+                d = json.loads(line)
+                if d.get("type") == "user" and not d.get("isMeta") and not d.get("isSidechain") and (said := spoken(d["message"]["content"])):
+                    return said.split("\n")[0][:70]
+            except (ValueError, KeyError, TypeError):
+                continue
+    return ""
+
+
+def spoken(content):
+    """Chữ người dùng gõ trong một tin; tin chỉ có hình thì ghi là (hình)."""
+    if isinstance(content, list):
+        text = "\n".join(b["text"] for b in content if b["type"] == "text" and clean(b["text"]))
+        content = text or ("(hình)" if any(b["type"] == "image" for b in content) else "")
+    return clean(content)
 
 
 class Log:
@@ -83,6 +142,10 @@ class Log:
         self.skip = self.cut             # dòng đầu tiên có thể bị cắt ngang
         self.items, self.title, self.cwd, self.open = [], "", first_folder(path), OrderedDict()
         self.finished = False            # Claude đã trả lời trọn lượt gần nhất
+        self.first = None
+        self.steps = {}                  # chi tiết từng việc: [đã chạy gì, kết quả, có lỗi không]
+        self.model = ""                  # mô hình đã trả lời gần nhất
+        self.mode = ""                   # chế độ hỏi quyền ở tin gần nhất
         self.received = 0                # số tin người dùng mà chat đã nhận, kể cả tin đang xếp hàng
         self.update()
 
@@ -96,6 +159,8 @@ class Log:
             lines = data[:end].split(b"\n")
             if self.skip and end:
                 lines, self.skip = lines[1:], False
+            if end and not self.cwd:             # chat vừa mở, lúc nãy chưa kịp ghi
+                self.cwd = first_folder(self.path)
             for line in lines:
                 # Hơn nửa nhật ký là ghi chép nội bộ rất dài: nhìn loại trước, khỏi mất công giải mã.
                 if line and b'"api-request' not in line[:400]:
@@ -113,6 +178,7 @@ class Log:
         kind = d.get("type")
         if d.get("isSidechain"):
             return
+        self.mode = d.get("permissionMode") or self.mode
         if kind == "ai-title" and not getattr(self, "named", False):
             self.title = d["aiTitle"]
         elif kind == "custom-title":
@@ -125,6 +191,8 @@ class Log:
                 self._mine(a["prompt"], d)
         elif kind == "assistant":
             m = d["message"]
+            if str(m.get("model", "")).startswith("claude-"):
+                self.model = m["model"]
             for b in m["content"]:
                 if b["type"] == "text":
                     self._add("ai", b["text"].strip()[:MAX_TEXT], d)
@@ -134,7 +202,8 @@ class Log:
                         for q in b["input"]["questions"]:
                             self._add("ask", str(q["question"]), d, options=[str(o["label"]) for o in q.get("options", [])])
                     else:
-                        self._add("do", self.open[b["id"]], d)
+                        self._add("do", self.open[b["id"]], d, id=b["id"])
+                        self.steps[b["id"]] = [detail(b["name"], b.get("input")), "", False]
             self.finished = m.get("stop_reason") in ("end_turn", "stop_sequence")
         elif kind == "user":
             content = d["message"]["content"]
@@ -142,20 +211,22 @@ class Log:
                 for b in content:
                     if b["type"] == "tool_result":
                         self.open.pop(b["tool_use_id"], None)
+                        if got := self.steps.get(b["tool_use_id"]):
+                            got[1:] = [result_text(b.get("content")), bool(b.get("is_error"))]
+                        if b.get("is_error") and isinstance(b.get("content"), str) and SAID in b["content"]:
+                            self._add("me", b["content"].split(SAID, 1)[1], d)
+            answers = d["toolUseResult"].get("answers") if isinstance(d.get("toolUseResult"), dict) else None
+            if isinstance(answers, dict) and answers:
+                self._add("me", "\n".join(str(v) for v in answers.values()), d)
+            if isinstance(content, str) and "<local-command-stdout>" in content:
+                self.finished = True            # lệnh như /usage tự trả lời, không qua Claude
             if d.get("isCompactSummary"):
                 self._add("note", "Phần trước đã được Claude tóm tắt lại cho gọn", d)
             elif not d.get("isMeta") and (d.get("origin") or {}).get("kind", "human") == "human":
                 self._mine(content, d)
 
     def _mine(self, content, d):
-        if isinstance(content, list):
-            pictures = sum(b["type"] == "image" for b in content)
-            text = "\n".join(b["text"] for b in content if b["type"] == "text" and clean(b["text"]))
-            if not text and pictures:
-                text = "(hình)"
-        else:
-            text = content
-        text = clean(text)
+        text = spoken(content)
         if text.startswith("[Request interrupted"):
             self.open.clear()
             self.finished = True
@@ -164,6 +235,12 @@ class Log:
             self._add("me", text, d)
             self.received += 1
             self.finished = False
+
+    def name(self):
+        """Tên chat; chat chưa được đặt tên thì lấy câu đầu tiên của người dùng."""
+        if not self.title and self.first is None:
+            self.first = first_words(self.path) or None
+        return self.title or self.first or ""
 
     def last(self, kind):
         return next((i for i in reversed(self.items) if i["k"] == kind), None)
@@ -204,18 +281,31 @@ class Chats:
         self.home, self.opener, self.code_logs = Path(home), opener, Path(code_logs)
         self.logs, self.briefs = OrderedDict(), {}
         self.lock = threading.Lock()
+        self.agents = None          # các chat đang chạy từ điện thoại (agent.Agents)
 
-    def live(self):
-        """Các chat đang mở: {mã: thông tin Claude Code tự ghi}."""
-        found = {}
+    def runner(self, chat):
+        return self.agents.get(chat) if self.agents else None
+
+    def sessions(self):
+        """Mọi tiến trình Claude Code đang sống trên máy, theo thông tin chúng tự ghi."""
+        found = []
         for f in (self.home / "sessions").glob("[0-9]*.json"):
             try:
                 d = json.loads(f.read_text())
                 if ID.fullmatch(d["sessionId"]) and alive(d["pid"], d["procStart"]):
-                    found[d["sessionId"]] = d
+                    found.append(d)
             except (OSError, ValueError, KeyError, TypeError):
                 continue
         return found
+
+    def live(self):
+        """Các chat đang mở: {mã: thông tin Claude Code tự ghi}."""
+        return {d["sessionId"]: d for d in self.sessions()}
+
+    def holders(self, chat):
+        """Ai khác đang giữ chat này, ngoài tiến trình của điện thoại."""
+        r = self.runner(chat)
+        return [d for d in self.sessions() if d["sessionId"] == chat and not (r and d["pid"] == r.p.pid)]
 
     def paths(self):
         """Nhật ký của mọi chat: {mã: (đường dẫn, lúc ghi cuối)}. Bỏ các chat do chương trình tự chạy ở thư mục tạm."""
@@ -237,7 +327,7 @@ class Chats:
             lg = Log(path)
             ai = lg.last("ai")
             got = self.briefs[path] = (at, {
-                "title": lg.title, "cwd": lg.cwd, "finished": lg.finished,
+                "title": lg.name(), "cwd": lg.cwd, "finished": lg.finished,
                 "say": " ".join(re.sub(r"[*`#|]+", "", ai["t"]).split())[:160] if ai else "",
                 "doing": next(reversed(lg.open.values()), ""), "typed": any(i["k"] == "me" for i in lg.items) or lg.cut})
         return got[1]
@@ -248,24 +338,36 @@ class Chats:
         closed = 0
         for i in order:
             path, at, temp = paths[i]
-            if i not in live and (temp or closed >= CLOSED):
+            if i not in live and not self.runner(i) and (temp or closed >= CLOSED):
                 continue
             try:
                 b = self.brief(path, at)
             except OSError:
                 continue
-            s = live.get(i)
-            if not s and not b["typed"]:
+            s, r = live.get(i), self.runner(i)
+            if not s and not r and not b["typed"]:
                 continue
-            closed += not s
+            closed += not s and not r
             state, since = self.state(s, b["finished"]), round((s or {}).get("statusUpdatedAt", 0) / 1000)
+            if r:
+                state, since = r.state, r.since
             # Đang chạy thì nhật ký đổi liên tục: lấy mốc lúc bắt đầu chạy để danh sách không nhảy từng giây.
-            rows.append({"id": i, "open": bool(s), "state": state, "at": since if state == "run" and since else round(at),
-                         "name": (s or {}).get("name") or b["title"] or "Chat chưa có tên",
+            rows.append({"id": i, "open": bool(s or r), "phone": bool(r), "state": state, "at": since if state == "run" and since else round(at),
+                         "name": self.name(s, b["title"]),
                          "folder": os.path.basename(b["cwd"]), "say": b["say"], "since": since, "doing": b["doing"]})
+        for i, r in list(self.agents.all.items()) if self.agents else ():
+            if i not in paths and not r.ended:      # chat mới, nhật ký chưa kịp có
+                rows.append({"id": i, "open": True, "phone": True, "state": r.state, "at": r.since, "name": r.first.split("\n")[0][:70],
+                             "folder": os.path.basename(r.cwd), "say": "", "since": r.since, "doing": ""})
         rank = {"wait": 0, "run": 1}
         rows.sort(key=lambda r: (not r["open"], rank.get(r["state"], 2) if r["open"] else 0, -r["at"]))
         return rows
+
+    @staticmethod
+    def name(session, title):
+        s = session or {}
+        given = s.get("name") if s.get("nameSource") != "derived" else ""      # tên máy tự đặt theo thư mục thì không nói lên gì
+        return given or title or s.get("name") or "Chat chưa có tên"
 
     @staticmethod
     def state(session, finished):
@@ -310,20 +412,49 @@ class Chats:
         """Nội dung chat từ mục thứ `have`; chờ tới khi có gì mới."""
         end = time.monotonic() + seconds
         while True:
-            lg = self.log(chat)
-            s = self.live().get(chat)
-            state = self.state(s, lg.finished)
-            doing = next(reversed(lg.open.values()), "") if state != "done" else ""
-            mark = f"{lg.path.stat().st_ino}.{state}.{hash(doing) & 0xFFFF:x}"
-            total = len(lg.items)
+            r = self.runner(chat) or (self.agents and self.agents.all.get(chat))
+            rev = r.rev if r else 0
+            try:
+                lg = self.log(chat)
+            except ChatError:
+                if not r:
+                    raise
+                lg = None                  # chat mới, nhật ký chưa kịp có
+            items, held = lg.items if lg else [], bool(r and not r.ended)
+            total = len(items)
+            s = next(iter(self.holders(chat)), None)
+            state = r.state if held else self.state(s, lg.finished if lg else True)
+            opened = next(reversed(lg.open.values()), "") if lg and state != "done" else ""
+            doing = opened or (r.doing if held else "")
+            if r:
+                r.settle(items[:total])
+            live = r.view() if r else None
+            mark = (f"{lg.path.stat().st_ino if lg else 0}.{state}.{hash(doing) & 0xFFFF:x}.{bool(s):d}{held:d}."
+                    f"{hash(json.dumps(live)) & 0xFFFFFFFF:x}")
             if have > total:             # nhật ký đã được đọc lại từ đầu
                 have = 0
             if total > have or mark != seen or time.monotonic() > end:
-                return {"items": lg.items[have:total], "size": total, "cut": lg.cut, "mark": mark, "state": state, "open": bool(s),
-                        "name": (s or {}).get("name") or lg.title or "Chat chưa có tên", "doing": doing,
-                        "folder": os.path.basename(lg.cwd),
-                        "since": round((s or {}).get("statusUpdatedAt", 0) / 1000), "now": round(time.time())}
-            time.sleep(0.25)
+                since = r.since if held else round((s or {}).get("statusUpdatedAt", 0) / 1000)
+                return {"items": items[have:total], "size": total, "cut": bool(lg and lg.cut), "mark": mark, "state": state,
+                        "open": bool(s) or held, "where": "phone" if held else "" if not s else
+                        "code" if s.get("entrypoint") == "claude-vscode" else "other",
+                        "name": self.name(s, lg.name() if lg else r.first.split("\n")[0][:70]), "doing": doing, "live": live,
+                        "mode": live["mode"] if held else lg.mode if lg else "",
+                        "model": live["model"] if held else lg.model if lg else "", "folder": os.path.basename(lg.cwd if lg else r.cwd),
+                        "since": since, "now": round(time.time())}
+            if held:
+                with r.cond:               # chữ mới tới thì dậy ngay, khỏi chờ hết nhịp
+                    if r.rev == rev:
+                        r.cond.wait(0.25)
+                time.sleep(0.04)           # gom vài chữ thành một lần gửi
+            else:
+                time.sleep(0.25)
+
+    def step(self, chat, step):
+        got = self.log(chat).steps.get(step)
+        if not got:
+            raise ChatError("Không còn chi tiết của việc này.")
+        return {"in": got[0], "out": got[1], "bad": got[2]}
 
     # --- Đưa đúng tab ra trước -------------------------------------------------------
     def windows(self):
@@ -363,6 +494,8 @@ class Chats:
 
     def bring(self, chat):
         """Mở đúng tab của chat trong VS Code. Chat đã đóng thì VS Code mở lại nó. Trả True nếu đang có nhiều cửa sổ."""
+        if self.agents:
+            self.agents.release(chat)
         s = self.live().get(chat)
         if s and s.get("entrypoint") != "claude-vscode":
             raise ChatError("Chat này đang chạy trong cửa sổ lệnh, không phải VS Code. Bạn mở cửa sổ lệnh đó trên màn hình để nhắn.")
