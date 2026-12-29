@@ -27,6 +27,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Kéo thả bằng nút **Kéo thả**, hoặc chạm rồi kéo ngay.
 - Đọc bằng giọng nói ở ô ra lệnh và khung chat Claude (cả ba máy). Chung một bộ nghe trong `public/app.js`.
 - Dùng chung một chat với VS Code: `server/bridge.mjs`, gọi qua `server/cau-noi` (Mac, Ubuntu) hoặc `cau-noi.exe` (Windows).
+- Claude ở VS Code xin phép thì điện thoại hiện khung giống vậy và báo về iPhone, kể cả khi chưa mở chat đó. Xem `kb/decisions/2026-12-29-xin-phep-nhu-vs-code.md`.
 - Chat mới từ điện thoại tự mở tab trong VS Code rồi gửi vào đó, khi máy đã bật dùng chung. Không mở được thì Claude chạy riêng và điện thoại báo.
 - Chat mới từ điện thoại chọn sẵn Opus 5.6, Rất cao, Toàn quyền (nếu máy đã cho phép trong VS Code), tự chạy tiếp. Đặt ở `FIRST` trong `server/chats.mjs`.
 - Nút Khóa máy và ô mật khẩu mở khóa nằm ngay trên khung hình. Mở khóa từ iPhone có ở cả ba.
@@ -40,6 +41,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 
 ## Chưa thử trên máy thật
 
+- Khung xin phép và bấm thông báo tới thẳng chat: đã thử với Claude Code thật và trình duyệt cỡ iPhone, chưa thử từ iPhone thật.
 - Chuột to màu đỏ, đổi màn kéo chuột theo, chạm như điện thoại cảm ứng: đã thử với máy giả hai màn hình, chưa thử từ iPhone thật.
 - iPhone tự điền mật khẩu bằng Face ID khi trang hỏi lại, và giữ iPhone sáng: mới thử trong trình duyệt trên máy tính.
 - Micro ở khung chat Claude trên iPhone thật: mới thử bằng bộ nghe giả.

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { Commands } from '../server/commands.mjs';
 import { Push, encrypt } from '../server/push.mjs';
 import { Shortcuts } from '../server/store.mjs';
@@ -29,13 +30,13 @@ test('gửi thông báo: điện thoại giải mã được, vé ký đúng, b�
   assert.equal(push.add({ endpoint: 'https://web.push.apple.com/abc', keys: { ...keys, auth: 'x' } }), false);
   assert.ok(push.add({ endpoint: 'https://web.push.apple.com/abc', keys })); push.add({ endpoint: 'https://web.push.apple.com/abc', keys });
   assert.equal(push.count, 1); assert.equal(statSync(join(dir, 'push.json')).mode & 0o777, 0o600);
-  assert.equal(await push.send('Xong', 'Đã làm xong'), 1);
+  assert.equal(await push.send('Xong', 'Đã làm xong', { chat: 'c1' }), 1);
   const body = sent[0].body; const salt = body.subarray(0, 16); const from = body.subarray(21, 86); const data = body.subarray(86);
   const h = (s, k, i, n) => Buffer.from(hkdfSync('sha256', k, s, i, n));
   const ikm = h(auth, phone.computeSecret(from), Buffer.concat([Buffer.from('WebPush: info\0'), phone.getPublicKey(), from]), 32);
   const d = createDecipheriv('aes-128-gcm', h(salt, ikm, 'Content-Encoding: aes128gcm\0', 16), h(salt, ikm, 'Content-Encoding: nonce\0', 12));
   d.setAuthTag(data.subarray(-16));
-  assert.deepEqual(JSON.parse(Buffer.concat([d.update(data.subarray(0, -16)), d.final()]).subarray(0, -1)), { title: 'Xong', body: 'Đã làm xong' });
+  assert.deepEqual(JSON.parse(Buffer.concat([d.update(data.subarray(0, -16)), d.final()]).subarray(0, -1)), { title: 'Xong', body: 'Đã làm xong', chat: 'c1' });
   const [, jwt, k] = /^vapid t=(\S+), k=(\S+)$/.exec(sent[0].headers.Authorization); const at = jwt.lastIndexOf('.');
   const pub = createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: b(k).subarray(1, 33).toString('base64url'), y: b(k).subarray(33).toString('base64url') } });
   assert.ok(verify('sha256', Buffer.from(jwt.slice(0, at)), { key: pub, dsaEncoding: 'ieee-p1363' }, b(jwt.slice(at + 1))));
@@ -126,4 +127,26 @@ test('nói "chụp màn hình" và "gõ ..."', async () => {
   locked = true;
   assert.equal((await say('chụp màn hình')).ok, false);
   assert.equal((await say('gõ abc')).ok, false);
+});
+
+test('bấm thông báo của một chat thì tới đúng chat đó, trang đang mở hay đang đóng', async () => {
+  const chat = '12345678-1234-4234-8234-123456789abc';
+  const on = {}, shown = [], went = [];
+  let pages = [];
+  const self = { addEventListener: (k, f) => { on[k] = f; }, registration: { showNotification: async (title, o) => { shown.push({ title, ...o }); } },
+    clients: { matchAll: async () => pages, openWindow: async (url) => { went.push(url); } } };
+  runInNewContext(readFileSync(join(import.meta.dirname, '../public/sw.js'), 'utf8'), { self });
+  const fire = async (k, e) => { let work; on[k]({ ...e, waitUntil: (p) => { work = p; } }); await work; };
+  const click = (data) => fire('notificationclick', { notification: { data, close() {} } });
+  await fire('push', { data: { json: () => ({ title: 'Claude cần bạn trả lời', body: 'x', chat }) } });
+  await fire('push', { data: { json: () => ({ title: 'Máy đã làm xong', body: 'x' }) } });
+  assert.deepEqual(shown.map((s) => [s.tag, s.data?.chat]), [[chat, chat], ['viec', undefined]]); // hai chat cùng hỏi thì không đè lên nhau
+  await click(shown[0].data);
+  await click(shown[1].data);
+  assert.deepEqual(went, [`/#chat=${chat}`, '/']);
+  const got = [];
+  pages = [{ postMessage: (m) => got.push(JSON.stringify(m)), focus: async () => {} }];
+  await click(shown[0].data);
+  await click(shown[1].data);
+  assert.deepEqual(got, [JSON.stringify({ chat }), '"open-command"']);
 });

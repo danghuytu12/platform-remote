@@ -12,7 +12,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { enter, hasDoor } from './bridge.mjs';
-import { ChatError, ID, Logs, MAX_TEXT, SAID, clean, detail, lastPart, step } from './chatlog.mjs';
+import { ChatError, ID, Logs, MAX_TEXT, SAID, clean, detail, lastPart, question, reason, step } from './chatlog.mjs';
 import { AFTER_START, GO_ON, Keeper } from './keep.mjs';
 import { safeName } from './transfer.mjs';
 import { eachLine } from './wire.mjs';
@@ -277,12 +277,14 @@ export class Runner {
 
   #asked(id, q) {
     if (q.subtype !== 'can_use_tool') return this.#send({ type: 'control_response', response: { subtype: 'error', request_id: id, error: 'not supported by this client' } });
-    const a = { id, kind: 'tool', input: q.input, name: step(q.tool_name, q.input), detail: detail(q.tool_name, q.input), rule: null, always: '' };
+    const command = ['Bash', 'PowerShell'].includes(q.tool_name); // việc khác thì mô tả đã nằm trong detail
+    const a = { id, kind: 'tool', input: q.input, name: step(q.tool_name, q.input), title: question(q.tool_name, q.input), detail: detail(q.tool_name, q.input),
+      say: command ? String(q.input?.description ?? '').slice(0, 1000) : '', why: reason(q), rule: null, always: '' };
     if (q.tool_name === 'AskUserQuestion') Object.assign(a, { kind: 'ask', questions: q.input.questions });
     else if (q.tool_name === 'ExitPlanMode') {
       Object.assign(a, { kind: 'plan', name: 'Claude đã lên kế hoạch', detail: String(q.input.plan ?? '').slice(0, MAX_TEXT),
         rule: { type: 'setMode', mode: 'acceptEdits', destination: 'session' }, always: 'Duyệt, để Claude tự sửa tệp' });
-    } else {
+    } else if (q.suppress_always_allow_rule !== true) { // Claude Code cấm "luôn cho phép" ở lần này thì VS Code cũng không hiện
       for (const s of q.permission_suggestions ?? []) {
         if (s.type === 'addRules' && s.behavior === 'allow') Object.assign(a, { rule: s, always: `Luôn cho phép: ${s.rules.map((r) => r.ruleContent || r.toolName).join(', ').slice(0, 120)}` });
         else if (s.type === 'setMode' && s.mode === 'acceptEdits') Object.assign(a, { rule: s, always: 'Cho phép mọi lần sửa tệp trong chat này' });
@@ -321,7 +323,7 @@ export class Runner {
   }
   view() {
     return { texts: this.texts.map((t) => t.t).filter((t) => t.trim()), mine: this.mine.map((m) => m.t), notice: this.notice, tasks: this.tasks, mode: this.mode, model: this.model,
-      asks: [...this.asks.values()].map(({ id, kind, name, detail: more, always, questions }) => ({ id, kind, name, detail: more, always, questions })) };
+      asks: [...this.asks.values()].map(({ id, kind, name, title, detail: more, say, why, always, questions }) => ({ id, kind, name, title, detail: more, say, why, always, questions })) };
   }
 
   // --- Thả chat ra ---
@@ -376,7 +378,7 @@ export class Chats {
   /** Bắt đầu việc dọn dẹp đều đặn, và hẹn chạy tiếp những chat đang dở lúc máy tắt. */
   start() {
     this.#wake().catch((err) => console.error('Không xem lại được chat đang dở:', err.message));
-    this.#timer = setInterval(() => { this.tidy().then(() => this.#goOn()).catch((err) => console.error('Lỗi khi dọn chat:', err.message)); }, 5000);
+    this.#timer = setInterval(() => { this.tidy().then(() => this.follow()).then(() => this.#goOn()).catch((err) => console.error('Lỗi khi dọn chat:', err.message)); }, 5000);
     this.#timer.unref();
     return this;
   }
@@ -410,7 +412,7 @@ export class Chats {
   /** Báo về điện thoại nếu vài giây sau vẫn không ai mở trang xem. Chỉ báo tên thư mục, không kèm nội dung chat. */
   #tell(r, title, still) {
     const at = Date.now();
-    setTimeout(() => { if (still() && !this.#quitting && this.#lastSeen() < at + 1500) this.#notify(title, `Chat trong thư mục ${lastPart(r.cwd)}`); }, 6000).unref();
+    setTimeout(() => { if (still() && !this.#quitting && this.#lastSeen() < at + 1500) this.#notify(title, `Chat trong thư mục ${lastPart(r.cwd)}`, r.chat); }, 6000).unref();
   }
 
   // --- Mở, nối, thả ---
@@ -436,6 +438,14 @@ export class Chats {
       return r;
     }
     return null;
+  }
+
+  /** Claude ở VS Code đang hỏi thì nối vào ngay, để báo về iPhone và trả lời được dù điện thoại chưa mở chat đó. */
+  async follow() {
+    for (const s of await this.#logs.sessions()) {
+      if (s.status !== 'waiting' || s.entrypoint !== 'claude-vscode' || !hasDoor(s.pid)) continue;
+      await this.#alone(async () => { if (!this.get(s.sessionId)) await this.#link(s.sessionId, [s]); });
+    }
   }
 
   /** Ai khác đang giữ chat này, ngoài tiến trình của điện thoại. */
@@ -761,8 +771,9 @@ export class Chats {
       const mark = Chats.#mark([lg?.path, state, doing, Boolean(s), held, live, chosen]);
       const from = have > items.length ? 0 : have; // nhật ký đã được đọc lại từ đầu
       if (items.length > from || mark !== seen || Date.now() >= end) {
+        const where = held ? 'phone' : !s ? '' : s.entrypoint === 'claude-vscode' ? 'code' : 'other';
         return { from, items: items.slice(from), size: items.length, cut: Boolean(lg?.cut), mark, state, doing, live, ...chosen, shared: held && r.shared,
-          where: held ? 'phone' : !s ? '' : s.entrypoint === 'claude-vscode' ? 'code' : 'other', name: Chats.#name(s, lg?.name || r?.first.split('\n')[0].slice(0, 70)),
+          where, fix: state !== 'wait' || where !== 'code' ? '' : this.#bridged() ? 'reopen' : 'setup', name: Chats.#name(s, lg?.name || r?.first.split('\n')[0].slice(0, 70)),
           ran: { model: lg?.model ?? '', effort: lg?.effort ?? '' }, mode: held ? r.mode : this.#modeOf(id, lg, Boolean(s)), model: held ? r.model : lg?.model ?? '',
           folder: lastPart(lg?.cwd || r?.cwd), since: held ? r.since : Math.round((s?.statusUpdatedAt ?? 0) / 1000), now: Math.round(secs()) };
       }

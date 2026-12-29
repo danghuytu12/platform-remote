@@ -306,6 +306,7 @@ function render() {
   if (!status) return;
   const { mac, history, machine, now } = status;
   fitMachine();
+  openWanted();
   drawGuard();
 
   if (mac) {
@@ -1118,7 +1119,7 @@ async function drawNotify() {
   } catch { /* coi như chưa bật */ }
   $('notify').replaceChildren(toggle('Báo về iPhone', on, turnNotify));
 }
-if (canNotify) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'open-command' && paired) showCommand(true); });
+if (canNotify) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'open-command' && paired) showCommand(true); else want(e.data?.chat); });
 
 /** Mở lại trang khi máy Mac còn đang làm dở, hoặc vừa làm xong, thì hiện tiếp việc đó. */
 async function resumeJob() {
@@ -1685,6 +1686,20 @@ $('listen').append(toggle('Nghe tiếng máy trên iPhone', false, (on) => sound
 
 const chat = createChat({ api, el, toast, recall, remember, bare, toggleVoice, endVoice });
 $('tab-claude').onclick = () => { openPanel(null); showCommand(false); chat.show(true); };
+
+/** Bấm thông báo của một chat thì tới thẳng chat đó. Chưa đăng nhập thì chờ đăng nhập xong. */
+let wanted = '';
+function want(id) { if (/^[0-9a-f-]{36}$/.test(id ?? '')) { wanted = id; openWanted(); } }
+function openWanted() {
+  if (!wanted || !paired || !status?.can?.chat) return;
+  const id = wanted;
+  wanted = '';
+  openPanel(null);
+  showCommand(false);
+  chat.show(true, id);
+}
+if (location.hash.startsWith('#chat=')) { want(location.hash.slice(6)); history.replaceState(null, '', '/'); }
+
 let fitted = '';
 function fitMachine() {
   const { os, can } = status;

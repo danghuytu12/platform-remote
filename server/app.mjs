@@ -355,7 +355,7 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
       const body = await readJson(req);
       if (typeof body?.off === 'string') { push.remove(body.off); return reply(res, 200, { ok: true }); }
       if (!push.add(body?.sub, auth.idOf(token))) return reply(res, 400, { error: 'bad_sub' });
-      const got = body.hello !== true || await push.send('Đã bật thông báo', 'Máy Mac sẽ báo khi làm xong việc hoặc cần bạn đồng ý.', [{ endpoint: body.sub.endpoint, ...body.sub.keys }]) > 0;
+      const got = body.hello !== true || await push.send('Đã bật thông báo', 'Máy Mac sẽ báo khi làm xong việc hoặc cần bạn đồng ý.', { subs: [{ endpoint: body.sub.endpoint, ...body.sub.keys }] }) > 0;
       if (!got) push.remove(body.sub.endpoint);
       return reply(res, 200, { ok: got });
     }

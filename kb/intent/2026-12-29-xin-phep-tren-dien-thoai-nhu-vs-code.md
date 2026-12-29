@@ -17,6 +17,9 @@ Kèm ảnh khung của VS Code: câu hỏi "Allow this bash command?", lệnh, d
 - Lựa chọn "luôn cho phép" vẫn còn khi VS Code có đưa ra.
 - Trả lời ở điện thoại thì khung bên VS Code tự cất, và ngược lại (đã có, giữ nguyên).
 - Chat mở trong VS Code mà chưa nối với điện thoại thì điện thoại nói rõ phải mở lại chat đó.
+- iPhone báo khi chat VS Code đã nối cần đồng ý, kể cả khi chưa mở chat đó trên điện thoại. Bấm thông báo thì tới thẳng khung xin phép.
+
+Người đặt đã duyệt cách làm này trong chat ngày 2026-12-29 ("duyeejt").
 
 ## Why
 

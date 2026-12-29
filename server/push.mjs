@@ -65,9 +65,9 @@ export class Push {
     return `vapid t=${body}.${b64(sign('sha256', Buffer.from(body), { key, dsaEncoding: 'ieee-p1363' }))}, k=${this.publicKey}`;
   }
 
-  /** Gửi tới mọi điện thoại đã bật. Trả về số máy nhận được. */
-  async send(title, body, subs = this.#data.subs) {
-    const text = JSON.stringify({ title, body: body.length > 180 ? `${body.slice(0, 179)}…` : body });
+  /** Gửi tới mọi điện thoại đã bật. chat: bấm thông báo thì mở chat này. Trả về số máy nhận được. */
+  async send(title, body, { subs = this.#data.subs, chat } = {}) {
+    const text = JSON.stringify({ title, body: body.length > 180 ? `${body.slice(0, 179)}…` : body, chat });
     const sent = await Promise.all(subs.map(async (s) => {
       try {
         const res = await this.#fetch(s.endpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000), body: encrypt(text, s),

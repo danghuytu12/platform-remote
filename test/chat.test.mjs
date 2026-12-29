@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { after, test } from 'node:test';
 import { Bridge, mayAsk } from '../server/bridge.mjs';
-import { ChatError, Logs, detail, living, step } from '../server/chatlog.mjs';
+import { ChatError, Logs, detail, living, question, reason, step } from '../server/chatlog.mjs';
 import { Chats, usesBridge } from '../server/chats.mjs';
 import { Keeper } from '../server/keep.mjs';
 import { eachLine } from '../server/wire.mjs';
@@ -71,6 +71,39 @@ test('Claude xin phép: thấy đúng lệnh, cho phép hoặc từ chối kèm 
   chats.running(id).answer(c.live.asks[0].id, 'deny', 'dùng cách khác');
   c = await until(chats, id, idle);
   assert.equal(c.items.at(-1).t, 'Bị từ chối: dùng cách khác');
+});
+
+test('khung xin phép đủ phần như VS Code: câu hỏi, lệnh, mô tả, lý do của hook', async () => {
+  const { chats } = setup();
+  const { id } = await chats.create({ folder: PROJECT, text: 'xin phép có hook' });
+  const { live: { asks: [ask] } } = await until(chats, id, (x) => x.live?.asks.length);
+  assert.deepEqual([ask.title, ask.detail, ask.say], ['Cho phép chạy lệnh này?', 'rm -rf .next', 'Xóa bản dựng cũ']);
+  assert.deepEqual(ask.why, { hook: true, text: 'Detected a destructive delete command:\nrm -rf .next\nRun it?' });
+});
+
+test('VS Code không cho chọn "luôn cho phép" thì điện thoại cũng không, có gửi lên cũng chỉ cho lần này', async () => {
+  const { chats } = setup();
+  const { id } = await chats.create({ folder: PROJECT, text: 'xin phép có hook' });
+  const { live: { asks: [ask] } } = await until(chats, id, (x) => x.live?.asks.length);
+  assert.equal(ask.always, '');
+  chats.running(id).answer(ask.id, 'always');
+  assert.equal((await until(chats, id, idle)).items.at(-1).t, 'Được phép, đã làm.');
+  await chats.say({ id, text: 'xin phép thường' });
+  const { live: { asks: [plain] } } = await until(chats, id, (x) => x.live?.asks.length);
+  assert.deepEqual([plain.why, plain.say], [null, '']);
+  chats.running(id).answer(plain.id, 'always');
+  assert.equal((await until(chats, id, (x) => idle(x) && x.items.length === 4)).items.at(-1).t, 'Được phép mãi, đã làm.');
+});
+
+test('câu hỏi theo việc, và chỉ nêu lý do mà VS Code cũng nêu', () => {
+  assert.equal(question('Edit', { file_path: '/a/b/c.txt' }), 'Cho phép sửa c.txt?');
+  assert.equal(question('Read', { file_path: '/a/b/c.txt' }), 'Cho phép đọc c.txt?');
+  assert.equal(question('Write', { file_path: '/a/b/c.txt' }), 'Cho phép viết c.txt?');
+  assert.equal(question('mcp__google-gateway__gmail_search', { query: 'x' }), 'Cho phép dùng gmail search?');
+  assert.equal(question('Edit', null), 'Cho phép dùng Edit?');
+  assert.deepEqual(reason({ decision_reason_type: 'safetyCheck', decision_reason: 'Tệp nhạy cảm' }), { hook: false, text: 'Tệp nhạy cảm' });
+  for (const q of [{}, { decision_reason_type: 'hook', decision_reason: '  ' }, { decision_reason_type: 'hook', decision_reason: { a: 1 } }, { decision_reason_type: 'mode', decision_reason: 'x' }]) assert.equal(reason(q), null);
+  assert.equal(reason({ decision_reason_type: 'hook', decision_reason: 'x'.repeat(5000) }).text.length, 2000);
 });
 
 test('chat mới chọn sẵn Opus 5.6, Rất cao, Toàn quyền, tự chạy tiếp; máy chưa cho Toàn quyền thì hỏi trước', async () => {
@@ -247,7 +280,7 @@ test('chat mở ở VS Code qua cầu nối: điện thoại nhắn vào đúng 
 });
 
 /** Máy có VS Code giả: mở liên kết chat mới thì chạy Claude giả qua cầu nối, ở thư mục `at`. */
-function withCode(t, { at = PROJECT, broken = false, tabWait = 8000 } = {}) {
+function withCode(t, { at = PROJECT, broken = false, tabWait = 8000, ...more } = {}) {
   const { home } = setup();
   const doors = mkdtempSync('/tmp/dkm-');
   process.env.DKM_DOORS = doors;
@@ -267,9 +300,9 @@ function withCode(t, { at = PROJECT, broken = false, tabWait = 8000 } = {}) {
   const logs = new Logs(home);
   logs.sessions = async () => readdirSync(join(home, 'sessions')).flatMap((n) => { try { return [JSON.parse(readFileSync(join(home, 'sessions', n), 'utf8'))]; } catch { return []; } });
   mkdirSync(join(home, 'sessions'), { recursive: true });
-  const phone = new Chats({ dir: mkdtempSync(join(tmpdir(), 'dkm-')), logs, program: [process.execPath, GIA], run, bridged: () => true, tabWait });
+  const phone = new Chats({ dir: mkdtempSync(join(tmpdir(), 'dkm-')), logs, program: [process.execPath, GIA], run, bridged: () => true, tabWait, ...more });
   open.push(phone);
-  return { phone, ran, tabs };
+  return { phone, ran, tabs, logs, openTab: () => run('', ['vscode:']) };
 }
 const NO_WINDOWS = { skip: process.platform === 'win32' }; // VS Code giả dùng socket của Mac và Ubuntu
 
@@ -354,4 +387,49 @@ test('tệp nối của VS Code: có node thì qua cầu nối, thiếu phần n
   cpSync(join(from, 'cau-noi'), join(lone, 'cau-noi'));
   assert.equal(execFileSync(join(lone, 'cau-noi'), args, { encoding: 'utf8' }), 'một hai --x\n');
   assert.equal(execFileSync(join(lone, 'cau-noi'), args, { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } }), 'một hai --x\n');
+});
+
+/** Người ở máy nhắn vào tab VS Code. */
+const typed = ({ tab }, text) => tab.stdin.write(`${JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text }] } })}\n`);
+/** Chờ tới khi tab VS Code ở đúng trạng thái, rồi trả về chat của nó. */
+async function tabAt(logs, status) {
+  for (const end = Date.now() + 5000; Date.now() < end; await new Promise((r) => setTimeout(r, 30))) { const [s] = await logs.sessions(); if (s?.status === status) return s.sessionId; }
+  throw new Error(`tab không tới ${status}`);
+}
+
+test('Claude ở VS Code xin phép: báo về iPhone dù điện thoại chưa mở chat đó, trả lời được, và chỉ báo một lần', NO_WINDOWS, async (t) => {
+  const told = [];
+  const { phone, tabs, logs, openTab } = withCode(t, { notify: (...a) => told.push(a) });
+  await openTab();
+  const id = await tabAt(logs, 'idle');
+  await phone.follow();
+  assert.equal(phone.get(id), null); // chưa hỏi gì thì không nối vào
+  typed(tabs[0], 'xin phép có hook');
+  await tabAt(logs, 'waiting');
+  await phone.follow();
+  await phone.follow();
+  await new Promise((r) => setTimeout(r, 6500));
+  assert.deepEqual(told, [['Claude cần bạn trả lời', `Chat trong thư mục ${PROJECT.split('/').at(-1)}`, id]]);
+  const c = await until(phone, id, (x) => x.live?.asks.length);
+  assert.equal(c.shared, true);
+  phone.running(id).answer(c.live.asks[0].id, 'allow');
+  assert.equal((await until(phone, id, idle)).items.at(-1).t, 'Được phép, đã làm.');
+  assert.ok(tabs[0].seen.some((d) => d.type === 'control_cancel_request')); // khung ở VS Code tự cất
+});
+
+test('chat ở VS Code chưa nối mà đang xin phép: cho điện thoại biết mở lại là được, hay phải bật dùng chung', NO_WINDOWS, async () => {
+  for (const [bridged, want] of [[true, 'reopen'], [false, 'setup']]) {
+    const { chats, home } = setup({ bridged: () => bridged });
+    const id = randomUUID();
+    mkdirSync(join(home, 'projects/-du-an'), { recursive: true });
+    writeFileSync(join(home, 'projects/-du-an', `${id}.jsonl`), `${JSON.stringify({ type: 'user', cwd: PROJECT, timestamp: new Date().toISOString(), message: { content: 'chào' } })}\n`);
+    const logs = new Logs(home);
+    logs.sessions = async () => [{ pid: 999999999, sessionId: id, cwd: PROJECT, entrypoint: 'claude-vscode', status: 'waiting' }];
+    const phone = new Chats({ dir: mkdtempSync(join(tmpdir(), 'dkm-')), logs, program: [process.execPath, GIA], bridged: () => bridged });
+    open.push(phone);
+    await phone.follow(); // không nối được thì thôi, không lỗi
+    const c = await phone.read(id, 0, '', 0);
+    assert.deepEqual([c.state, c.where, c.fix], ['wait', 'code', want]);
+    assert.equal((await chats.read(id, 0, '', 0)).fix, '');
+  }
 });
