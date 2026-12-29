@@ -1,3 +1,4 @@
+import { getDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import assert from 'node:assert/strict';
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -58,6 +59,10 @@ test('mạng chập chờn lúc gửi thông báo: gửi lại tới khi đượ
   assert.deepEqual(await go([403, 201]), [0, 1]);
   assert.deepEqual(await go(['mất mạng', 201], { during: (push) => push.removeOf('iphone') }), [0, 1]);
   assert.deepEqual(await go(['mất mạng', 201], { once: true }), [0, 1]); // người dùng đang đứng chờ câu trả lời
+});
+
+test('đường mạng tới Apple chậm hơn 250 ms vẫn nối được: Node mặc định bỏ mỗi địa chỉ sau 250 ms', () => {
+  assert.ok(getDefaultAutoSelectFamilyAttemptTimeout() >= 2000);
 });
 
 test('chỉ báo khi không ai đang xem', async () => {

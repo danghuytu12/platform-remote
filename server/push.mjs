@@ -1,9 +1,13 @@
 // Thông báo về iPhone qua dịch vụ của Apple (Web Push). Nội dung được mã hóa cho riêng từng điện thoại (RFC 8291),
 // Apple chỉ chuyển giúp chứ không đọc được.
 import { createCipheriv, createECDH, createPrivateKey, generateKeyPairSync, hkdfSync, randomBytes, sign } from 'node:crypto';
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { readStore, writeStore } from './store.mjs';
+
+// Node bỏ mỗi địa chỉ sau 250 ms. Từ Việt Nam tới Apple có lúc hơn chừng đó, nên mọi địa chỉ đều hỏng và thông báo không đi được.
+setDefaultAutoSelectFamilyAttemptTimeout(3000);
 
 const b64 = (b) => Buffer.from(b).toString('base64url');
 const raw = (s) => Buffer.from(String(s), 'base64url');
