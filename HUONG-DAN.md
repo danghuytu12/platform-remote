@@ -97,7 +97,7 @@ Bấm **Claude** để thấy các chat Claude Code trên máy, mới nhất ở
 - Máy Ubuntu: `/home/<tên của bạn>/.local/share/dieu-khien/app/server/cau-noi`
 - Máy Windows: `C:\Users\<tên của bạn>\AppData\Local\DieuKhien\cau-noi\cau-noi.exe`
 
-Từ đó tin nhắn, câu trả lời và câu xin phép hiện ở cả hai nơi, trả lời ở đâu cũng được. Claude ở VS Code cần bạn đồng ý mà bạn không mở trang thì iPhone báo sau khoảng 10 giây (nếu đã bật **Báo về iPhone**), bấm vào thông báo là tới thẳng câu hỏi. Chat mở từ trước khi dán đường dẫn này thì phải tải lại cửa sổ VS Code rồi mở lại chat mới dùng chung được. **Trước khi gỡ chương trình này, hãy xóa dòng đó trong VS Code**, nếu không Claude trong VS Code sẽ không mở được.
+Từ đó tin nhắn, câu trả lời và câu xin phép hiện ở cả hai nơi, trả lời ở đâu cũng được. Claude ở VS Code cần bạn đồng ý mà bạn không mở trang thì iPhone báo sau khoảng 10 giây (nếu đã bật **Báo về iPhone**), bấm vào thông báo là tới thẳng câu hỏi. Claude làm xong thì iPhone cũng báo, kể cả chat chưa dùng chung, nhưng chỉ khi không có ai ở máy: có người chạm chuột hay bàn phím sau khi Claude xong thì thôi, vừa chạm ngay trước đó thì đợi máy yên một phút. Chat mở từ trước khi dán đường dẫn này thì phải tải lại cửa sổ VS Code rồi mở lại chat mới dùng chung được. **Trước khi gỡ chương trình này, hãy xóa dòng đó trong VS Code**, nếu không Claude trong VS Code sẽ không mở được.
 
 ### Bàn di chuột và kéo thả
 

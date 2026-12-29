@@ -32,6 +32,7 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
   let cursor = null;          // { display, at } chỗ con trỏ, để điện thoại vẽ chuột và cho hình đi theo
   const history = [];         // ứng dụng đã dùng, chỉ giữ trong bộ nhớ
   let lastSeen = 0;
+  let macAt = 0;              // lúc máy báo trạng thái gần nhất
   let clientShown = false;
   let dragTimer = null;
   let held = false; // đang giữ chuột trái từ bàn di
@@ -87,6 +88,7 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
       console.error(new Date().toISOString(), `Quyền: xem màn hình ${msg.perms.screen ? 'có' : 'chưa'}, điều khiển ${msg.perms.control ? 'có' : 'chưa'}`);
     }
     mac = msg;
+    macAt = Date.now();
     const f = msg.locked ? { name: null, title: null } : msg.front;
     if (!f) return;
     const now = Date.now();
@@ -94,6 +96,13 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     if (top && top.name === f.name) { top.title = f.title ?? top.title; top.last = now; return; }
     history.unshift({ name: f.name, title: f.title ?? null, start: now, last: now });
     history.length = Math.min(history.length, 40);
+  }
+
+  /** Lần cuối có người ngồi ở máy chạm chuột, bàn phím. 0: không biết, hoặc không có ai. Điều khiển từ điện thoại cũng làm máy tính là có chạm, nên trừ ra. */
+  function touchedAt() {
+    if (!mac?.displays?.length || mac.locked || !Number.isFinite(mac.idle)) return 0;
+    const at = macAt - mac.idle * 1000;
+    return at > lastSeen + 5000 ? at : 0;
   }
 
   /** Màn hình, chuột và bàn phím cho Claude dùng khi làm việc. */
@@ -372,6 +381,7 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
   return {
     onFrame, onSound, onMac, about, screen,
     lastSeen: () => lastSeen,
+    touchedAt,
     canControl: () => Boolean(mac?.perms.control),
     close: () => { clearInterval(tick); clearTimeout(dragTimer); },
     listener: (req, res) => handle(req, res).catch((err) => {

@@ -433,3 +433,94 @@ test('chat ở VS Code chưa nối mà đang xin phép: cho điện thoại bi�
     assert.equal((await chats.read(id, 0, '', 0)).fix, '');
   }
 });
+
+/** Một chat ở VS Code chưa nối với điện thoại. `at` đổi trạng thái của nó rồi cho máy chủ xem lại; `wait` để máy chủ xem đều trong một lúc. */
+function unlinked({ touched = () => 0, lastSeen = () => 0 } = {}) {
+  const id = randomUUID();
+  const told = [];
+  const logs = new Logs(mkdtempSync(join(tmpdir(), 'dkm-claude-')));
+  const s = { pid: 999999999, sessionId: id, cwd: '/nha/du-an-a', entrypoint: 'claude-vscode', status: 'idle', statusUpdatedAt: Date.now() };
+  logs.sessions = async () => [{ ...s }];
+  const phone = new Chats({ dir: mkdtempSync(join(tmpdir(), 'dkm-')), logs, program: [process.execPath, GIA], bridged: () => true, notify: (...a) => told.push(a), touchedAt: touched, lastSeen, noticeMs: 100, quietMs: 400 });
+  open.push(phone);
+  return { told, done: ['Claude đã xong', 'Chat trong thư mục du-an-a', id],
+    at: async (status) => { Object.assign(s, { status, statusUpdatedAt: Date.now() }); await phone.follow(); },
+    wait: async (ms) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) await phone.follow(); } };
+}
+
+test('Claude ở VS Code làm xong khi không ai ở máy: báo một lần, kể cả chat chưa nối với điện thoại', async () => {
+  const { told, done, at, wait } = unlinked();
+  await at('idle');
+  await wait(200);
+  assert.deepEqual(told, []); // chat vốn đang nghỉ thì không báo
+  await at('busy');
+  await at('idle');
+  assert.deepEqual(told, []); // chờ một chút, biết đâu Claude chạy tiếp
+  await wait(300);
+  assert.deepEqual(told, [done]);
+});
+
+test('Claude xong mà chạy tiếp ngay thì chưa báo, xong hẳn mới báo', async () => {
+  const { told, done, at, wait } = unlinked();
+  await at('busy');
+  await at('idle');
+  await at('busy');
+  await wait(300);
+  assert.deepEqual(told, []);
+  await at('idle');
+  await wait(300);
+  assert.deepEqual(told, [done]);
+});
+
+test('có người chạm vào máy sau khi Claude xong thì không báo', async () => {
+  let touched = 0;
+  const { told, at, wait } = unlinked({ touched: () => touched });
+  await at('busy');
+  await at('idle');
+  touched = Date.now() + 2000;
+  await wait(200);
+  touched = 0; // người đó đi rồi cũng không báo lại chuyện cũ
+  await wait(300);
+  assert.deepEqual(told, []);
+});
+
+test('vừa chạm vào máy trước khi Claude xong: đợi máy yên một lúc rồi mới báo', async () => {
+  const touched = Date.now();
+  const { told, done, at, wait } = unlinked({ touched: () => touched });
+  await at('busy');
+  await at('idle');
+  await wait(200);
+  assert.deepEqual(told, []);
+  await wait(400);
+  assert.deepEqual(told, [done]);
+});
+
+test('mở trang trên điện thoại sau khi Claude xong thì không báo', async () => {
+  let seen = 0;
+  const { told, at, wait } = unlinked({ lastSeen: () => seen });
+  await at('busy');
+  await at('idle');
+  seen = Date.now() + 2000;
+  await wait(300);
+  assert.deepEqual(told, []);
+});
+
+test('chat VS Code đã nối với điện thoại làm xong cũng theo luật đó, và không báo hai lần', NO_WINDOWS, async (t) => {
+  const told = [];
+  let touched = 0;
+  const { phone, tabs, logs, openTab } = withCode(t, { notify: (...a) => told.push(a), touchedAt: () => touched, noticeMs: 100, quietMs: 400 });
+  const watch = async (ms) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) await phone.follow(); };
+  await openTab();
+  const id = await tabAt(logs, 'idle');
+  typed(tabs[0], 'chào');
+  assert.equal((await until(phone, id, idle)).shared, true);
+  await phone.say({ id, text: 'việc một' });
+  await until(phone, id, (x) => idle(x) && x.items.length === 4);
+  await watch(500);
+  assert.deepEqual(told, [['Claude đã xong', `Chat trong thư mục ${PROJECT.split('/').at(-1)}`, id]]);
+  touched = Date.now() + 60_000; // có người ngồi ở máy
+  await phone.say({ id, text: 'việc hai' });
+  await until(phone, id, (x) => idle(x) && x.items.length === 6);
+  await watch(500);
+  assert.equal(told.length, 1);
+});

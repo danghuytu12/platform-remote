@@ -38,7 +38,7 @@ const commands = new Commands({
   screen: { list: () => app.screen.list(), front: () => app.screen.front(), terminal: () => app.screen.terminal(), shot: (d) => app.screen.shot(d), input: (e) => app.screen.input(e) },
   lock: () => app.canControl() && (send({ t: 'lock' }), true),
 });
-const chats = new Chats({ dir: dataDir, path: loginPath, notify: (title, body, chat) => push.send(title, body, { chat }), lastSeen: () => app.lastSeen() }).start();
+const chats = new Chats({ dir: dataDir, path: loginPath, notify: (title, body, chat) => push.send(title, body, { chat }), lastSeen: () => app.lastSeen(), touchedAt: () => app.touchedAt() }).start();
 const followCursor = OS === 'mac' ? cursorTool(tools, (msg) => app.onMac(msg)) : () => {};
 const app = createApp({
   chats, os: OS,
