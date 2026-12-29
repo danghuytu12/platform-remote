@@ -101,6 +101,16 @@ test('tự làm nhiều bước, không phải duyệt, lệnh tự chạy nằm
   assert.equal(r.looked.length, 3);
 });
 
+test('đang chạy thì tính là đang làm dở, đang chờ duyệt thì không', async () => {
+  let seen;
+  const m = make({ steps: [step('run', { command: 'rm a', danger: true }), () => { seen = m.c.working; return answer('Xong.'); }] });
+  assert.equal(m.c.working, false);
+  const { proposal } = await m.say('xóa a');
+  assert.equal(m.c.working, false);
+  await m.c.handle('/api/run', { id: proposal.id });
+  assert.deepEqual([seen, m.c.working], [true, false]);
+});
+
 test('bước khó hoàn tác: chờ duyệt rồi làm tiếp, duyệt một lần, từ chối thì không chạy', async () => {
   const m = make({ steps: [step('run', { command: 'rm -rf a', danger: true, text: 'Xóa a.' }), answer('Đã xóa.')] });
   const r = await m.say('xóa a');
