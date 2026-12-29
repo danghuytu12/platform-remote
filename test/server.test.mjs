@@ -67,7 +67,7 @@ test('chưa ghép thì không xem, không điều khiển được', async () =>
 });
 
 test('giao diện và phông chữ tải được, file khác thì không', async () => {
-  for (const path of ['/', '/app.js', '/style.css', '/mu.png', '/flag.js', '/stadium.webp', '/stadium-back.webp', '/stadium-mask.webp', '/fonts/saira-vietnamese-800.woff2']) assert.equal((await call(path)).status, 200, path);
+  for (const path of ['/', '/app.js', '/style.css', '/mu.png', '/flag.js', '/keyboard.js', '/stadium.webp', '/stadium-back.webp', '/stadium-mask.webp', '/fonts/saira-vietnamese-800.woff2']) assert.equal((await call(path)).status, 200, path);
   for (const path of ['/fonts/LICENSE.txt', '/../server/app.mjs', '/server/app.mjs']) assert.equal((await call(path)).status, 404, path);
 });
 

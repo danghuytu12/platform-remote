@@ -13,7 +13,7 @@ const CURSOR_MS = 60;        // chờ hình mới chừng này rồi mới báo 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const FILES = new Set(['/index.html', '/app.js', '/chat.js', '/sw.js', '/style.css', '/mu.png', '/app.webmanifest',
-  '/stadium.webp', '/stadium-back.webp', '/stadium-mask.webp', '/flag.js',
+  '/stadium.webp', '/stadium-back.webp', '/stadium-mask.webp', '/flag.js', '/keyboard.js',
   ...['latin-600', 'latin-800', 'vietnamese-600', 'vietnamese-800'].map((f) => `/fonts/saira-${f}.woff2`)]);
 const HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
