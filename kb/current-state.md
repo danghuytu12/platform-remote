@@ -36,8 +36,9 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Chat mới từ điện thoại tự mở tab trong VS Code rồi gửi vào đó, khi máy đã bật dùng chung. Không mở được thì Claude chạy riêng và điện thoại báo.
 - Chat mới từ điện thoại chọn sẵn Opus 5.6, Rất cao, Toàn quyền (nếu máy đã cho phép trong VS Code), tự chạy tiếp. Đặt ở `FIRST` trong `server/chats.mjs`.
 - Nút Khóa máy và ô mật khẩu mở khóa nằm ngay trên khung hình. Mở khóa từ iPhone có ở cả ba.
-- Chưa có hình của máy (đang khóa, đang nối) thì khung hình có ảnh nền Manchester United (`public/stadium.webp`).
-- Ảnh nền đó và ảnh ở màn đăng nhập có cờ bay, sân phía sau chuyển động (`public/flag.js`). iPhone bật Giảm chuyển động thì ảnh đứng yên.
+- Năm giao diện: Manchester United (mặc định), Hạ Long, Hồ sen, Hội An, Mùa vàng, đổi ở Ra lệnh hoặc ngăn thông tin (cả bốn loại máy).
+- Màu ở `public/theme.css`, chọn và nhớ ở `public/theme.js`. Xem `kb/decisions/2026-12-29-giao-dien-theo-canh-viet-nam.md`.
+- Màn đăng nhập và khung hình lúc chưa có hình của máy hiện cảnh nền của giao diện, có một thứ chuyển động (cờ do `public/flag.js` vẽ). iPhone bật Giảm chuyển động thì đứng yên.
 - Máy khóa mà bấm Điều khiển, Gõ chữ, Đổi màn thì tới ô mở khóa. Mở từ iPhone rồi rời đi 2 phút thì tự khóa lại. Xem `kb/decisions/2026-12-29-tu-khoa-lai.md`.
 - Ubuntu mở khóa bằng `ubuntu/mat-khau.py mo-khoa`: hệ thống kiểm mật khẩu rồi `loginctl unlock-session`, không gõ vào màn hình khóa.
 - Windows mở khóa qua một dịch vụ riêng chạy quyền hệ thống (`windows/MoKhoa.cs`), bộ cài hỏi trước khi bật. Xem `kb/decisions/2026-12-28-mo-khoa-windows.md`.
@@ -49,6 +50,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 
 ## Chưa thử trên máy thật
 
+- Bốn giao diện mới: đã thử trong Chrome cỡ iPhone, cầm dọc và ngang, chưa xem trên iPhone thật.
 - Đóng bàn phím thì trang cao lại hết màn hình (`public/keyboard.js`): đã thử với bàn phím iPhone giả, chưa thử từ iPhone thật.
 - Vào bằng Face ID: đã thử với Face ID ảo của Chrome, chưa thử từ iPhone thật.
 - Khung xin phép và bấm thông báo tới thẳng chat: đã thử với Claude Code thật và trình duyệt cỡ iPhone, chưa thử từ iPhone thật.
