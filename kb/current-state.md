@@ -25,7 +25,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Mở trang thì ngăn kéo cất sẵn, bàn di chỉ hiện khi bấm nút. Đang xem thì iPhone không tự tắt màn hình, 15 phút không chạm thì thôi giữ.
 - Mở trang, rời trang quá 5 phút hoặc máy vừa khóa thì phải nhập lại mật khẩu (bật sẵn, cả ba máy). Xem `kb/decisions/2026-12-29-hoi-mat-khau-moi-lan-mo.md`.
 - Danh sách điện thoại đã đăng nhập, gỡ được từng chiếc (cả ba máy).
-- Ubuntu: vào bằng Face ID ở địa chỉ tên Tailscale (`server/face.mjs`). Đã bật thì đó là cửa duy nhất, ngoài mã 8 số. Xem `kb/decisions/2026-12-29-face-id-cua-ngoai.md`.
+- Ubuntu: vào bằng Face ID ở địa chỉ tên Tailscale (`server/face.mjs`). Đã bật thì mở trang nào cũng phải quét Face ID hoặc nhập mật khẩu máy. Xem `kb/decisions/2026-12-29-face-id-hoac-mat-khau.md`.
 - Kéo thả bằng nút **Kéo thả**, hoặc chạm rồi kéo ngay.
 - Đọc bằng giọng nói ở ô ra lệnh và khung chat Claude (cả ba máy). Chung một bộ nghe trong `public/app.js`.
 - Dùng chung một chat với VS Code: `server/bridge.mjs`, gọi qua `server/cau-noi` (Mac, Ubuntu) hoặc `cau-noi.exe` (Windows).
@@ -76,5 +76,5 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 ## Cần nhớ
 
 - Khóa ký Android ở `~/Library/Application Support/DieuKhienMac/android`, không nằm trong thư mục này. Mất thì phải gỡ ứng dụng ra cài lại.
-- Máy đang khóa thì ra lệnh và chat Claude từ iPhone vẫn dùng được, sau khi quét Face ID (chưa bật Face ID thì nhập lại mật khẩu).
+- Máy đang khóa thì ra lệnh và chat Claude từ iPhone vẫn dùng được, sau khi quét Face ID hoặc nhập lại mật khẩu.
 - Ubuntu: đừng thử nút Tắt màn hình (`ubuntu/tools.py`) trên màn hình ẩn, GNOME sẽ sập vì màn hình giả không có hàm tắt. Màn hình thật thì chưa thử.

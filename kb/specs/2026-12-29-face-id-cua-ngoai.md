@@ -6,6 +6,8 @@ description: "Face ID là cửa ngoài của trang trên Ubuntu; qua rồi thì 
 
 Intent: kb/intent/2026-12-29-face-id-cua-ngoai.md
 
+(Đã đổi: mật khẩu máy cũng vào được trang, thay cho mã 8 số. Mục tiêu 1, tiêu chí 1, 2, 7, 10 và rủi ro 1, 3 không còn đúng. Xem `kb/decisions/2026-12-29-face-id-hoac-mat-khau.md`.)
+
 ## Mục tiêu
 
 1. Khi máy Ubuntu đã có Face ID của ít nhất một điện thoại, ai muốn vào trang cũng phải quét Face ID. Chỉ biết mật khẩu máy thì không vào được.

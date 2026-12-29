@@ -302,14 +302,12 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
 
     const token = tokenOf(req);
     const page = String(req.headers['x-page'] ?? '').slice(0, 64); // mỗi lần mở trang là một tên mới, do trang tự đặt
-    // Đã có Face ID thì mật khẩu không vào trang được nữa. Hỏi lại sau mỗi lần chờ: Face ID có thể vừa được bật trong lúc đó.
+    // Đã có Face ID thì mở trang nào cũng phải quét hoặc nhập mật khẩu. Hỏi lại sau mỗi lần chờ: Face ID có thể vừa được bật trong lúc đó.
     const door = () => Boolean(faces?.door);
     if (req.method === 'POST' && path === '/api/pair') {
       const body = await readJson(req);
       if (typeof body?.password === 'string') {
-        if (door()) return reply(res, 403, { error: 'need_face' }); // không kiểm mật khẩu, để khỏi lộ là đúng hay sai
         const { ok, wait } = await password.check(body.password);
-        if (door()) return reply(res, 403, { error: 'need_face' });
         if (!ok) return reply(res, wait ? 429 : 403, { error: wait ? 'wait' : 'bad_password', wait });
         return reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(auth.welcome(body.name, token, page)) });
       }
@@ -340,7 +338,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
     if (req.method === 'GET' && path === '/api/sound') return serveSound(res, url);
     if (req.method === 'GET' && path === '/api/status') {
       return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound), guard: true, change: !password.machine }, ask: door() || (password.isSet && auth.asks(token)), ...(door() && { door: true }), machine: await machineStats(), now: Date.now(),
-        ...(faces?.host && { face: { here: faces.at(req.headers.host), on: faces.has(auth.idOf(token)), ...(faces.others(auth.idOf(token)) && { others: true }), guide: faceGuide() } }) },
+        ...(faces?.host && { face: { here: faces.at(req.headers.host), on: faces.has(auth.idOf(token)), guide: faceGuide() } }) },
         { 'Set-Cookie': cookieFor(token) });
     }
     if (req.method === 'POST' && path === '/api/password') {
@@ -362,7 +360,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
       if (req.method === 'POST') {
         const body = await readJson(req);
         if (typeof body?.ask === 'boolean') {
-          if (door()) return reply(res, 200, { ok: false, say: 'Máy đã có Face ID nên mở trang nào cũng phải quét. Muốn bỏ thì tắt Face ID.' });
+          if (door()) return reply(res, 200, { ok: false, say: 'Máy đã có Face ID nên mở trang nào cũng phải quét hoặc nhập mật khẩu. Muốn bỏ thì tắt Face ID.' });
           if (body.ask && !password.isSet) return reply(res, 200, { ok: false, say: 'Máy này chưa có mật khẩu. Đặt mật khẩu tại máy trước rồi bật lại.' });
           auth.setAsk(token, body.ask, page);
         } else if (typeof body?.remove === 'string' && auth.remove(body.remove, token)) { push?.removeOf(body.remove); faces?.removeOf(body.remove); }
@@ -377,7 +375,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
       if (body?.ask === true) return reply(res, 200, { ok: true, ...faces.ask(true) });
       if (!faces.add(body, auth.idOf(token), req.headers.host)) return reply(res, 200, { ok: false, say: 'Chưa bật được Face ID. Thử lại nhé.' });
       auth.lockOthers(token, page);
-      return reply(res, 200, { ok: true, say: 'Đã bật. Từ giờ mở trang phải quét Face ID.' });
+      return reply(res, 200, { ok: true, say: 'Đã bật. Từ giờ mở trang bằng Face ID, hoặc nhập mật khẩu máy.' });
     }
     if (req.method === 'GET' && path === '/api/switches') return reply(res, 200, await commands.state());
     if (req.method === 'POST' && ['/api/command', '/api/answer', '/api/stop', '/api/run', '/api/app', '/api/switch'].includes(path)) {

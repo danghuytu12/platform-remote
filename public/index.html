@@ -22,6 +22,10 @@
     <path class="cuff" d="M1 25 L12 30 L13.500 27.200 L2.300 22Z M63 25 L52 30 L50.500 27.200 L61.700 22Z"/>
     <path class="band" d="M4.200 17.700 L15 22.500 L15 17.200 L6.300 13Z"/>
   </symbol>
+  <symbol id="face" viewBox="0 0 48 48">
+    <path d="M4 15 V10 Q4 4 10 4 H15 M33 4 H38 Q44 4 44 10 V15 M44 33 V38 Q44 44 38 44 H33 M15 44 H10 Q4 44 4 38 V33"/>
+    <path d="M16 17 V21 M32 17 V21 M25 17 V26 H22.500 M16 32 Q24 39 32 32"/>
+  </symbol>
 </svg>
 
 <main id="pair" class="pair" hidden>
@@ -30,7 +34,7 @@
     <div class="club"><img src="/mu.png" width="40" height="40" alt="">Manchester United</div>
     <h1>Vào máy Mac</h1>
     <p id="pair-help"></p>
-    <button type="button" id="face-in" class="primary" hidden>Vào bằng Face ID</button>
+    <button type="button" id="face-in" class="primary" aria-label="Vào bằng Face ID" hidden><svg aria-hidden="true"><use href="#face"/></svg></button>
     <a id="pair-go" class="primary" hidden>Mở địa chỉ có Face ID</a>
     <form id="pair-form">
       <div id="by-password" class="field">

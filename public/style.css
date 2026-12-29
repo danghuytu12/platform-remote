@@ -120,10 +120,11 @@ input:not([type="range"]):focus { outline: none; border-color: #ff4651; box-shad
 .error { color: #ff8790; font-size: 15px; font-weight: 600; }
 .error:empty { height: 4px; }
 .pair .primary { display: flex; align-items: center; justify-content: center; gap: 12px; }
-#face-in, #pair-go { width: 100%; margin-bottom: 22px; }
-#pair-go { text-decoration: none; }
-#face-in[hidden] { display: none; }
-.with-face form .primary { background: none; border: 1px solid var(--line); }
+#pair-go { width: 100%; margin-bottom: 22px; text-decoration: none; }
+.pair #face-in { width: 88px; height: 88px; padding: 0; margin: 0 auto 18px; border-radius: 26px; }
+#face-in svg { width: 48px; height: 48px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+#face-in[hidden], #pair-go[hidden], #pair-send[hidden] { display: none !important; }
+.with-go form .primary { background: none; border: 1px solid var(--line); }
 .pair .primary span { font: 24px/1 system-ui; transition: transform .25s var(--ease); }
 .pair .primary:hover span { transform: translateX(4px); }
 @media (orientation: landscape) {
@@ -145,6 +146,8 @@ input:not([type="range"]):focus { outline: none; border-color: #ff4651; box-shad
   .pair h1 { font-size: 29px; }
   .login > p { font-size: 14px; }
   .pair .primary { min-height: 44px; }
+  .pair #face-in { width: 68px; height: 68px; margin-bottom: 8px; border-radius: 20px; }
+  #face-in svg { width: 38px; height: 38px; }
 }
 
 /* Khung: hình chiếm hết chỗ trống, dưới là ngăn kéo (cỡ do --tray), dưới cùng là nút trong tầm ngón cái.

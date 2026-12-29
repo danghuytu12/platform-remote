@@ -1,5 +1,7 @@
 # Đã bật Face ID thì đó là cửa duy nhất vào trang
 
+(Đã đổi một phần, xem `2026-12-29-face-id-hoac-mat-khau.md`: mật khẩu máy vào được, thay cho mã 8 số.)
+
 **Người dùng chọn:** "Face ID là cửa ngoài", rồi duyệt spec `kb/specs/2026-12-29-face-id-cua-ngoai.md`. Thay cho phần "Face ID ngang với mật khẩu"
 trong `2026-12-29-vao-bang-face-id.md`.
 

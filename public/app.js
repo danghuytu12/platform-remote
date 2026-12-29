@@ -59,8 +59,9 @@ function showPairing() {
   if (!$('pair').hidden) return;
   for (const d of document.querySelectorAll('dialog[open]')) d.close(); // hộp đang mở nằm đè lên trang đăng nhập
   $('pair').hidden = false;
-  chooseLogin(true);
-  offerFace(null);
+  picked = false;
+  riddle = null; // câu đố cũ có thể hết hạn rồi, bấm nút thì xin câu mới
+  chooseLogin(canFace ? 'face' : 'password');
   keepAsking();
 }
 
@@ -79,10 +80,11 @@ async function keepAsking() {
 async function askHow() {
   const l = await (await api('/api/login')).json();
   ofMachine = Boolean(l.machine);
-  door = l.door ? { face: Boolean(l.face), go: l.go } : null;
-  const typing = !byPassword && Boolean($('code').value); // đang nhập mã dở thì đừng đổi sang cách khác
-  chooseLogin(!typing && (l.password || Boolean(door)), l.locked);
+  door = l.door ? { go: l.go } : null;
   offerFace(l.face);
+  const usual = riddle ? 'face' : l.password ? 'password' : 'code';
+  chooseLogin(picked && (loginBy !== 'face' || riddle) ? loginBy : usual, l.locked); // bạn đã tự chọn cách vào thì đừng đổi sang cách khác
+  if (loginBy === 'face' && !document.hidden && Date.now() - facedAt > 3000) faceIn(true); // vừa bấm Hủy thì đừng hỏi lại ngay
 }
 
 function showDesk() {
@@ -101,33 +103,36 @@ $('code').addEventListener('input', (e) => {
   e.target.value = digits.length > 4 ? `${digits.slice(0, 4)} ${digits.slice(4)}` : digits;
 });
 
-let byPassword = true;
-let door = null; // máy đã có Face ID: phải quét mới vào được, mật khẩu không vào được nữa. { face: quét được ở địa chỉ này, go: địa chỉ quét được }
+let loginBy = 'password'; // cách vào đang hiện: 'face', 'password' hoặc 'code'
+let picked = false; // cách đó do bạn tự bấm chọn
+let door = null; // máy đã có Face ID, nên mở trang nào cũng phải quét hoặc nhập mật khẩu. { go: địa chỉ quét được, nếu không phải địa chỉ này }
 let ofMachine = false; // vào bằng chính mật khẩu đăng nhập máy, không có mật khẩu riêng
 let again = false; // điện thoại này vào rồi, chỉ bị hỏi lại vì mới mở trang, rời trang lâu hoặc máy vừa khóa
-function chooseLogin(password, locked = again) {
-  byPassword = password;
+/** Quét được Face ID thì lối còn lại là mật khẩu. Không quét được thì là mật khẩu và mã 8 số. */
+const otherLogin = () => (loginBy !== 'password' ? 'password' : canFace ? 'face' : 'code');
+function chooseLogin(how, locked = again) {
+  loginBy = how;
   again = Boolean(locked);
-  $('by-password').hidden = !password || Boolean(door);
-  $('by-code').hidden = password;
-  $('pair-send').hidden = password && Boolean(door);
-  $('pair-go').hidden = !(password && door?.go);
+  $('face-in').hidden = how !== 'face';
+  $('by-password').hidden = how !== 'password';
+  $('by-code').hidden = how !== 'code';
+  $('pair-send').hidden = how === 'face';
+  $('pair-go').hidden = !(how === 'password' && door?.go);
   if (door?.go) $('pair-go').href = door.go;
+  $('pair').classList.toggle('with-go', !$('pair-go').hidden);
   $('pair-error').textContent = '';
-  $('pair-help').textContent = password && door ? doorHelp() : password && again
-    ? `Nhập lại ${ofMachine ? 'mật khẩu đăng nhập máy Mac' : 'mật khẩu vào máy Mac'} để tiếp tục. Đã lưu mật khẩu trong iPhone thì chạm vào ô, chọn nó là iPhone hỏi Face ID rồi điền giúp.`
-    : password ? (ofMachine ? 'Nhập mật khẩu đăng nhập máy Mac.' : 'Nhập mật khẩu bạn đã đặt trên máy Mac.')
-    : 'Trên máy Mac, bấm biểu tượng điện thoại ở thanh menu, chọn Ghép điện thoại mới, rồi nhập mã vào đây.';
-  $('pair-other').hidden = !password && Boolean(door?.face) && hasFace; // nút Face ID vẫn ở ngay trên rồi
-  $('pair-other').textContent = password ? 'Dùng mã 8 số' : door ? 'Dùng Face ID' : 'Dùng mật khẩu';
+  $('pair-help').textContent = how === 'face' ? 'Quét Face ID để vào. Vào rồi mới tới ô mở khóa máy.'
+    : how === 'code' ? 'Trên máy Mac, bấm biểu tượng điện thoại ở thanh menu, chọn Ghép điện thoại mới, rồi nhập mã vào đây.'
+    : again ? `Nhập lại ${ofMachine ? 'mật khẩu đăng nhập máy Mac' : 'mật khẩu vào máy Mac'} để tiếp tục. Đã lưu mật khẩu trong iPhone thì chạm vào ô, chọn nó là iPhone hỏi Face ID rồi điền giúp.`
+    : ofMachine ? 'Nhập mật khẩu đăng nhập máy Mac.' : 'Nhập mật khẩu bạn đã đặt trên máy Mac.';
+  $('pair-other').textContent = { face: 'Dùng Face ID', password: 'Dùng mật khẩu', code: 'Dùng mã 8 số' }[otherLogin()];
 }
-function doorHelp() {
-  if (door.face && hasFace) return 'Quét Face ID để vào. Vào rồi mới tới ô mở khóa máy.';
-  if (door.face) return 'Trình duyệt này không có Face ID. Dùng mã 8 số lấy tại máy Mac.';
-  if (door.go) return 'Máy Mac chỉ cho vào bằng Face ID, và Face ID chỉ chạy ở địa chỉ mới của máy.';
-  return 'Máy Mac chỉ cho vào bằng Face ID. Mở bằng địa chỉ dạng tên của máy, và bật Tailscale trên cả máy lẫn iPhone.';
-}
-$('pair-other').onclick = () => chooseLogin(!byPassword);
+$('pair-other').onclick = () => {
+  picked = true;
+  chooseLogin(otherLogin());
+  if (loginBy === 'face') faceIn(false);
+  else $(loginBy).focus();
+};
 
 /** iPhone vừa tự điền mật khẩu đã lưu thì vào luôn, khỏi bấm Kết nối. */
 $('password').addEventListener('input', () => setTimeout(() => {
@@ -139,24 +144,24 @@ const phoneName = () => (navigator.userAgent.includes('Macintosh') && navigator.
 function loginProblem(status, wait) {
   if (status === 429) {
     const time = wait > 60 ? `${Math.ceil(wait / 60)} phút` : `${wait} giây`;
-    return `Sai nhiều lần quá. Thử lại sau ${time}, hoặc dùng mã 8 số.`;
+    return `Sai nhiều lần quá. Thử lại sau ${time}, hoặc dùng ${canFace ? 'Face ID' : 'mã 8 số'}.`;
   }
-  return byPassword ? 'Mật khẩu không đúng. Kiểm tra chữ hoa, chữ thường rồi nhập lại.'
+  return loginBy === 'password' ? 'Mật khẩu không đúng. Kiểm tra chữ hoa, chữ thường rồi nhập lại.'
     : 'Mã không đúng hoặc đã hết hạn. Lấy mã mới trên máy Mac rồi nhập lại.';
 }
 
 $('pair-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('pair-error').textContent = '';
-  if (byPassword && door) return;
-  const field = byPassword ? $('password') : $('code');
+  if (loginBy === 'face') return;
+  const how = loginBy;
+  const field = $(how);
   if (!field.value) { field.focus(); return; }
   try {
-    const body = byPassword ? { password: field.value } : { code: field.value.replace(/\D/g, '') };
+    const body = how === 'password' ? { password: field.value } : { code: field.value.replace(/\D/g, '') };
     const res = await api('/api/pair', { body: { ...body, name: phoneName() } });
     if (!res.ok) {
-      const { error, wait } = await res.json();
-      if (error === 'need_face') { field.value = ''; await askHow(); return; } // Face ID vừa được bật ở máy khác
+      const { wait } = await res.json();
       $('pair-error').textContent = loginProblem(res.status, wait);
       return;
     }
@@ -173,12 +178,11 @@ const packed = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replac
 const unpacked = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const hasFace = Boolean(window.PublicKeyCredential && navigator.credentials);
 let riddle = null; // câu đố lấy sẵn từ máy, để chạm nút là hỏi Face ID ngay
+let canFace = false; // địa chỉ này và trình duyệt này quét được Face ID để vào
 
 function offerFace(face) {
   riddle = hasFace && face ? { ...face, at: Date.now() } : null;
-  $('face-in').hidden = !riddle;
-  $('pair').classList.toggle('with-face', Boolean(riddle));
-  if (riddle && !document.hidden && Date.now() - facedAt > 3000) faceIn(true); // vừa bấm Hủy thì đừng hỏi lại ngay
+  canFace = Boolean(riddle);
 }
 
 /** auto: trang tự hỏi. Safari có khi đòi phải chạm trước, khi đó im lặng và để nút lại. */
@@ -196,18 +200,15 @@ async function faceIn(auto) {
     const r = got.response;
     const res = await api('/api/face', { body: { id: got.id, data: packed(r.clientDataJSON), auth: packed(r.authenticatorData), sig: packed(r.signature), name: phoneName() } });
     if (res.ok) await refresh();
-    else $('pair-error').textContent = 'Máy không nhận Face ID này. Dùng mã 8 số lấy tại máy, rồi bật lại ở Ra lệnh.';
+    else $('pair-error').textContent = 'Máy không nhận Face ID này. Dùng mật khẩu, rồi bật lại ở Ra lệnh.';
   } catch {
-    if (!auto && !paired) $('pair-error').textContent = 'Chưa vào được bằng Face ID. Thử lại, hoặc dùng mã 8 số.';
+    if (!auto && !paired) $('pair-error').textContent = 'Chưa vào được bằng Face ID. Thử lại, hoặc dùng mật khẩu.';
   } finally { facing = false; facedAt = Date.now(); }
 }
 $('face-in').onclick = () => faceIn(false);
 
 async function setFace(on) {
-  if (!on) {
-    if (status.face.others && !confirm('Máy vẫn còn Face ID của điện thoại khác. Tắt ở đây thì lần sau điện thoại này phải vào bằng mã 8 số lấy tại máy. Vẫn tắt?')) return { ok: false, say: 'Chưa tắt, Face ID vẫn dùng được.' };
-    return order('/api/face/set', { off: true });
-  }
+  if (!on) return order('/api/face/set', { off: true });
   const ask = await order('/api/face/set', { ask: true });
   if (!ask.ok) return ask;
   try {
@@ -226,7 +227,7 @@ function drawFace() {
   if (!f) return;
   fill($('face-set'), [f.on, f.here], () => [f.here ? toggle('Vào bằng Face ID', f.on, setFace)
     : el('div', { className: 'row' }, el('span', { textContent: 'Vào bằng Face ID' }), el('span', { className: 'actions' }, ...(f.guide ? [el('button', { type: 'button', textContent: 'Cách bật', onclick: () => open(f.guide, '_blank', 'noopener') })] : [])))]);
-  $('face-hint').textContent = f.here ? (status.door ? 'Mở trang phải quét Face ID, mật khẩu không vào trang được. Hỏng Face ID thì lấy mã 8 số tại máy Mac.' : 'Bật rồi thì ai mở trang cũng phải quét Face ID, mật khẩu không vào trang được nữa. Hỏng Face ID thì phải ra tận máy Mac lấy mã 8 số.') : `Face ID chỉ dùng được ở địa chỉ mới của máy. ${f.guide ? `Dùng Safari mở ${f.guide} rồi làm theo một lần, khoảng 3 phút.` : 'Bật Tailscale trên máy Mac trước.'}`;
+  $('face-hint').textContent = f.here ? (status.door ? 'Mở trang phải quét Face ID hoặc nhập mật khẩu.' : 'Bật rồi thì mở trang bằng Face ID, khỏi gõ mật khẩu. Hỏng Face ID thì vẫn vào được bằng mật khẩu.') : `Face ID chỉ dùng được ở địa chỉ mới của máy. ${f.guide ? `Dùng Safari mở ${f.guide} rồi làm theo một lần, khoảng 3 phút.` : 'Bật Tailscale trên máy Mac trước.'}`;
 }
 
 // --- Hình trực tiếp ---
@@ -1140,7 +1141,7 @@ function drawGuard() {
   $('guard').hidden = $('guard-hint').hidden = !can;
   $('password-row').hidden = status?.can?.change === false;
   if (!can) return;
-  $('guard-hint').textContent = status.door ? 'Mở trang, rời trang quá 5 phút hoặc máy vừa khóa thì phải quét Face ID lại.'
+  $('guard-hint').textContent = status.door ? 'Mở trang, rời trang quá 5 phút hoặc máy vừa khóa thì phải quét Face ID lại, hoặc nhập mật khẩu.'
     : 'Mở trang, rời trang quá 5 phút hoặc máy vừa khóa thì phải nhập lại mật khẩu vào máy. Đã lưu mật khẩu trong iPhone thì chỉ cần Face ID.';
   fill($('guard'), [status.ask, status.door], () => [
     el('div', { className: 'row' }, el('span', { textContent: 'Điện thoại đã đăng nhập' }),
