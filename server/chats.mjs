@@ -370,7 +370,7 @@ const far = (pid) => new Promise((resolve, reject) => {
 
 export class Chats {
   all = new Map(); models = []; commands = new Map(); #logs; #program; #keep; #inbox; #path; #lock = Promise.resolve(); #notify; #lastSeen; #timer; #quitting = false; #checking = false; #run; #bridged; #tabWait; #skip; #opening = Promise.resolve();
-  #touchedAt; #noticeMs; #quietMs; #was = new Map(); #finished = new Map(); // was: trạng thái chat ở VS Code lần xem trước. finished: chat ở VS Code vừa xong, chưa báo
+  #touchedAt; #noticeMs; #quietMs; #was = new Map(); #due = new Map(); // was: các chat mở trên máy ở lần xem trước. due: điều sắp báo về iPhone
   constructor({ dir, logs = new Logs(), program = claudePath(), path = async () => process.env.PATH, notify = () => {}, lastSeen = () => 0, run = promisify(execFile), bridged = usesBridge, tabWait = TAB_WAIT, skip = maySkip,
     touchedAt = () => 0, noticeMs = NOTICE, quietMs = QUIET }) {
     this.#touchedAt = touchedAt; this.#noticeMs = noticeMs; this.#quietMs = quietMs;
@@ -414,7 +414,7 @@ export class Chats {
     if (what === 'done') this.#keep.fine(r.chat); else this.#keep.broke(r.chat, what, what === 'limit' ? r.reset : 0);
     const title = what === 'done' ? 'Claude đã xong' : 'Claude bị gián đoạn';
     const still = () => r.state === 'done';
-    if (r.shared) return this.#finished.set(r.chat, { cwd: r.cwd, title, at: Date.now(), still });
+    if (r.shared) return this.#due.set(r.chat, { cwd: r.cwd, title, at: Date.now(), still });
     return this.#tell(r, title, still);
   };
   /** Báo về điện thoại nếu vài giây sau vẫn không ai mở trang xem. Chỉ báo tên thư mục, không kèm nội dung chat. */
@@ -449,30 +449,38 @@ export class Chats {
   }
 
   /**
-   * Xem các chat ở VS Code. Claude đang hỏi thì nối vào ngay, để báo về iPhone và trả lời được dù điện thoại chưa mở chat đó.
-   * Claude vừa xong thì ghi lại để báo; việc này không cần nối nên đúng cả với chat chưa bật dùng chung.
+   * Xem các chat người dùng tự mở trên máy, ở VS Code và cửa sổ lệnh. Claude đang hỏi thì nối vào nếu được, để trả lời từ điện thoại;
+   * không nối được thì vẫn báo để người dùng về máy trả lời. Chat ở VS Code vừa xong thì cũng ghi lại để báo, việc này không cần nối.
    */
   async follow() {
-    const all = (await this.#logs.sessions()).filter((s) => s.entrypoint === 'claude-vscode');
+    const all = (await this.#logs.sessions()).filter((s) => ['claude-vscode', 'cli'].includes(s.entrypoint));
     const was = this.#was;
-    this.#was = new Map(all.map((s) => [s.pid, s.status]));
+    this.#was = new Map(all.map((s) => [s.pid, s]));
     for (const s of all) {
-      if (s.status === 'waiting' && hasDoor(s.pid)) await this.#alone(async () => { if (!this.get(s.sessionId)) await this.#link(s.sessionId, [s]); });
-      else if (s.status === 'idle' && ['busy', 'waiting'].includes(was.get(s.pid)) && !this.get(s.sessionId)) {
-        this.#finished.set(s.sessionId, { cwd: s.cwd ?? '', title: 'Claude đã xong', at: s.statusUpdatedAt ?? Date.now(), still: () => this.#was.get(s.pid) === 'idle' });
-      }
+      const { pid, sessionId: chat, status } = s;
+      const before = was.get(pid);
+      const code = s.entrypoint === 'claude-vscode';
+      // Nối được rồi thì thôi: chat đã nối tự báo, và trả lời được từ điện thoại.
+      const later = (title, more) => this.#due.set(chat, { cwd: s.cwd ?? '', title, at: s.statusUpdatedAt ?? Date.now(), still: () => this.#was.get(pid)?.status === status && !this.get(chat), ...more });
+      if (status === 'waiting') {
+        if (code && hasDoor(pid)) await this.#alone(async () => { if (!this.get(chat)) await this.#link(chat, [s]); });
+        if (!this.get(chat) && (before?.status !== 'waiting' || before.statusUpdatedAt !== s.statusUpdatedAt)) later('Claude cần bạn trả lời', { more: '. Trả lời ở máy.', always: true });
+      } else if (code && status === 'idle' && ['busy', 'waiting'].includes(before?.status) && !this.get(chat)) later('Claude đã xong');
     }
-    this.#tellFinished();
+    this.#tellDue();
   }
-  /** Người ngồi ở máy thì tự thấy Claude xong, nên chỉ báo khi từ lúc đó không ai chạm vào máy hay mở trang, và máy đã yên một lúc. */
-  #tellFinished() {
+  /**
+   * Báo những gì đã ghi lại, nếu từ lúc đó chưa ai mở trang. Claude xong thì người ngồi ở máy tự thấy, nên còn đợi máy yên một lúc và bỏ
+   * nếu có người chạm vào máy. always: Claude đứng chờ thì báo cả khi có người ở máy.
+   */
+  #tellDue() {
     const now = Date.now();
     const touched = this.#touchedAt();
-    for (const [chat, { cwd, title, at, still }] of this.#finished) {
-      if (!still() || Math.max(this.#lastSeen(), touched) >= at + 1500) this.#finished.delete(chat);
-      else if (now - at >= this.#noticeMs && now - touched >= this.#quietMs) {
-        this.#finished.delete(chat);
-        this.#notify(title, `Chat trong thư mục ${lastPart(cwd)}`, chat);
+    for (const [chat, { cwd, title, at, still, more = '', always = false }] of this.#due) {
+      if (!still() || this.#lastSeen() >= at + 1500 || (!always && touched >= at + 1500)) this.#due.delete(chat);
+      else if (now - at >= this.#noticeMs && (always || now - touched >= this.#quietMs)) {
+        this.#due.delete(chat);
+        this.#notify(title, `Chat trong thư mục ${lastPart(cwd)}${more}`, chat);
       }
     }
   }

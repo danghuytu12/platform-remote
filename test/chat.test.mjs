@@ -435,16 +435,16 @@ test('chat ở VS Code chưa nối mà đang xin phép: cho điện thoại bi�
 });
 
 /** Một chat ở VS Code chưa nối với điện thoại. `at` đổi trạng thái của nó rồi cho máy chủ xem lại; `wait` để máy chủ xem đều trong một lúc. */
-function unlinked({ touched = () => 0, lastSeen = () => 0 } = {}) {
+function unlinked({ touched = () => 0, lastSeen = () => 0, entrypoint = 'claude-vscode', stamped = true } = {}) {
   const id = randomUUID();
   const told = [];
   const logs = new Logs(mkdtempSync(join(tmpdir(), 'dkm-claude-')));
-  const s = { pid: 999999999, sessionId: id, cwd: '/nha/du-an-a', entrypoint: 'claude-vscode', status: 'idle', statusUpdatedAt: Date.now() };
+  const s = { pid: 999999999, sessionId: id, cwd: '/nha/du-an-a', entrypoint, status: 'idle', statusUpdatedAt: Date.now() };
   logs.sessions = async () => [{ ...s }];
   const phone = new Chats({ dir: mkdtempSync(join(tmpdir(), 'dkm-')), logs, program: [process.execPath, GIA], bridged: () => true, notify: (...a) => told.push(a), touchedAt: touched, lastSeen, noticeMs: 100, quietMs: 400 });
   open.push(phone);
-  return { told, done: ['Claude đã xong', 'Chat trong thư mục du-an-a', id],
-    at: async (status) => { Object.assign(s, { status, statusUpdatedAt: Date.now() }); await phone.follow(); },
+  return { told, done: ['Claude đã xong', 'Chat trong thư mục du-an-a', id], ask: ['Claude cần bạn trả lời', 'Chat trong thư mục du-an-a. Trả lời ở máy.', id],
+    at: async (status) => { Object.assign(s, { status, statusUpdatedAt: stamped ? Date.now() : undefined }); await phone.follow(); },
     wait: async (ms) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) await phone.follow(); } };
 }
 
@@ -523,4 +523,61 @@ test('chat VS Code đã nối với điện thoại làm xong cũng theo luật 
   await until(phone, id, (x) => idle(x) && x.items.length === 6);
   await watch(500);
   assert.equal(told.length, 1);
+});
+
+test('chat chưa nối với điện thoại đang chờ đồng ý: vẫn báo, nói rõ là trả lời ở máy, cả khi có người ở máy', async () => {
+  for (const entrypoint of ['claude-vscode', 'cli']) {
+    const { told, ask, at, wait } = unlinked({ entrypoint, touched: () => Date.now() });
+    await at('busy');
+    await at('waiting');
+    assert.deepEqual(told, [], entrypoint); // chờ một chút, biết đâu người ở máy trả lời ngay
+    await wait(300);
+    assert.deepEqual(told, [ask], entrypoint);
+  }
+});
+
+test('trả lời ở máy trước khi kịp báo thì thôi, hỏi lại lần nữa thì báo lần nữa', async () => {
+  const { told, ask, at, wait } = unlinked({ touched: () => Date.now() });
+  await at('waiting');
+  await at('busy');
+  await wait(200);
+  assert.deepEqual(told, []);
+  await at('waiting');
+  await wait(200);
+  await at('waiting'); // vừa trả lời xong đã hỏi câu mới, máy chủ không kịp thấy lúc chạy ở giữa
+  await wait(200);
+  assert.deepEqual(told, [ask, ask]);
+});
+
+test('chat do chương trình khác tự chạy thì không báo', async () => {
+  const { told, at, wait } = unlinked({ entrypoint: 'sdk-cli' });
+  await at('busy');
+  await at('waiting');
+  await wait(200);
+  await at('idle');
+  await wait(200);
+  assert.deepEqual(told, []);
+});
+
+test('phiên không ghi giờ đổi trạng thái: vẫn báo đúng một lần', async () => {
+  const { told, ask, at, wait } = unlinked({ stamped: false });
+  await at('waiting');
+  await wait(400);
+  assert.deepEqual(told, [ask]);
+});
+
+test('chưa nối được ngay nhưng lát sau nối được: chỉ báo một lần, không bảo về máy trả lời', NO_WINDOWS, async (t) => {
+  const told = [];
+  const { phone, tabs, logs, openTab } = withCode(t, { notify: (...a) => told.push(a), noticeMs: 300 });
+  await openTab();
+  const id = await tabAt(logs, 'idle');
+  typed(tabs[0], 'xin phép có hook');
+  await tabAt(logs, 'waiting');
+  const doors = process.env.DKM_DOORS;
+  process.env.DKM_DOORS = mkdtempSync(join(tmpdir(), 'dkm-'));
+  await phone.follow();
+  assert.equal(phone.get(id), null);
+  process.env.DKM_DOORS = doors;
+  for (let i = 0; i < 20; i++) { await phone.follow(); await new Promise((r) => setTimeout(r, 50)); }
+  assert.deepEqual(told, [['Claude cần bạn trả lời', `Chat trong thư mục ${PROJECT.split('/').at(-1)}`, id]]);
 });
