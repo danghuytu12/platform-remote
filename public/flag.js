@@ -1,4 +1,4 @@
-/** Cờ bay trên nền sân chuyển động. Mỗi chỗ có class "stadium" được vẽ đè lên ảnh nền đứng yên của chính nó, cùng cách cắt ảnh.
+/** Cờ bay trên nền sân chuyển động. Chỉ có ở giao diện Manchester United. Mỗi chỗ có class "scene" được vẽ đè lên ảnh nền đứng yên của chính nó, cùng cách cắt ảnh.
     Không vẽ được, hoặc máy bật Giảm chuyển động, thì còn nguyên ảnh đứng yên.
     Đổi stadium.webp thì phải làm lại stadium-back.webp (sân không có cờ), stadium-mask.webp (vùng cờ, vùng trời) và các tọa độ dưới đây. */
 const SIZE = [1536, 1024]; // cỡ ảnh, mọi số trong phần vẽ đều tính theo điểm ảnh này
@@ -150,11 +150,12 @@ function painter(gl, pictures) {
 
 function fly(host) {
   let canvas = null, draw = null, seen = false, starting = false, broken = false, timer = 0, clock = 0, last = 0;
-  const moving = () => seen && !document.hidden && !calm.matches;
+  const wanted = () => !calm.matches && document.documentElement.dataset.theme === 'mu';
+  const moving = () => seen && !document.hidden && wanted();
 
   function frame(now) {
     timer = 0;
-    if (calm.matches) drop();
+    if (!wanted()) drop();
     if (!moving() || !draw) return;
     clock += Math.min(now - last, 100) / 1000; // vừa quay lại thì bay tiếp từ chỗ cũ
     last = now;
@@ -177,7 +178,7 @@ function fly(host) {
   }
 
   async function update() {
-    if (calm.matches) drop();
+    if (!wanted()) drop();
     if (!moving() || starting || broken) return;
     if (!draw) {
       starting = true;
@@ -189,6 +190,7 @@ function fly(host) {
         draw = painter(gl, pictures);
         canvas.addEventListener('webglcontextlost', () => { drop(); setTimeout(update, 1000); });
         host.append(canvas);
+        if (!wanted()) drop(); // vừa đổi giao diện trong lúc tải ảnh
       } catch (e) {
         console.warn('Ảnh nền đứng yên:', e.message);
         drop();
@@ -202,7 +204,8 @@ function fly(host) {
   new IntersectionObserver((entries) => { seen = entries.at(-1).isIntersecting; update(); }).observe(host);
   document.addEventListener('visibilitychange', update);
   calm.addEventListener('change', update);
+  document.addEventListener('theme', update);
 }
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-document.querySelectorAll('.stadium').forEach(fly);
+document.querySelectorAll('.scene').forEach(fly);

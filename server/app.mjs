@@ -13,8 +13,9 @@ const CURSOR_MS = 60;        // chờ hình mới chừng này rồi mới báo 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const FILES = new Set(['/index.html', '/app.js', '/chat.js', '/sw.js', '/style.css', '/mu.png', '/app.webmanifest',
-  '/stadium.webp', '/stadium-back.webp', '/stadium-mask.webp', '/flag.js', '/keyboard.js',
-  ...['latin-600', 'latin-800', 'vietnamese-600', 'vietnamese-800'].map((f) => `/fonts/saira-${f}.woff2`)]);
+  '/stadium.webp', '/stadium-back.webp', '/stadium-mask.webp', '/flag.js', '/keyboard.js', '/theme.css', '/theme.js',
+  ...['ha-long', 'ho-sen', 'hoi-an', 'mua-vang'].flatMap((t) => [`/${t}.webp`, `/${t}-dong.webp`]),
+  ...['saira-latin-600', 'saira-latin-800', 'saira-vietnamese-600', 'saira-vietnamese-800', 'philosopher-latin-700', 'philosopher-vietnamese-700'].map((f) => `/fonts/${f}.woff2`)]);
 const HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   'X-Content-Type-Options': 'nosniff',

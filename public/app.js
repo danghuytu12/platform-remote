@@ -374,18 +374,22 @@ function minutes(ms) {
 const gb = (bytes) => `${Math.round(bytes / 1e9).toLocaleString('vi-VN')} GB`;
 const gib = (bytes) => `${(bytes / 2 ** 30).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} GB`;
 
+/** Giao diện đang dùng, do theme.js đặt. */
+const theme = () => document.documentElement.dataset.theme;
+
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
 }
 
-function shirt() {
+/** Hình của ô ứng dụng, mỗi giao diện một kiểu. */
+function tile() {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 64 60');
   svg.setAttribute('aria-hidden', 'true');
-  for (const path of $('shirt').children) svg.append(path.cloneNode());
+  for (const path of $(`tile-${theme()}`).children) svg.append(path.cloneNode());
   return svg;
 }
 
@@ -438,11 +442,11 @@ function render() {
     }
 
     // Khóa so sánh ghi rõ từng giá trị: thứ tự trường trong dữ liệu từ Mac thay đổi ngẫu nhiên.
-    fill($('apps'), mac.apps.map((a) => [a.pid, a.name, a.active]), () => mac.apps.map((a, i) => {
-      const number = el('span', { className: 'number', textContent: i + 1 });
+    fill($('apps'), [theme(), mac.apps.map((a) => [a.pid, a.name, a.active])], () => mac.apps.map((a, i) => {
+      const number = el('span', { className: 'number', textContent: theme() === 'mu' ? i + 1 : [...a.name][0]?.toUpperCase() }); // áo đấu thì in số, hình khác thì in chữ đầu của tên
       number.setAttribute('aria-hidden', 'true');
       const b = el('button', { onclick: () => (a.active ? hideApp(a) : act({ t: 'app', pid: a.pid })) },
-        el('span', { className: 'jersey' }, shirt(), number), el('span', { className: 'name', textContent: a.name }));
+        el('span', { className: 'tile' }, tile(), number), el('span', { className: 'name', textContent: a.name }));
       if (a.active) b.setAttribute('aria-current', 'true');
       return el('li', {}, b);
     }));
@@ -581,6 +585,8 @@ $('toast-action').onclick = () => setControl(true);
 
 function showGuide() { $('guide').showModal(); }
 $('show-guide').onclick = showGuide;
+for (const b of document.querySelectorAll('[data-themes]')) b.onclick = () => { $('themes').showModal(); document.querySelector('.look :checked').focus(); };
+document.addEventListener('theme', render);
 $('guide-close').onclick = () => $('guide').close();
 $('guide').addEventListener('close', () => remember('guide-seen', '1'));
 

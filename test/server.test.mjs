@@ -68,6 +68,11 @@ test('chưa ghép thì không xem, không điều khiển được', async () =>
 
 test('giao diện và phông chữ tải được, file khác thì không', async () => {
   for (const path of ['/', '/app.js', '/style.css', '/mu.png', '/flag.js', '/keyboard.js', '/stadium.webp', '/stadium-back.webp', '/stadium-mask.webp', '/fonts/saira-vietnamese-800.woff2']) assert.equal((await call(path)).status, 200, path);
+  // Mọi ảnh, phông chữ, file mà trang gọi tới đều phải tải được, kể cả của giao diện ít dùng.
+  const text = ['index.html', 'style.css', 'theme.css'].map((f) => readFileSync(join(import.meta.dirname, '../public', f), 'utf8')).join('');
+  const wanted = [...new Set([...text.matchAll(/url\((\/[^)]+)\)|(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1] ?? m[2]))];
+  assert.ok(wanted.includes('/ha-long-dong.webp') && wanted.includes('/theme.js'));
+  for (const path of wanted) assert.equal((await call(path)).status, 200, path);
   for (const path of ['/fonts/LICENSE.txt', '/../server/app.mjs', '/server/app.mjs']) assert.equal((await call(path)).status, 404, path);
 });
 

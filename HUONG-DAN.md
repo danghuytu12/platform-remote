@@ -36,7 +36,7 @@ Một bộ mã này dùng cho máy Mac, Ubuntu, Windows và điện thoại Andr
 
 Mở ra là chạm được ngay vào hình, như điện thoại cảm ứng. Lỡ chạm thì máy cũng nhận, nên khi chỉ muốn xem hãy tắt **Điều khiển**. Các nút ở cuối màn hình, nút đang mở thì chạm lần nữa để đóng:
 
-- **Điều khiển**: bật sẵn, thanh nút có vạch vàng. Tắt đi thì chỉ xem: chạm không có gì xảy ra trên máy, chạm hai lần để phóng to một chỗ. iPhone nhớ bạn đã tắt cho những lần mở sau.
+- **Điều khiển**: bật sẵn, mép trên thanh nút sáng màu. Tắt đi thì chỉ xem: chạm không có gì xảy ra trên máy, chạm hai lần để phóng to một chỗ. iPhone nhớ bạn đã tắt cho những lần mở sau.
 - **Gõ chữ**: gõ tới đâu, Mac hiện tới đó, kể cả khi thêm dấu hay xóa. Trước khi gõ, chạm vào ô chữ trên Mac rồi bấm nút này (iPhone không cho trang web tự mở bàn phím). Đang gõ mà chạm sang ô khác thì bàn phím vẫn còn, hình tự đưa ô đó lên trên bàn phím. Trong lúc gõ, Mac tạm chuyển sang bàn phím thường rồi tự trả lại bộ gõ cũ.
   Bấm "Thêm phím" để có mũi tên, chép, dán, hoàn tác, đầu dòng, cuối dòng, F5... Giữ mũi tên hoặc Xóa thì phím lặp lại.
   Phím **Cmd, Ctrl, Shift, Option** (máy khác là Ctrl, Shift, Alt): bấm một lần để giữ cho lần chạm hay phím kế tiếp, ví dụ Ctrl rồi gõ `c`. Bấm hai lần thì giữ luôn, tiện chọn nhiều file, bấm lần nữa để thả.
@@ -49,6 +49,7 @@ Hình máy tính luôn chiếm phần lớn màn hình iPhone. Bàn di, Ra lện
 
 - Kéo thanh ngang dưới hình lên, hoặc chạm vào nó, để mở ngăn: ứng dụng đang chạy, thông tin máy. Kéo xuống để thu lại, kéo hết xuống để cất. Đang mở mà chạm vào thanh thì mở to hoặc thu nhỏ ngay. iPhone nhớ cỡ bạn đã chọn.
 - Cầm dọc thì hình lấp đầy khung nên chỉ thấy một phần bề ngang: vuốt để xem chỗ khác, chụm hai ngón để thấy cả màn hình. Xoay ngang iPhone cũng thấy cả màn hình, khi đó ngăn kéo nằm bên phải.
+- **Đổi giao diện**: ở **Ra lệnh**, dòng **Giao diện trang này**, hoặc cuối ngăn thông tin máy. Có Manchester United (sẵn có), Hạ Long, Hồ sen (nền sáng), Hội An, Mùa vàng (nền tối). Chạm cái nào trang đổi ngay cái đó. Mỗi máy nhớ riêng trên từng điện thoại, nên chọn mỗi máy một giao diện thì nhìn là biết đang ở máy nào. Dòng **Giao diện tối** ở cùng chỗ là của máy tính, không phải của trang này.
 - Đang xem thì iPhone không tự tắt màn hình. Để đó 15 phút không chạm thì iPhone lại tắt như thường, cho đỡ tốn pin.
 
 ### Hỏi và ra lệnh
