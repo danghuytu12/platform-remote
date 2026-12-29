@@ -48,6 +48,9 @@ export class Faces {
   /** phone là tên ngắn của điện thoại, lấy từ Auth.idOf. */
   has(phone) { return this.#saved.keys.some((k) => k.phones.includes(phone)); }
 
+  /** Tắt Face ID của điện thoại này rồi thì máy vẫn còn Face ID của chiếc khác. */
+  others(phone) { return this.#saved.keys.some((k) => !k.phones.includes(phone)); }
+
   ask(making = false) {
     const now = this.#now();
     for (const [c, a] of this.#asks) if (now > a.until) this.#asks.delete(c);

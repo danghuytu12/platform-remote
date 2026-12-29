@@ -61,7 +61,18 @@ function showPairing() {
   $('pair').hidden = false;
   chooseLogin(true);
   offerFace(null);
-  askHow().catch(() => {});
+  keepAsking();
+}
+
+/** Mở lại trang lúc mạng chưa nối xong thì hỏi tới khi được, không thì trang không biết là vào được bằng Face ID. */
+let asking = false;
+async function keepAsking() {
+  if (asking || facing) return;
+  asking = true;
+  while (!$('pair').hidden) {
+    try { await askHow(); break; } catch { await wait(2000); }
+  }
+  asking = false;
 }
 
 /** Hỏi máy xem trang này vào bằng cách nào. */
@@ -69,7 +80,8 @@ async function askHow() {
   const l = await (await api('/api/login')).json();
   ofMachine = Boolean(l.machine);
   door = l.door ? { face: Boolean(l.face), go: l.go } : null;
-  chooseLogin(l.password || Boolean(door), l.locked);
+  const typing = !byPassword && Boolean($('code').value); // đang nhập mã dở thì đừng đổi sang cách khác
+  chooseLogin(!typing && (l.password || Boolean(door)), l.locked);
   offerFace(l.face);
 }
 
@@ -166,11 +178,12 @@ function offerFace(face) {
   riddle = hasFace && face ? { ...face, at: Date.now() } : null;
   $('face-in').hidden = !riddle;
   $('pair').classList.toggle('with-face', Boolean(riddle));
-  if (riddle && !document.hidden) faceIn(true);
+  if (riddle && !document.hidden && Date.now() - facedAt > 3000) faceIn(true); // vừa bấm Hủy thì đừng hỏi lại ngay
 }
 
 /** auto: trang tự hỏi. Safari có khi đòi phải chạm trước, khi đó im lặng và để nút lại. */
 let facing = false;
+let facedAt = 0;
 async function faceIn(auto) {
   if (facing) return;
   facing = true;
@@ -186,12 +199,15 @@ async function faceIn(auto) {
     else $('pair-error').textContent = 'Máy không nhận Face ID này. Dùng mã 8 số lấy tại máy, rồi bật lại ở Ra lệnh.';
   } catch {
     if (!auto && !paired) $('pair-error').textContent = 'Chưa vào được bằng Face ID. Thử lại, hoặc dùng mã 8 số.';
-  } finally { facing = false; }
+  } finally { facing = false; facedAt = Date.now(); }
 }
 $('face-in').onclick = () => faceIn(false);
 
 async function setFace(on) {
-  if (!on) return order('/api/face/set', { off: true });
+  if (!on) {
+    if (status.face.others && !confirm('Máy vẫn còn Face ID của điện thoại khác. Tắt ở đây thì lần sau điện thoại này phải vào bằng mã 8 số lấy tại máy. Vẫn tắt?')) return { ok: false, say: 'Chưa tắt, Face ID vẫn dùng được.' };
+    return order('/api/face/set', { off: true });
+  }
   const ask = await order('/api/face/set', { ask: true });
   if (!ask.ok) return ask;
   try {
@@ -1823,9 +1839,11 @@ document.addEventListener('visibilitychange', () => {
   if (paired && status?.ask && Date.now() - leftAt > 5 * 60_000) showPairing(); // cất hình cũ đi ngay, khỏi chờ máy trả lời
   frameAbort?.abort(); // kết nối cũ thường đã chết khi iPhone tạm dừng ứng dụng
   sound.run();
-  refresh();
+  wake();
 });
-addEventListener('online', refresh);
+/** Mở lại trang hoặc có mạng lại. Đang ở màn vào thì hỏi lại cách vào, vì Face ID có thể vừa được bật hay tắt ở máy khác. */
+function wake() { refresh(); if (!$('pair').hidden) keepAsking(); }
+addEventListener('online', wake);
 
 // --- Giữ iPhone sáng khi đang xem. Để đó quá lâu không chạm thì thôi, cho đỡ tốn pin ---
 

@@ -102,12 +102,15 @@ async function machine(run, { named = true, commands } = {}) {
   const { port } = server.address();
   const host = `${NAME}:${port}`;
   // servername: chứng chỉ được kiểm thật theo tên Tailscale
-  const call = (path, { body, page = 'mot', cookie, as = host } = {}) => new Promise((ok, no) => {
+  const call = (path, { body, page = 'mot', cookie, as = host, meanwhile } = {}) => new Promise((ok, no) => {
     const req = request({ host: '127.0.0.1', port, servername: NAME, path, method: body ? 'POST' : 'GET', ca: readFileSync(certs.caPath), headers: { host: as, 'x-page': page, ...(cookie && { cookie }), ...(body && { origin: `https://${as}` }) } }, (res) => {
       const got = [];
       res.on('data', (c) => got.push(c)).on('end', () => { let json = null; try { json = JSON.parse(Buffer.concat(got)); } catch { /* không phải JSON */ } ok({ status: res.statusCode, json, cookie: res.headers['set-cookie']?.[0].split(';')[0] }); });
     });
-    req.on('error', no).end(body && JSON.stringify(body));
+    req.on('error', no);
+    if (!meanwhile) return req.end(body && JSON.stringify(body));
+    req.write(' '); // máy đã nhận phần đầu, phần thân tới sau khi có chuyện khác xảy ra
+    setTimeout(() => meanwhile().then(() => req.end(JSON.stringify(body)), no), 100);
   });
   const at = { origin: `https://${host}` };
   const byPassword = (how) => call('/api/pair', { body: { password: 'OldTrafford 1910' }, ...how });
@@ -185,6 +188,26 @@ test('bật Face ID thì mọi trang khác phải qua cửa lại, kể cả đi
   assert.equal((await call('/api/devices', { body: { ask: false }, cookie: mine })).json.ok, false); // không tắt được cửa bằng nút cũ
   assert.equal((await call('/api/status', { cookie: mine, page: 'moi' })).status, 401);
   assert.equal((await byFace(p, { cookie: ipad, page: 'ipad' })).status, 200);
+}));
+
+test('yêu cầu mở từ trước khi có Face ID, gửi nốt mật khẩu sau thì cũng không lọt', () => machine(async ({ auth, call, byPassword, turnOn }) => {
+  const { cookie } = await byPassword();
+  const { cookie: ipad } = await byPassword({ page: 'ipad' });
+  const before = auth.deviceCount;
+  const late = await byPassword({ meanwhile: () => turnOn(phoneWithFace(), { cookie }) });
+  assert.deepEqual([late.status, late.cookie, auth.deviceCount], [403, undefined, before]);
+  await call('/api/face/set', { body: { off: true }, cookie });
+  await byPassword({ cookie: ipad, page: 'ipad' });
+  assert.equal((await call('/api/devices', { body: { ask: false }, cookie: ipad, page: 'ipad', meanwhile: () => turnOn(phoneWithFace(), { cookie }) })).json.ok, false);
+}));
+
+test('báo trước khi tắt Face ID mà máy còn Face ID của điện thoại khác', () => machine(async ({ auth, call, byPassword, turnOn }) => {
+  const { cookie } = await byPassword();
+  await turnOn(phoneWithFace(), { cookie });
+  assert.equal((await call('/api/status', { cookie })).json.face.others, undefined);
+  await turnOn(phoneWithFace(), { cookie: (await call('/api/pair', { body: { code: auth.startPairing().code }, page: 'ipad' })).cookie, page: 'ipad' });
+  const again = (await call('/api/pair', { body: { code: auth.startPairing().code }, cookie })).cookie;
+  assert.equal((await call('/api/status', { cookie: again })).json.face.others, true);
 }));
 
 test('mã 8 số lấy tại máy vẫn vào được, kể cả ở địa chỉ số, rồi bật được Face ID cho điện thoại đó', () => machine(async ({ auth, faces, call, numeric, byPassword, turnOn }) => {
