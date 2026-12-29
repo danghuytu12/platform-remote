@@ -32,7 +32,9 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Nút Khóa máy và ô mật khẩu mở khóa nằm ngay trên khung hình. Mở khóa từ iPhone có ở cả ba.
 - Windows mở khóa qua một dịch vụ riêng chạy quyền hệ thống (`windows/MoKhoa.cs`), bộ cài hỏi trước khi bật. Xem `kb/decisions/2026-12-28-mo-khoa-windows.md`.
 - Android: xem, chạm, gõ chữ, phím Quay lại, Màn chính, Gần đây.
-- Bốn bộ cài đều gói được. `npm test` đạt hết.
+- Bốn bộ cài đều gói được. `npm test` đạt hết trên Mac.
+- Chạy `npm test` trên Ubuntu thì trượt 4 bài, vì các bài đó viết theo Mac (hộp khóa tìm `box.py` ở chỗ chỉ có sau khi đóng gói, và đường mạng kiểu Mac).
+- Ubuntu 22.04 (GNOME 42) và từ 24.04 trở lên đều cài được. Tiện ích cho GNOME 42 do `scripts/tien-ich-cu.mjs` sinh ra lúc đóng gói, chỉ sửa mã ở `ubuntu/tien-ich`. GNOME 43 đến 45 bị bộ cài từ chối.
 
 ## Chưa thử trên máy thật
 
@@ -40,6 +42,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - iPhone tự điền mật khẩu bằng Face ID khi trang hỏi lại, và giữ iPhone sáng: mới thử trong trình duyệt trên máy tính.
 - Micro ở khung chat Claude trên iPhone thật: mới thử bằng bộ nghe giả.
 - iPhone thật với giao diện mới; bản mới trên Ubuntu.
+- Ubuntu 22.04: đã cài và chạy trọn bộ trong GNOME 42 ẩn (xem, bấm, gõ tiếng Việt, chép). Chưa thử khóa, mở khóa, nghe tiếng.
 - Trên Mac: bàn di, nghe tiếng, mở khóa, chuyển cửa sổ, bấm kèm phím giữ.
 - Toàn bộ phần Windows (gồm dịch vụ mở khóa, mới chỉ biên dịch được) và Android: viết mới, chưa chạy trên máy thật lần nào.
 - Chat mới mở tab trong VS Code: đã thử với VS Code thật trên Mac (gọi thẳng phần máy chủ, chưa bấm từ iPhone). Chưa thử trên Ubuntu, Windows, và lúc VS Code đang tắt hẳn.

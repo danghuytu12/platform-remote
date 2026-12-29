@@ -1,6 +1,6 @@
 // Phần riêng của Ubuntu mà kiểm được ngay trên Mac. Hộp khóa, chuột, gõ chữ phải thử trên Ubuntu thật.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -8,6 +8,7 @@ import { isTailscale } from '../server/certificate.mjs';
 import { Commands } from '../server/commands.mjs';
 import { parseMemInfo, parseStat } from '../server/machine.mjs';
 import { folders, ubuntu, words } from '../server/system.mjs';
+import { oldStyle } from '../scripts/tien-ich-cu.mjs';
 
 const APPS = [{ name: 'Firefox', path: '/a/firefox.desktop', id: 'firefox.desktop', pid: 7, used: 1 }, { name: 'Text Editor', path: '/a/te.desktop', id: 'te.desktop', used: 0 }, { name: 'Clocks', path: '/a/c.desktop', id: 'c.desktop' }];
 
@@ -80,4 +81,17 @@ test('thư mục theo tên tiếng Việt của Ubuntu', () => {
 
 test('trang chứng chỉ chỉ dành cho địa chỉ Tailscale', () => {
   assert.deepEqual(['100.64.0.1', '100.127.9.9', '100.128.0.1', '192.168.1.2', '10.0.0.1'].map(isTailscale), [true, true, false, false, false]);
+});
+
+test('tiện ích cho GNOME 42: nạp được kiểu cũ, và báo lỗi khi gặp dòng chưa biết đổi', () => {
+  const source = readFileSync(join(import.meta.dirname, '../ubuntu/tien-ich/extension.js'), 'utf8');
+  const seen = [];
+  const any = (path) => new Proxy({}, { get: (_t, k) => { seen.push(`${path}.${String(k)}`); return any(`${path}.${String(k)}`); } });
+  // Chạy như GNOME cũ: mã thường, có sẵn biến imports, rồi gọi init.
+  const extension = new Function('imports', `${oldStyle(source)}\nreturn init({ uuid: 'thu@local' });`)(any('imports'));
+  assert.equal(extension.uuid, 'thu@local');
+  assert.deepEqual([typeof extension.enable, typeof extension.disable], ['function', 'function']);
+  for (const p of ['imports.gi.Clutter', 'imports.ui.main', 'imports.ui.status.keyboard.getInputSourceManager']) assert.ok(seen.includes(p), p);
+  assert.throws(() => oldStyle(`import x from './khac.js';\n${source}`), /khac\.js/);
+  assert.throws(() => oldStyle('const a = 1;'), /lớp chính/);
 });

@@ -142,7 +142,7 @@ Cài Tailscale trên máy Mac, địa chỉ có dạng **https://100.x.x.x:8443*
 
 ## Thêm máy Ubuntu
 
-iPhone nối thẳng với máy Ubuntu, không đi qua máy Mac. Trên màn hình chính sẽ có thêm một biểu tượng **Máy Ubuntu**, cách dùng giống hệt máy Mac. Cần Ubuntu 24.04 trở lên, màn hình GNOME mặc định.
+iPhone nối thẳng với máy Ubuntu, không đi qua máy Mac. Trên màn hình chính sẽ có thêm một biểu tượng **Máy Ubuntu**, cách dùng giống hệt máy Mac. Cần Ubuntu 22.04, hoặc từ 24.04 trở lên, màn hình GNOME mặc định.
 
 **Trên máy Ubuntu**
 

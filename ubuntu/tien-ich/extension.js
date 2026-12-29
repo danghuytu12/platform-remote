@@ -49,7 +49,8 @@ class Bridge {
     // Vừa mở file hay trang web theo lệnh thì đưa cửa sổ đó lên trên. Bình thường Ubuntu chỉ hiện thông báo "đã sẵn sàng".
     this.raiseUntil = 0;
     this.raise = ['window-demands-attention', 'window-marked-urgent'].map((s) => global.display.connect(s, (_d, w) => { if (now() < this.raiseUntil) Main.activateWindow(w); }));
-    this.watch = Main.inputMethod.connect('surrounding-text-set', () => { this.changed = now(); });
+    // GNOME 42 chưa có tín hiệu này. Không có thì settle() chờ một khoảng cố định.
+    try { this.watch = Main.inputMethod.connect('surrounding-text-set', () => { this.changed = now(); }); } catch { this.watch = 0; }
   }
 
   // --- Đang làm gì ---
@@ -301,7 +302,7 @@ class Bridge {
   }
 
   destroy() {
-    Main.inputMethod.disconnect(this.watch);
+    if (this.watch) Main.inputMethod.disconnect(this.watch);
     this.raise.forEach((id) => global.display.disconnect(id));
     this.release();
     this.follow(false);

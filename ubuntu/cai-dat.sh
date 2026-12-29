@@ -49,7 +49,11 @@ fi
 
 command -v gnome-shell >/dev/null || stop "Máy này không dùng màn hình GNOME của Ubuntu nên chưa cài được."
 GNOME=$(gnome-shell --version | grep -oE '[0-9]+' | head -1)
-[ "$GNOME" -ge 46 ] || stop "Máy đang dùng GNOME $GNOME. Cần Ubuntu 24.04 trở lên. Nhắn lại số này để được hỗ trợ."
+case "$GNOME" in
+  42) TIENICH=tien-ich-42 ;; # Ubuntu 22.04
+  *) TIENICH=tien-ich
+     [ "$GNOME" -ge 46 ] || stop "Máy đang dùng GNOME $GNOME. Cần Ubuntu 22.04, hoặc từ 24.04 trở lên. Nhắn lại số này để được hỗ trợ." ;;
+esac
 case "$(uname -m)" in
   x86_64) ARCH=x64 SUM=$NODE_X64 ;;
   aarch64) ARCH=arm64 SUM=$NODE_ARM ;;
@@ -82,7 +86,8 @@ mkdir "$TMP/goi"
 sed '1,/^__GOI__$/d' "${BASH_SOURCE[0]}" | base64 -d | tar xzf - -C "$TMP/goi"
 systemctl --user stop dieu-khien.service 2>/dev/null || true
 rm -rf "$BASE/app" "$EXT"
-mv "$TMP/goi/tien-ich" "$EXT"
+mv "$TMP/goi/$TIENICH" "$EXT"
+rm -rf "$TMP/goi/tien-ich" "$TMP/goi/tien-ich-42"
 mv "$TMP/goi" "$BASE/app"
 chmod +x "$BASE/app/"*.py
 cp "${BASH_SOURCE[0]}" "$BASE/cai-dat.sh"
