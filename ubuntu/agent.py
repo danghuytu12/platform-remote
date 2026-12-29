@@ -255,7 +255,7 @@ class Agent:
             c = m['code']
             self.dialog('--info', f'Mã ghép: {c[:4]} {c[4:]}', f'Trên iPhone, mở {self.url} rồi nhập mã này. Mã dùng một lần và hết hạn sau 5 phút.')
         elif t == 'revoked':
-            self.dialog('--info', 'Đã gỡ mọi iPhone', 'Mật khẩu cũng đã xóa. Muốn dùng lại thì ghép từ đầu.')
+            self.dialog('--info', 'Đã gỡ mọi iPhone', 'Muốn dùng lại thì nhập mật khẩu máy trên iPhone.')
         else:
             if 'display' in m:
                 d = self.displays.get(m.pop('display'))
@@ -296,7 +296,7 @@ class Agent:
         if what == 'pair':
             self.server.json({'t': 'pair'})
         elif what == 'revoke':
-            self.dialog('--question', 'Gỡ mọi iPhone?', 'Các iPhone đã ghép sẽ không vào được nữa.', lambda: self.server.json({'t': 'revoke'}))
+            self.dialog('--question', 'Gỡ mọi iPhone?', 'Các iPhone đã vào sẽ bị đăng xuất. Nếu mất điện thoại, hãy đổi luôn mật khẩu máy.', lambda: self.server.json({'t': 'revoke'}))
         elif what == 'restart':
             self.server.proc.terminate()
 

@@ -1,12 +1,13 @@
 // Phần riêng của Ubuntu mà kiểm được ngay trên Mac. Hộp khóa, chuột, gõ chữ phải thử trên Ubuntu thật.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { isTailscale } from '../server/certificate.mjs';
 import { Commands } from '../server/commands.mjs';
 import { parseMemInfo, parseStat } from '../server/machine.mjs';
+import { MachineGate } from '../server/password.mjs';
 import { folders, ubuntu, words } from '../server/system.mjs';
 import { oldStyle } from '../scripts/tien-ich-cu.mjs';
 
@@ -94,4 +95,21 @@ test('tiện ích cho GNOME 42: nạp được kiểu cũ, và báo lỗi khi g�
   for (const p of ['imports.gi.Clutter', 'imports.ui.main', 'imports.ui.status.keyboard.getInputSourceManager']) assert.ok(seen.includes(p), p);
   assert.throws(() => oldStyle(`import x from './khac.js';\n${source}`), /khac\.js/);
   assert.throws(() => oldStyle('const a = 1;'), /lớp chính/);
+});
+
+test('vào bằng mật khẩu máy: hệ thống nói đúng mới cho vào, chặn dò, không kiểm được thì không cho', async () => {
+  const program = join(mkdtempSync(join(tmpdir(), 'dkm-')), 'kiem');
+  writeFileSync(program, '#!/bin/sh\n[ $# = 0 ] && [ "$(cat)" = "Mật khẩu máy 1" ]\n');
+  chmodSync(program, 0o755);
+  let now = 0;
+  const gate = new MachineGate(program, () => now);
+  assert.equal(gate.isSet, true);
+  assert.equal((await gate.check('Mật khẩu máy 1')).ok, true);
+  for (const bad of ['', 'sai', undefined]) assert.equal((await gate.check(bad)).ok, false);
+  for (let i = 0; i < 4; i++) await gate.check('sai');
+  assert.deepEqual(await gate.check('Mật khẩu máy 1'), { ok: false, wait: 60 });
+  now = 61_000;
+  assert.equal((await gate.check('Mật khẩu máy 1')).ok, true);
+  assert.equal((await new MachineGate('/khong-co').check('Mật khẩu máy 1')).ok, false);
+  await assert.rejects(gate.change('moi'));
 });

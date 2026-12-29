@@ -1,4 +1,5 @@
 // Mật khẩu cố định. Trên đĩa chỉ có bản băm scrypt kèm muối ngẫu nhiên.
+import { spawn } from 'node:child_process';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -46,17 +47,43 @@ export class PasswordGate {
 
   get isSet() { return this.#read() !== null; }
 
+  async matches(pw) {
+    const saved = this.#read();
+    return Boolean(saved) && timingSafeEqual(await derive(pw, Buffer.from(saved.salt, 'hex')), Buffer.from(saved.hash, 'hex'));
+  }
+
   /** { ok } hoặc { ok: false, wait: số giây phải chờ }. Sai quá 5 lần: chờ 1 phút, rồi gấp đôi, tối đa 1 giờ. */
   async check(pw) {
     const now = this.#now();
     if (now < this.#until) return { ok: false, wait: Math.ceil((this.#until - now) / 1000) };
-    const saved = this.#read();
-    if (!saved || typeof pw !== 'string' || pw.length > 200) return { ok: false, wait: 0 };
+    if (!this.isSet || typeof pw !== 'string' || pw.length > 200) return { ok: false, wait: 0 };
     // Tính là sai trước khi kiểm, để gửi nhiều lần cùng lúc cũng không lách được.
     this.#wrong += 1;
     if (this.#wrong >= FREE_TRIES) this.#until = now + Math.min(3600, 60 * 2 ** (this.#wrong - FREE_TRIES)) * 1000;
-    const ok = timingSafeEqual(await derive(pw, Buffer.from(saved.salt, 'hex')), Buffer.from(saved.hash, 'hex'));
+    const ok = await this.matches(pw);
     if (ok) { this.#wrong = 0; this.#until = 0; return { ok }; }
     return { ok, wait: Math.max(0, Math.ceil((this.#until - this.#now()) / 1000)) };
+  }
+}
+
+/** Dùng luôn mật khẩu đăng nhập máy, do hệ thống kiểm. Không lưu gì, và vẫn chặn dò như trên. */
+export class MachineGate extends PasswordGate {
+  #program;
+  constructor(program, now) { super('', now); this.#program = program; }
+
+  get machine() { return true; }
+  get isSet() { return true; }
+  async change() { throw new Error('Mật khẩu máy phải đổi tại máy.'); }
+
+  /** Đưa mật khẩu qua stdin để không lộ trong danh sách tiến trình. Không kiểm được thì coi như sai. */
+  matches(pw) {
+    if (!pw) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const child = spawn(this.#program, [], { stdio: ['pipe', 'ignore', 'inherit'], timeout: 20_000 });
+      child.on('error', (err) => { console.error('Không kiểm được mật khẩu máy:', err.message); resolve(false); });
+      child.on('close', (code) => resolve(code === 0));
+      child.stdin.on('error', () => {}); // chương trình thoát sớm
+      child.stdin.end(pw);
+    });
   }
 }

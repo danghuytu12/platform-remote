@@ -5,7 +5,7 @@ import { createApp } from './app.mjs';
 import { Auth } from './auth.mjs';
 import { Chats } from './chats.mjs';
 import { machineStats, setBusy } from './machine.mjs';
-import { PasswordGate, clearPassword } from './password.mjs';
+import { MachineGate, PasswordGate, clearPassword } from './password.mjs';
 import { Commands, loginPath } from './commands.mjs';
 import { Push } from './push.mjs';
 import { Shortcuts } from './store.mjs';
@@ -42,7 +42,7 @@ const chats = new Chats({ dir: dataDir, path: loginPath, notify: (title, body) =
 const followCursor = OS === 'mac' ? cursorTool(tools, (msg) => app.onMac(msg)) : () => {};
 const app = createApp({
   chats, os: OS,
-  auth, password: new PasswordGate(dataDir), typing, commands, transfer, push, shortcuts: new Shortcuts(dataDir), send, machineStats,
+  auth, password: OS === 'ubuntu' ? new MachineGate(join(import.meta.dirname, '../mat-khau.py')) : new PasswordGate(dataDir), typing, commands, transfer, push, shortcuts: new Shortcuts(dataDir), send, machineStats,
   publicDir: join(import.meta.dirname, '../public'),
   onClients: (viewing) => { send({ t: 'viewing', on: viewing }); followCursor(viewing); },
 });

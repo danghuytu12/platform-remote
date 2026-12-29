@@ -147,7 +147,7 @@ iPhone nối thẳng với máy Ubuntu, không đi qua máy Mac. Trên màn hìn
 **Trên máy Ubuntu**
 
 1. Lấy bộ cài. File nằm ở `build/cai-ubuntu.sh` trên máy Mac (chưa có thì chạy `npm run goi-ubuntu`), chép sang bằng USB, Zalo hay cách nào cũng được.
-2. Mở Terminal ở chỗ để file, chạy `bash cai-ubuntu.sh`. Máy hỏi gì thì trả lời: mật khẩu máy, mật khẩu mới để vào từ iPhone, đăng nhập Tailscale cùng tài khoản với iPhone, có cài Claude không.
+2. Mở Terminal ở chỗ để file, chạy `bash cai-ubuntu.sh`. Máy hỏi gì thì trả lời: mật khẩu máy, đăng nhập Tailscale cùng tài khoản với iPhone, có cài Claude không.
 3. **Đăng xuất Ubuntu rồi đăng nhập lại** một lần.
 
 **Trên iPhone** (đang bật Tailscale)
@@ -160,7 +160,8 @@ Khác với máy Mac:
 - Trong Terminal, nút Chép lấy phần đang bôi đen, không lỡ dừng lệnh đang chạy.
 - Ô chữ của vài ứng dụng cũ không nhận chữ trực tiếp thì máy dán hộ, xong trả lại chữ bạn đang chép (nếu đang chép ảnh thì phải chép lại).
 - Biểu tượng điện thoại ở thanh trên cùng: ghép điện thoại mới, gỡ mọi điện thoại, khởi động lại. Khi iPhone đang xem, Ubuntu hiện thêm dấu đang chia sẻ màn hình.
-- Lệnh trong Terminal của Ubuntu: `dieu-khien mat-khau` (đổi mật khẩu), `khoi-dong-lai`, `bat-lai` (khi iPhone nhắc), `nhat-ky`, `go-bo` (gỡ hết). Cập nhật thì chạy lại bộ cài mới, mật khẩu và iPhone đã ghép vẫn giữ.
+- Lệnh trong Terminal của Ubuntu: `dieu-khien khoi-dong-lai`, `bat-lai` (khi iPhone nhắc), `nhat-ky`, `go-bo` (gỡ hết). Cập nhật thì chạy lại bộ cài mới, iPhone đã ghép vẫn giữ.
+- Vào từ iPhone bằng chính mật khẩu đăng nhập Ubuntu, không đặt mật khẩu riêng. Đổi mật khẩu Ubuntu thì dùng mật khẩu mới. Mất điện thoại thì vừa gỡ điện thoại, vừa đổi mật khẩu Ubuntu.
 
 **Nếu máy Ubuntu đang dùng bản cũ (platform-remote):** hai bản dùng cổng khác nhau nên chạy song song được. Khi bản mới đã chạy tốt, vào thư mục bản cũ chạy `./server.py bo-tu-chay`, rồi đổi đường dẫn `claude process wrapper` trong VS Code sang đường dẫn mới ở mục Chat Claude Code. Làm xong hai việc đó mới xóa thư mục cũ.
 

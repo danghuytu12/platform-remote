@@ -57,7 +57,7 @@ function showPairing() {
   for (const d of document.querySelectorAll('dialog[open]')) d.close(); // hộp đang mở nằm đè lên trang đăng nhập
   $('pair').hidden = false;
   chooseLogin(true);
-  api('/api/login').then((r) => r.json()).then((l) => chooseLogin(l.password, l.locked)).catch(() => {});
+  api('/api/login').then((r) => r.json()).then((l) => { ofMachine = Boolean(l.machine); chooseLogin(l.password, l.locked); }).catch(() => {});
 }
 
 function showDesk() {
@@ -77,6 +77,7 @@ $('code').addEventListener('input', (e) => {
 });
 
 let byPassword = true;
+let ofMachine = false; // vào bằng chính mật khẩu đăng nhập máy, không có mật khẩu riêng
 let again = false; // điện thoại này vào rồi, chỉ bị hỏi lại vì rời trang lâu
 function chooseLogin(password, locked = again) {
   byPassword = password;
@@ -86,7 +87,7 @@ function chooseLogin(password, locked = again) {
   $('pair-error').textContent = '';
   $('pair-help').textContent = password && again
     ? 'Bạn rời trang hơi lâu nên cần nhập lại mật khẩu. Chạm vào ô, chọn mật khẩu đã lưu, iPhone sẽ hỏi Face ID rồi điền giúp.'
-    : password ? 'Nhập mật khẩu bạn đã đặt trên máy Mac.'
+    : password ? (ofMachine ? 'Nhập mật khẩu đăng nhập máy Mac.' : 'Nhập mật khẩu bạn đã đặt trên máy Mac.')
     : 'Trên máy Mac, bấm biểu tượng điện thoại ở thanh menu, chọn Ghép điện thoại mới, rồi nhập mã vào đây.';
   $('pair-other').textContent = password ? 'Dùng mã 8 số' : 'Dùng mật khẩu';
 }
@@ -1021,6 +1022,7 @@ async function openFolder(path) {
 function drawGuard() {
   const can = Boolean(status?.can?.guard);
   $('guard').hidden = $('guard-hint').hidden = !can;
+  $('password-row').hidden = status?.can?.change === false;
   if (!can) return;
   fill($('guard'), [status.ask], () => [
     el('div', { className: 'row' }, el('span', { textContent: 'Điện thoại đã đăng nhập' }),

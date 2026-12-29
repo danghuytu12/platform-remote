@@ -36,6 +36,8 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Chạy `npm test` trên Ubuntu thì trượt 4 bài, vì các bài đó viết theo Mac (hộp khóa tìm `box.py` ở chỗ chỉ có sau khi đóng gói, và đường mạng kiểu Mac).
 - Ubuntu 22.04 (GNOME 42) và từ 24.04 trở lên đều cài được. Tiện ích cho GNOME 42 do `scripts/tien-ich-cu.mjs` sinh ra lúc đóng gói, chỉ sửa mã ở `ubuntu/tien-ich`. GNOME 43 đến 45 bị bộ cài từ chối.
 
+- Ubuntu: iPhone vào bằng mật khẩu đăng nhập máy (`ubuntu/mat-khau.py`), không có mật khẩu riêng. Mac và Windows vẫn đặt riêng. Xem `kb/decisions/2026-12-29-vao-bang-mat-khau-may.md`.
+
 ## Chưa thử trên máy thật
 
 - Chuột to màu đỏ, đổi màn kéo chuột theo, chạm như điện thoại cảm ứng: đã thử với máy giả hai màn hình, chưa thử từ iPhone thật.
