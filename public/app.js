@@ -37,11 +37,14 @@ let lastOk = Date.now();
 
 // --- Gọi máy Mac ---
 
+/** Tên của lần mở trang này, chỉ nằm trong bộ nhớ. Tải lại trang là tên khác, nên máy đòi mật khẩu lại. */
+const PAGE = { 'X-Page': crypto.randomUUID() };
+
 async function api(path, { body, signal, timeout = 10_000 } = {}) {
   const limit = AbortSignal.timeout(timeout);
   const res = await fetch(path, {
     method: body ? 'POST' : 'GET',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: { ...PAGE, ...(body && { 'Content-Type': 'application/json' }) },
     body: body && JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, limit]) : limit,
   });
@@ -78,7 +81,7 @@ $('code').addEventListener('input', (e) => {
 
 let byPassword = true;
 let ofMachine = false; // vào bằng chính mật khẩu đăng nhập máy, không có mật khẩu riêng
-let again = false; // điện thoại này vào rồi, chỉ bị hỏi lại vì rời trang lâu
+let again = false; // điện thoại này vào rồi, chỉ bị hỏi lại vì mới mở trang, rời trang lâu hoặc máy vừa khóa
 function chooseLogin(password, locked = again) {
   byPassword = password;
   again = Boolean(locked);
@@ -86,7 +89,7 @@ function chooseLogin(password, locked = again) {
   $('by-code').hidden = password;
   $('pair-error').textContent = '';
   $('pair-help').textContent = password && again
-    ? 'Bạn rời trang hơi lâu nên cần nhập lại mật khẩu. Chạm vào ô, chọn mật khẩu đã lưu, iPhone sẽ hỏi Face ID rồi điền giúp.'
+    ? `Nhập lại ${ofMachine ? 'mật khẩu đăng nhập máy Mac' : 'mật khẩu vào máy Mac'} để tiếp tục. Đã lưu mật khẩu trong iPhone thì chạm vào ô, chọn nó là iPhone hỏi Face ID rồi điền giúp.`
     : password ? (ofMachine ? 'Nhập mật khẩu đăng nhập máy Mac.' : 'Nhập mật khẩu bạn đã đặt trên máy Mac.')
     : 'Trên máy Mac, bấm biểu tượng điện thoại ở thanh menu, chọn Ghép điện thoại mới, rồi nhập mã vào đây.';
   $('pair-other').textContent = password ? 'Dùng mã 8 số' : 'Dùng mật khẩu';
@@ -971,6 +974,7 @@ function upload(file) {
     const x = new XMLHttpRequest(); // fetch không cho biết đã gửi được bao nhiêu
     const fail = () => { note.textContent = 'Chưa gửi được. Giữ trang mở rồi gửi lại nhé.'; done(false); };
     x.open('POST', `/api/upload?name=${encodeURIComponent(file.name)}`);
+    x.setRequestHeader('X-Page', PAGE['X-Page']);
     x.upload.onprogress = (e) => { note.textContent = `Đang gửi ${Math.floor((100 * e.loaded) / Math.max(1, e.total))}%`; };
     x.onerror = fail;
     x.onload = () => {
@@ -1028,7 +1032,7 @@ function drawGuard() {
   fill($('guard'), [status.ask], () => [
     el('div', { className: 'row' }, el('span', { textContent: 'Điện thoại đã đăng nhập' }),
       el('span', { className: 'actions' }, el('button', { type: 'button', textContent: 'Xem', onclick: openDevices }))),
-    toggle('Hỏi lại khi mở trang', status.ask, (ask) => order('/api/devices', { ask })),
+    toggle('Hỏi mật khẩu khi mở trang', status.ask, (ask) => order('/api/devices', { ask })),
   ]);
 }
 
@@ -1684,7 +1688,7 @@ $('listen').append(toggle('Nghe tiếng máy trên iPhone', false, (on) => sound
 
 // --- Mỗi hệ máy có vài thứ khác nhau: thứ gì máy đang nối không làm được thì ẩn nút đi ---
 
-const chat = createChat({ api, el, toast, recall, remember, bare, toggleVoice, endVoice });
+const chat = createChat({ api, page: PAGE, el, toast, recall, remember, bare, toggleVoice, endVoice });
 $('tab-claude').onclick = () => { openPanel(null); showCommand(false); chat.show(true); };
 
 /** Bấm thông báo của một chat thì tới thẳng chat đó. Chưa đăng nhập thì chờ đăng nhập xong. */

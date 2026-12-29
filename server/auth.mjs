@@ -6,14 +6,16 @@ import { join } from 'node:path';
 
 const CODE_TTL_MS = 5 * 60_000;
 const MAX_WRONG = 5;
-export const ASK_AFTER_MS = 5 * 60_000; // rời trang quá chừng này thì hỏi lại mật khẩu, với điện thoại đã bật
+export const ASK_AFTER_MS = 5 * 60_000; // rời trang quá chừng này thì hỏi lại mật khẩu, trừ điện thoại đã tắt phần này
 const SEEN_EVERY_MS = 10 * 60_000;           // ghi lần dùng cuối xuống đĩa thưa thôi
 const hash = (s) => createHash('sha256').update(s).digest();
 const shortId = (d) => hash(`ten ${d.hash}`).toString('hex').slice(0, 12);
 
 export class Auth {
   #file; #devices = []; #pairing = null; #now;
-  #used = new Map(); // bản băm -> lần dùng cuối. Chỉ nằm trong bộ nhớ: mở lại ứng dụng thì hỏi lại
+  // Trang đang mở (điện thoại + tên trang) -> lần dùng cuối. Mỗi lần mở trang là một tên mới nên phải nhập mật khẩu.
+  // Chỉ nằm trong bộ nhớ: mở lại ứng dụng thì hỏi lại.
+  #used = new Map();
 
   constructor(dataDir, now = Date.now) {
     this.#now = now;
@@ -35,7 +37,7 @@ export class Auth {
   }
 
   /** Trả về khóa để vào, hoặc null nếu mã sai, hết hạn hay đã dùng. */
-  pair(code, name, token) {
+  pair(code, name, token, page) {
     const p = this.#pairing;
     if (!p) return null;
     if (this.#now() > p.expires) { this.#pairing = null; return null; }
@@ -44,15 +46,15 @@ export class Auth {
       return null;
     }
     this.#pairing = null;
-    return this.welcome(name, token);
+    return this.welcome(name, token, page);
   }
 
   /** Đã nhập đúng mật khẩu hoặc mã: điện thoại cũ thì mở lại cho nó, điện thoại lạ thì thêm mới. */
-  welcome(name, token) {
-    const d = this.#find(token);
-    if (!d) return this.addDevice(name);
-    this.#used.set(d.hash, this.#now());
-    return token;
+  welcome(name, token, page) {
+    const mine = this.#find(token) ? token : this.addDevice(name);
+    for (const [k, t] of this.#used) if (this.#now() - t > ASK_AFTER_MS) this.#used.delete(k);
+    this.#used.set(this.#key(this.#find(mine), page), this.#now());
+    return mine;
   }
 
   addDevice(name) {
@@ -74,16 +76,24 @@ export class Auth {
 
   verify(token) { return Boolean(this.#find(token)); }
 
-  #isLocked(d) { return Boolean(d.ask) && !(this.#now() - this.#used.get(d.hash) <= ASK_AFTER_MS); }
-  isLocked(token) { const d = this.#find(token); return Boolean(d) && this.#isLocked(d); }
+  #key(d, page = '') { return `${d.hash} ${page}`; }
+  #isLocked(d, page) { return d.ask !== false && !(this.#now() - this.#used.get(this.#key(d, page)) <= ASK_AFTER_MS); }
+  isLocked(token, page) { const d = this.#find(token); return Boolean(d) && this.#isLocked(d, page); }
 
-  /** Mỗi yêu cầu đều qua đây: 'ok', 'locked' nếu phải nhập lại mật khẩu, null nếu là điện thoại lạ. */
-  enter(token) {
+  /** Máy vừa khóa: trang nào đang mở cũng phải nhập lại mật khẩu. */
+  lockAll() { this.#used.clear(); }
+
+  /**
+   * Mỗi yêu cầu đều qua đây: 'ok', 'locked' nếu phải nhập lại mật khẩu, null nếu là điện thoại lạ.
+   * canAsk cho biết máy có mật khẩu để hỏi không. Không có mà vẫn hỏi thì không ai vào lại được.
+   */
+  enter(token, page, canAsk = () => true) {
     const d = this.#find(token);
     if (!d) return null;
-    if (this.#isLocked(d)) return 'locked';
+    if (this.#isLocked(d, page) && canAsk()) return 'locked';
     const now = this.#now();
-    this.#used.set(d.hash, now);
+    const key = this.#key(d, page);
+    if (this.#used.has(key)) this.#used.set(key, now);
     if (!(now - Date.parse(d.seen) < SEEN_EVERY_MS)) {
       d.seen = new Date(now).toISOString();
       try { this.#save(); } catch (err) { console.error(new Date().toISOString(), 'Không ghi được lần dùng cuối:', err.message); }
@@ -91,11 +101,11 @@ export class Auth {
     return 'ok';
   }
 
-  asks(token) { return Boolean(this.#find(token)?.ask); }
-  setAsk(token, on) {
+  asks(token) { const d = this.#find(token); return Boolean(d) && d.ask !== false; }
+  setAsk(token, on, page) {
     const d = this.#find(token);
     d.ask = on;
-    this.#used.set(d.hash, this.#now());
+    this.#used.set(this.#key(d, page), this.#now());
     this.#save();
   }
 
@@ -110,7 +120,7 @@ export class Auth {
     const d = this.#devices.find((x) => shortId(x) === id);
     if (!d || d === this.#find(token)) return false;
     this.#devices = this.#devices.filter((x) => x !== d);
-    this.#used.delete(d.hash);
+    for (const k of this.#used.keys()) if (k.startsWith(`${d.hash} `)) this.#used.delete(k);
     this.#save();
     return true;
   }

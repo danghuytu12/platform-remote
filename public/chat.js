@@ -8,7 +8,7 @@ const FIX = {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function createChat({ api, el, toast, recall, remember, bare, toggleVoice, endVoice }) {
+export function createChat({ api, page, el, toast, recall, remember, bare, toggleVoice, endVoice }) {
   let id = null;          // chat đang xem, null là chat mới
   let last = null;        // lần đọc gần nhất
   let ctl = null;         // đang theo dõi danh sách hoặc một chat
@@ -392,7 +392,7 @@ export function createChat({ api, el, toast, recall, remember, bare, toggleVoice
       drawTray();
       try {
         if (f.size > 25 * 1024 * 1024) throw Object.assign(new Error('quá 25 MB'), { told: true });
-        const res = await fetch(`/api/chat/file?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
+        const res = await fetch(`/api/chat/file?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: page, body: f });
         const got = await res.json();
         if (!res.ok) throw Object.assign(new Error(got.say ?? 'chưa gửi được'), { told: true });
         d.saved = got.name;

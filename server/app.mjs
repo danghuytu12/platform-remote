@@ -86,6 +86,7 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     if (msg.perms.screen !== mac?.perms.screen || msg.perms.control !== mac?.perms.control) {
       console.error(new Date().toISOString(), `Quyền: xem màn hình ${msg.perms.screen ? 'có' : 'chưa'}, điều khiển ${msg.perms.control ? 'có' : 'chưa'}`);
     }
+    if (msg.locked && !mac?.locked) auth.lockAll();
     mac = msg;
     const f = msg.locked ? { name: null, title: null } : msg.front;
     if (!f) return;
@@ -276,27 +277,28 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     if (req.method === 'POST' && req.headers.origin !== `https://${req.headers.host}`) return reply(res, 403, { error: 'bad_origin' });
 
     const token = tokenOf(req);
+    const page = String(req.headers['x-page'] ?? '').slice(0, 64); // mỗi lần mở trang là một tên mới, do trang tự đặt
     if (req.method === 'POST' && path === '/api/pair') {
       const body = await readJson(req);
       if (typeof body?.password === 'string') {
         const { ok, wait } = await password.check(body.password);
         if (!ok) return reply(res, wait ? 429 : 403, { error: wait ? 'wait' : 'bad_password', wait });
-        return reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(auth.welcome(body.name, token)) });
+        return reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(auth.welcome(body.name, token, page)) });
       }
-      const got = auth.pair(body?.code ?? '', body?.name, token);
+      const got = auth.pair(body?.code ?? '', body?.name, token, page);
       return got ? reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(got) }) : reply(res, 403, { error: 'bad_code' });
     }
 
-    if (req.method === 'GET' && path === '/api/login') return reply(res, 200, { password: password.isSet, ...(password.machine && { machine: true }), ...(auth.isLocked(token) && { locked: true }) });
+    if (req.method === 'GET' && path === '/api/login') return reply(res, 200, { password: password.isSet, ...(password.machine && { machine: true }), ...(auth.isLocked(token, page) && password.isSet && { locked: true }) });
 
-    const entry = auth.enter(token);
+    const entry = auth.enter(token, page, () => password.isSet);
     if (entry !== 'ok') return reply(res, 401, { error: entry ?? 'not_paired' });
     lastSeen = Date.now();
 
     if (req.method === 'GET' && path === '/api/frame') return serveFrame(req, res, url);
     if (req.method === 'GET' && path === '/api/sound') return serveSound(res, url);
     if (req.method === 'GET' && path === '/api/status') {
-      return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound), guard: true, change: !password.machine }, ask: auth.asks(token), machine: await machineStats(), now: Date.now() },
+      return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound), guard: true, change: !password.machine }, ask: password.isSet && auth.asks(token), machine: await machineStats(), now: Date.now() },
         { 'Set-Cookie': cookieFor(token) });
     }
     if (req.method === 'POST' && path === '/api/password') {
@@ -318,7 +320,7 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
         const body = await readJson(req);
         if (typeof body?.ask === 'boolean') {
           if (body.ask && !password.isSet) return reply(res, 200, { ok: false, say: 'Máy này chưa có mật khẩu. Đặt mật khẩu tại máy trước rồi bật lại.' });
-          auth.setAsk(token, body.ask);
+          auth.setAsk(token, body.ask, page);
         } else if (typeof body?.remove === 'string' && auth.remove(body.remove, token)) push?.removeOf(body.remove);
         else return reply(res, 400, { error: 'bad_device' });
       }
