@@ -108,6 +108,9 @@ export class Commands {
     return this.#favorites.paths.length ? this.#favorites.paths : apps.filter((a) => a.pid).map((a) => a.path);
   }
 
+  /** Claude đang làm dở một việc ở Ra lệnh. */
+  get working() { return this.#working; }
+
   async #wifiPort() { return (this.#wifi ??= await this.#sys.wifiPort()); }
 
   async state() {

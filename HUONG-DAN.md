@@ -127,6 +127,7 @@ Khi **Điều khiển** đang bật, hình dùng như màn hình cảm ứng:
 
 - Máy có từ hai màn hình thì ở cuối trang có nút **Chuyển cửa sổ sang màn kia**: đưa cửa sổ đang dùng sang màn kế tiếp, hình trên iPhone đi theo. Trên Mac, cửa sổ đang toàn màn hình thì không dời được.
 - **Khóa máy** ở góc trái dưới khung hình, chạm hai lần để khóa, không cần bật Điều khiển. Đang phóng to thì nút ẩn đi. Khi máy khóa, giữa khung hình trên iPhone hiện ô **Mật khẩu máy**: nhập rồi bấm **Mở khóa**. Màn hình tại chỗ cũng mở theo, nên người ngồi đó nhìn thấy. Trên Windows phải đồng ý bật phần này lúc cài.
+- Máy đang khóa mà bấm **Điều khiển**, **Gõ chữ** hay **Đổi màn** thì iPhone đưa tới ô mật khẩu máy. Mở khóa từ iPhone rồi rời trang quá 2 phút thì máy tự khóa lại, kể cả khi có người đang ngồi ở bàn. Mở khóa tại bàn thì không tự khóa.
 - Máy vừa khởi động lại mà chưa ai đăng nhập thì vẫn phải đăng nhập tại máy.
 
 ## Dùng khi ra ngoài

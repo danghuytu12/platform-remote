@@ -33,6 +33,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Chat mới từ điện thoại tự mở tab trong VS Code rồi gửi vào đó, khi máy đã bật dùng chung. Không mở được thì Claude chạy riêng và điện thoại báo.
 - Chat mới từ điện thoại chọn sẵn Opus 5.6, Rất cao, Toàn quyền (nếu máy đã cho phép trong VS Code), tự chạy tiếp. Đặt ở `FIRST` trong `server/chats.mjs`.
 - Nút Khóa máy và ô mật khẩu mở khóa nằm ngay trên khung hình. Mở khóa từ iPhone có ở cả ba.
+- Máy khóa mà bấm Điều khiển, Gõ chữ, Đổi màn thì tới ô mở khóa. Mở từ iPhone rồi rời đi 2 phút thì tự khóa lại. Xem `kb/decisions/2026-12-29-tu-khoa-lai.md`.
 - Ubuntu mở khóa bằng `ubuntu/mat-khau.py mo-khoa`: hệ thống kiểm mật khẩu rồi `loginctl unlock-session`, không gõ vào màn hình khóa.
 - Windows mở khóa qua một dịch vụ riêng chạy quyền hệ thống (`windows/MoKhoa.cs`), bộ cài hỏi trước khi bật. Xem `kb/decisions/2026-12-28-mo-khoa-windows.md`.
 - Android: xem, chạm, gõ chữ, phím Quay lại, Màn chính, Gần đây.
@@ -47,6 +48,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Khung xin phép và bấm thông báo tới thẳng chat: đã thử với Claude Code thật và trình duyệt cỡ iPhone, chưa thử từ iPhone thật.
 - Chuột to màu đỏ, đổi màn kéo chuột theo, chạm như điện thoại cảm ứng: đã thử với máy giả hai màn hình, chưa thử từ iPhone thật.
 - Hỏi mật khẩu khi mở trang và khi máy khóa, iPhone tự điền bằng Face ID, giữ iPhone sáng: mới thử trong trình duyệt trên máy tính.
+- Tự khóa lại sau khi mở khóa từ iPhone: mới thử với máy giả, chưa thử trên máy thật.
 - Micro ở khung chat Claude trên iPhone thật: mới thử bằng bộ nghe giả.
 - iPhone thật với giao diện mới; bản mới trên Ubuntu.
 - Ubuntu 22.04: đã chạy từng tính năng của Mac trong GNOME 42 ẩn. Chưa thử trên màn hình thật: mở khóa bằng mật khẩu thật, tắt màn hình, Claude.

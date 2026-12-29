@@ -526,7 +526,17 @@ function setControl(on) {
   if (!on) openPanel(null);
   else if (!recall('guide-seen')) showGuide();
 }
-$('tab-control').onclick = () => setControl(!control);
+/** Máy đang khóa thì không có hình để chạm hay gõ: đưa thẳng tới ô mở khóa. */
+function askUnlock() {
+  if (!(status?.mac?.locked && status.mac.unlock)) return false;
+  setFull(false);
+  showCommand(false);
+  openPanel(null);
+  $('unlock-password').focus();
+  toast('Máy đang khóa. Nhập mật khẩu máy để dùng phần này.');
+  return true;
+}
+$('tab-control').onclick = () => { if (!askUnlock()) setControl(!control); };
 $('toast-action').onclick = () => setControl(true);
 
 function showGuide() { $('guide').showModal(); }
@@ -543,6 +553,7 @@ function openPanel(name) {
   if (typing !== typingOpen) { typingOpen = typing; newLine(); send({ t: 'typing', on: typing }); }
 }
 $('tab-type').onclick = () => {
+  if (askUnlock()) return;
   const opening = !typingOpen;
   if (opening) showCommand(false);
   // Muốn gõ tức là muốn điều khiển, khỏi phải bật riêng.
@@ -553,6 +564,7 @@ $('tab-type').onclick = () => {
 document.querySelector('.dock').addEventListener('mousedown', (e) => { if (e.target.closest('.panel button')) e.preventDefault(); });
 
 $('tab-display').onclick = () => {
+  if (askUnlock()) return;
   const list = status.mac.displays;
   goDisplay(list[(list.findIndex((d) => d.id === display) + 1) % list.length].id);
 };
@@ -693,7 +705,7 @@ $('unlock').addEventListener('submit', async (e) => {
   for (let i = 0; i < 10; i++) { // Windows phải cất hình khóa trước, nên lâu hơn
     await wait(1000);
     await refresh();
-    if (!status?.mac?.locked) return;
+    if (status?.mac && !status.mac.locked) return toast('Đã mở khóa. Rời điện thoại quá 2 phút thì máy tự khóa lại.');
   }
   toast('Máy chưa mở khóa. Kiểm tra mật khẩu rồi thử lại.');
 });

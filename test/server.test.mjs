@@ -415,6 +415,53 @@ test('điều khiển: chuyển lệnh đúng, từ chối lệnh lạ, báo khi
   app.onMac(STATUS);
 });
 
+/** Máy riêng để thử tự khóa lại: rời trang 200 ms là coi như đã đi. */
+async function relocking(run, commands = { working: false }) {
+  const guard = new Auth(tmp()), got = [];
+  const mine = createApp({ auth: guard, commands, password: new PasswordGate(tmp()), typing: { touch() {}, end() {} }, send: (m) => got.push(m), machineStats, publicDir: '.', idleMs: 40, relockMs: 200 });
+  const back = server.listeners('request')[0];
+  server.removeAllListeners('request').on('request', mine.listener);
+  const headers = { cookie: `__Host-dkm=${guard.addDevice('iPhone')}`, ...origin() };
+  const post = (e) => call('/api/input', { method: 'POST', body: { events: [e] }, headers });
+  try {
+    await run({ mine, commands, post, look: () => call('/api/status', { headers }), locks: () => got.filter((m) => m.t === 'lock').length, rest: (ms) => new Promise((r) => setTimeout(r, ms)) });
+  } finally { mine.close(); server.removeAllListeners('request').on('request', back); }
+}
+const LOCKED = { ...STATUS, locked: true };
+
+test('mở khóa từ điện thoại thì rời đi là máy tự khóa lại, còn đang xem thì không', () => relocking(async ({ mine, post, look, locks, rest }) => {
+  mine.onMac(LOCKED);
+  assert.equal((await post({ t: 'unlock', s: 'mk' })).status, 204);
+  mine.onMac(STATUS);
+  for (let i = 0; i < 6; i++) { await look(); await rest(60); }
+  assert.equal(locks(), 0);
+  await rest(400);
+  assert.equal(locks(), 1); // chưa thấy máy báo đã khóa thì chờ, không gửi dồn dập
+  mine.onMac(LOCKED);
+  mine.onMac(STATUS); // sau đó có người mở khóa tại bàn
+  await rest(400);
+  assert.equal(locks(), 1);
+}));
+
+test('mở khóa tại bàn thì không tự khóa, kể cả khi điện thoại có ghé xem rồi đi', () => relocking(async ({ mine, look, locks, rest }) => {
+  mine.onMac(LOCKED);
+  await look();
+  mine.onMac(STATUS);
+  await rest(450);
+  assert.equal(locks(), 0);
+}));
+
+test('Ra lệnh đang làm dở thì chờ xong mới tự khóa', () => relocking(async ({ mine, commands, post, locks, rest }) => {
+  mine.onMac(LOCKED);
+  await post({ t: 'unlock', s: 'mk' });
+  mine.onMac(STATUS);
+  await rest(400);
+  assert.equal(locks(), 0);
+  commands.working = false;
+  await rest(100);
+  assert.equal(locks(), 1);
+}, { working: true }));
+
 test('mất mạng giữa lúc kéo thả thì tự nhả chuột', async () => {
   await call('/api/input', { method: 'POST', body: { events: [{ t: 'down', display: 1, x: 0.1, y: 0.1 }] }, headers: { cookie, ...origin() } });
   assert.equal(sent.at(-1).t, 'down');

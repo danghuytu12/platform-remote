@@ -1,5 +1,5 @@
 ---
-description: "Điều khiển, Gõ chữ, Đổi màn chạy được từ điện thoại khi máy Ubuntu đang khóa"
+description: "Bấm Điều khiển, Gõ chữ, Đổi màn lúc máy khóa thì hiện ô Mở khóa, rời điện thoại thì máy tự khóa lại"
 type: task
 ---
 
@@ -12,17 +12,20 @@ type: task
 Được hỏi tab nào phải chạy khi máy khóa, và được báo là Ubuntu chặn, cách lách từng thử đã làm GNOME sập, người dùng vẫn chọn cả
 **Điều khiển, Gõ chữ, Đổi màn**. Ra lệnh và Claude nằm ở intent `2026-12-29-face-id-cua-ngoai`.
 
+Xem mã GNOME 42 (chưa chạy thử): lúc khóa nó chặn xem từ xa, ẩn mọi cửa sổ và giữ bàn phím cho màn hình khóa. Muốn vượt qua phải can thiệp
+vào chính màn hình khóa, dễ sập và làm yếu khóa máy. Người dùng duyệt cách thay thế: **"duyệt nhé"** cho đề xuất dưới đây.
+
 ## What
 
-- Tìm xem có cách nào cho điện thoại thấy và điều khiển màn hình khi máy đang khóa, mà không làm GNOME sập.
-- Người đứng ở bàn không được thấy hay dùng máy khi chưa nhập mật khẩu.
-- Có cách an toàn thì mới viết spec để người dùng duyệt. Không có thì báo rõ vì sao.
-- Không làm: thử lần đầu trên màn hình thật của người dùng.
+- Máy đang khóa mà bấm Điều khiển, Gõ chữ hoặc Đổi màn thì hiện ngay ô Mở khóa và bàn phím, thay vì không có gì xảy ra.
+- Máy được mở khóa từ điện thoại thì tự khóa lại khi không còn điện thoại nào xem quá 2 phút.
+- Ra lệnh đang làm dở thì chờ xong mới khóa. Máy mở khóa tại bàn thì không tự khóa.
+- Không làm: xem hay điều khiển màn hình trong lúc máy vẫn khóa.
 
 ## Why
 
-Khi ở xa mà máy đã khóa, người dùng vẫn muốn làm việc trên màn hình máy từ điện thoại.
+Bấm vào ba tab này lúc máy khóa thì không thấy gì. Mở khóa từ xa rồi quên khóa lại thì ai ngồi vào bàn cũng dùng được máy.
 
 ## Check
 
-Thử trong GNOME 42 ẩn: khóa máy, điện thoại vẫn nhận được hình và bấm được, GNOME không sập, màn hình ở bàn vẫn đòi mật khẩu.
+`node --test test/server.test.mjs`, rồi thử trong trình duyệt cỡ iPhone với máy giả đang khóa.

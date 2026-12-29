@@ -7,6 +7,7 @@ import { isLocalPeer } from './net.mjs';
 import { problemWith } from './password.mjs';
 
 const COOKIE = '__Host-dkm';
+const UNLOCK_MS = 30_000; // máy mở trong chừng này sau khi điện thoại gửi mật khẩu thì là do điện thoại mở
 const SHARP_MS = 1500;
 const CURSOR_MS = 60;        // chờ hình mới chừng này rồi mới báo riêng chỗ con trỏ
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -22,7 +23,7 @@ const HEADERS = {
 };
 
 export function createApp({ auth, password, faces = null, faceGuide = () => null, typing, commands, transfer, push, shortcuts, chats, os, send, machineStats, publicDir, onClients = () => {},
-  frameWaitMs = 20_000, idleMs = 8_000, dragMs = 4_000 }) {
+  frameWaitMs = 20_000, idleMs = 8_000, dragMs = 4_000, relockMs = 120_000 }) {
   let seq = 0;
   let mac = null;
   const frames = new Map();   // display -> { seq, jpeg }
@@ -40,6 +41,10 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
   let soundSeq = 0;
   let heard = 0;             // lần cuối có người nghe, 0 là đang tắt
 
+  let unlockAsked = 0;       // lần cuối điện thoại gửi mật khẩu mở khóa máy
+  let openedByPhone = false; // máy đang mở vì điện thoại mở: điện thoại đi thì khóa lại, để người ở bàn không dùng được
+  let lockSent = 0;
+
   let lightNow = '';
   const syncWatch = () => {
     const now = Date.now();
@@ -56,8 +61,16 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
     const viewing = Date.now() - lastSeen < idleMs || waiters.size > 0;
     if (viewing !== clientShown) onClients(clientShown = viewing);
   };
+  /** Điện thoại mở khóa rồi rời đi thì khóa lại. Việc ở Ra lệnh còn dở thì chờ, vì khóa là việc đó hỏng. Máy chưa báo đã khóa thì gửi lại. */
+  const relock = () => {
+    const now = Date.now();
+    if (!openedByPhone || waiters.size || now - lastSeen < relockMs || now - lockSent < 15_000 || commands?.working) return;
+    lockSent = now;
+    send({ t: 'lock' });
+  };
   const tick = setInterval(() => {
     syncViewing();
+    relock();
     if (wanted.size) syncWatch(); // nhắc lại, để luồng hình bị ngắt tự mở lại
     if (heard && !listeners.size && Date.now() - heard > idleMs) { heard = 0; sounds.length = 0; send({ t: 'sound', on: false }); }
     else if (heard) send({ t: 'sound', on: true });
@@ -86,7 +99,8 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
     if (msg.perms.screen !== mac?.perms.screen || msg.perms.control !== mac?.perms.control) {
       console.error(new Date().toISOString(), `Quyền: xem màn hình ${msg.perms.screen ? 'có' : 'chưa'}, điều khiển ${msg.perms.control ? 'có' : 'chưa'}`);
     }
-    if (msg.locked && !mac?.locked) auth.lockAll();
+    if (msg.locked && !mac?.locked) { auth.lockAll(); openedByPhone = false; lockSent = 0; }
+    if (!msg.locked && mac?.locked && Date.now() - unlockAsked < UNLOCK_MS) { openedByPhone = true; unlockAsked = 0; }
     mac = msg;
     const f = msg.locked ? { name: null, title: null } : msg.front;
     if (!f) return;
@@ -244,6 +258,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
     for (const e of events) {
       if (e.t === 'typing') { if (e.on) typing.touch(); else typing.end(); continue; }
       if (e.t === 'text') typing.touch();
+      if (e.t === 'unlock') unlockAsked = Date.now();
       if (e.t === 'point') { pointAt(e); continue; }
       send(e);
       // Mất mạng giữa lúc kéo thả thì tự nhả chuột.
