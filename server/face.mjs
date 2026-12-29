@@ -2,6 +2,7 @@
 // Trình duyệt chỉ cho dùng ở địa chỉ dạng tên, nên phần này chỉ chạy ở tên Tailscale của máy.
 import { execFile } from 'node:child_process';
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readStore, writeStore } from './store.mjs';
 
@@ -26,18 +27,24 @@ export function tailscaleName(program = 'tailscale') {
 
 export class Faces {
   #file; #now; #saved;
+  #broken = false;   // có file mà không đọc được: vẫn coi như đã có Face ID, đừng tự mở lại đường mật khẩu
   #asks = new Map(); // câu đố -> { until, making }. Dùng một lần
   host = null;       // tên của máy, chưa có thì phần này tắt
 
   constructor(dataDir, now = Date.now) {
     this.#file = join(dataDir, 'faces.json');
     this.#now = now;
-    this.#saved = readStore(this.#file, null) ?? { user: randomBytes(16).toString('base64url'), keys: [] };
+    const saved = readStore(this.#file, null);
+    this.#broken = existsSync(this.#file) && !(typeof saved?.user === 'string' && Array.isArray(saved.keys)
+      && saved.keys.every((k) => typeof k?.id === 'string' && typeof k.key === 'string' && Array.isArray(k.phones)));
+    this.#saved = saved && !this.#broken ? saved : { user: randomBytes(16).toString('base64url'), keys: [] };
   }
 
   /** Trang đang mở ở đúng địa chỉ dùng được Face ID không. */
   at(hostHeader = '') { return Boolean(this.host) && hostHeader.toLowerCase().replace(/:\d+$/, '') === this.host; }
   get any() { return this.#saved.keys.length > 0; }
+  /** Đã có Face ID thì đó là cửa duy nhất vào trang, ngoài mã 8 số lấy tại máy. Tính cho cả máy, dù Tailscale đang tắt. */
+  get door() { return this.any || this.#broken; }
   /** phone là tên ngắn của điện thoại, lấy từ Auth.idOf. */
   has(phone) { return this.#saved.keys.some((k) => k.phones.includes(phone)); }
 
@@ -97,5 +104,5 @@ export class Faces {
   keepOnly(phone) { if (this.any) this.#save(this.#saved.keys.filter((k) => k.phones.includes(phone))); }
   clear() { this.#save([]); }
 
-  #save(keys) { this.#saved.keys = keys; writeStore(this.#file, this.#saved); }
+  #save(keys) { this.#saved.keys = keys; writeStore(this.#file, this.#saved); this.#broken = false; }
 }

@@ -61,7 +61,16 @@ function showPairing() {
   $('pair').hidden = false;
   chooseLogin(true);
   offerFace(null);
-  api('/api/login').then((r) => r.json()).then((l) => { ofMachine = Boolean(l.machine); chooseLogin(l.password, l.locked); offerFace(l.face); }).catch(() => {});
+  askHow().catch(() => {});
+}
+
+/** Hỏi máy xem trang này vào bằng cách nào. */
+async function askHow() {
+  const l = await (await api('/api/login')).json();
+  ofMachine = Boolean(l.machine);
+  door = l.door ? { face: Boolean(l.face), go: l.go } : null;
+  chooseLogin(l.password || Boolean(door), l.locked);
+  offerFace(l.face);
 }
 
 function showDesk() {
@@ -81,19 +90,30 @@ $('code').addEventListener('input', (e) => {
 });
 
 let byPassword = true;
+let door = null; // máy đã có Face ID: phải quét mới vào được, mật khẩu không vào được nữa. { face: quét được ở địa chỉ này, go: địa chỉ quét được }
 let ofMachine = false; // vào bằng chính mật khẩu đăng nhập máy, không có mật khẩu riêng
 let again = false; // điện thoại này vào rồi, chỉ bị hỏi lại vì mới mở trang, rời trang lâu hoặc máy vừa khóa
 function chooseLogin(password, locked = again) {
   byPassword = password;
   again = Boolean(locked);
-  $('by-password').hidden = !password;
+  $('by-password').hidden = !password || Boolean(door);
   $('by-code').hidden = password;
+  $('pair-send').hidden = password && Boolean(door);
+  $('pair-go').hidden = !(password && door?.go);
+  if (door?.go) $('pair-go').href = door.go;
   $('pair-error').textContent = '';
-  $('pair-help').textContent = password && again
+  $('pair-help').textContent = password && door ? doorHelp() : password && again
     ? `Nhập lại ${ofMachine ? 'mật khẩu đăng nhập máy Mac' : 'mật khẩu vào máy Mac'} để tiếp tục. Đã lưu mật khẩu trong iPhone thì chạm vào ô, chọn nó là iPhone hỏi Face ID rồi điền giúp.`
     : password ? (ofMachine ? 'Nhập mật khẩu đăng nhập máy Mac.' : 'Nhập mật khẩu bạn đã đặt trên máy Mac.')
     : 'Trên máy Mac, bấm biểu tượng điện thoại ở thanh menu, chọn Ghép điện thoại mới, rồi nhập mã vào đây.';
-  $('pair-other').textContent = password ? 'Dùng mã 8 số' : 'Dùng mật khẩu';
+  $('pair-other').hidden = !password && Boolean(door?.face) && hasFace; // nút Face ID vẫn ở ngay trên rồi
+  $('pair-other').textContent = password ? 'Dùng mã 8 số' : door ? 'Dùng Face ID' : 'Dùng mật khẩu';
+}
+function doorHelp() {
+  if (door.face && hasFace) return 'Quét Face ID để vào. Vào rồi mới tới ô mở khóa máy.';
+  if (door.face) return 'Trình duyệt này không có Face ID. Dùng mã 8 số lấy tại máy Mac.';
+  if (door.go) return 'Máy Mac chỉ cho vào bằng Face ID, và Face ID chỉ chạy ở địa chỉ mới của máy.';
+  return 'Máy Mac chỉ cho vào bằng Face ID. Mở bằng địa chỉ dạng tên của máy, và bật Tailscale trên cả máy lẫn iPhone.';
 }
 $('pair-other').onclick = () => chooseLogin(!byPassword);
 
@@ -116,13 +136,16 @@ function loginProblem(status, wait) {
 $('pair-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('pair-error').textContent = '';
+  if (byPassword && door) return;
   const field = byPassword ? $('password') : $('code');
   if (!field.value) { field.focus(); return; }
   try {
     const body = byPassword ? { password: field.value } : { code: field.value.replace(/\D/g, '') };
     const res = await api('/api/pair', { body: { ...body, name: phoneName() } });
     if (!res.ok) {
-      $('pair-error').textContent = loginProblem(res.status, (await res.json()).wait);
+      const { error, wait } = await res.json();
+      if (error === 'need_face') { field.value = ''; await askHow(); return; } // Face ID vừa được bật ở máy khác
+      $('pair-error').textContent = loginProblem(res.status, wait);
       return;
     }
     field.value = '';
@@ -143,7 +166,6 @@ function offerFace(face) {
   riddle = hasFace && face ? { ...face, at: Date.now() } : null;
   $('face-in').hidden = !riddle;
   $('pair').classList.toggle('with-face', Boolean(riddle));
-  if (riddle) $('pair-help').textContent = 'Quét Face ID, hoặc nhập mật khẩu để tiếp tục.';
   if (riddle && !document.hidden) faceIn(true);
 }
 
@@ -161,9 +183,9 @@ async function faceIn(auto) {
     const r = got.response;
     const res = await api('/api/face', { body: { id: got.id, data: packed(r.clientDataJSON), auth: packed(r.authenticatorData), sig: packed(r.signature), name: phoneName() } });
     if (res.ok) await refresh();
-    else $('pair-error').textContent = 'Máy không còn nhận Face ID này. Nhập mật khẩu, rồi bật lại ở Ra lệnh.';
+    else $('pair-error').textContent = 'Máy không nhận Face ID này. Dùng mã 8 số lấy tại máy, rồi bật lại ở Ra lệnh.';
   } catch {
-    if (!auto && !paired) $('pair-error').textContent = 'Chưa vào được bằng Face ID. Thử lại hoặc nhập mật khẩu.';
+    if (!auto && !paired) $('pair-error').textContent = 'Chưa vào được bằng Face ID. Thử lại, hoặc dùng mã 8 số.';
   } finally { facing = false; }
 }
 $('face-in').onclick = () => faceIn(false);
@@ -188,7 +210,7 @@ function drawFace() {
   if (!f) return;
   fill($('face-set'), [f.on, f.here], () => [f.here ? toggle('Vào bằng Face ID', f.on, setFace)
     : el('div', { className: 'row' }, el('span', { textContent: 'Vào bằng Face ID' }), el('span', { className: 'actions' }, ...(f.guide ? [el('button', { type: 'button', textContent: 'Cách bật', onclick: () => open(f.guide, '_blank', 'noopener') })] : [])))]);
-  $('face-hint').textContent = f.here ? 'Khi trang hỏi mật khẩu thì quét Face ID là vào. Mật khẩu vẫn dùng được.' : `Face ID chỉ dùng được ở địa chỉ mới của máy. ${f.guide ? `Dùng Safari mở ${f.guide} rồi làm theo một lần, khoảng 3 phút.` : 'Bật Tailscale trên máy Mac trước.'}`;
+  $('face-hint').textContent = f.here ? (status.door ? 'Mở trang phải quét Face ID, mật khẩu không vào trang được. Hỏng Face ID thì lấy mã 8 số tại máy Mac.' : 'Bật rồi thì ai mở trang cũng phải quét Face ID, mật khẩu không vào trang được nữa. Hỏng Face ID thì phải ra tận máy Mac lấy mã 8 số.') : `Face ID chỉ dùng được ở địa chỉ mới của máy. ${f.guide ? `Dùng Safari mở ${f.guide} rồi làm theo một lần, khoảng 3 phút.` : 'Bật Tailscale trên máy Mac trước.'}`;
 }
 
 // --- Hình trực tiếp ---
@@ -1090,10 +1112,12 @@ function drawGuard() {
   $('guard').hidden = $('guard-hint').hidden = !can;
   $('password-row').hidden = status?.can?.change === false;
   if (!can) return;
-  fill($('guard'), [status.ask], () => [
+  $('guard-hint').textContent = status.door ? 'Mở trang, rời trang quá 5 phút hoặc máy vừa khóa thì phải quét Face ID lại.'
+    : 'Mở trang, rời trang quá 5 phút hoặc máy vừa khóa thì phải nhập lại mật khẩu vào máy. Đã lưu mật khẩu trong iPhone thì chỉ cần Face ID.';
+  fill($('guard'), [status.ask, status.door], () => [
     el('div', { className: 'row' }, el('span', { textContent: 'Điện thoại đã đăng nhập' }),
       el('span', { className: 'actions' }, el('button', { type: 'button', textContent: 'Xem', onclick: openDevices }))),
-    toggle('Hỏi mật khẩu khi mở trang', status.ask, (ask) => order('/api/devices', { ask })),
+    ...(status.door ? [] : [toggle('Hỏi mật khẩu khi mở trang', status.ask, (ask) => order('/api/devices', { ask }))]),
   ]);
 }
 

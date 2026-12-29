@@ -89,12 +89,14 @@ test('gỡ điện thoại nào đã vào bằng khóa đó thì khóa hết dù
   assert.equal(open().any, false);
 });
 
-test('qua mạng: vào bằng mật khẩu, bật Face ID, mở lại trang bằng Face ID, gỡ điện thoại thì thôi', async () => {
+/** Máy thật qua HTTPS, có mật khẩu và tên Tailscale. call() gọi như một trang trên iPhone, as là địa chỉ đang gõ. */
+async function machine(run, { named = true, commands } = {}) {
   const dir = tmp();
   await savePassword(dir, 'OldTrafford 1910');
   const auth = new Auth(dir), faces = new Faces(dir);
+  if (named) faces.host = NAME;
   const certs = new Certs(dir, NAME, false, NAME);
-  const app = createApp({ auth, faces, faceGuide: () => 'http://100.64.0.9:8442', password: new PasswordGate(dir), typing: { touch() {}, end() {} }, send() {}, machineStats: async () => ({}), publicDir: join(import.meta.dirname, '../public') });
+  const app = createApp({ auth, faces, commands, faceGuide: () => 'http://100.64.0.9:8442', password: new PasswordGate(dir), typing: { touch() {}, end() {} }, send() {}, machineStats: async () => ({}), publicDir: join(import.meta.dirname, '../public') });
   const server = createServer(certs.current([]), app.listener);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address();
@@ -107,39 +109,132 @@ test('qua mạng: vào bằng mật khẩu, bật Face ID, mở lại trang bằ
     });
     req.on('error', no).end(body && JSON.stringify(body));
   });
-  try {
-    const p = phoneWithFace(), at = { origin: `https://${host}` };
-    const { cookie } = await call('/api/pair', { body: { password: 'OldTrafford 1910' } });
-    assert.equal((await call('/api/status', { cookie })).json.face, undefined); // chưa có tên Tailscale thì không nhắc tới
-    faces.host = NAME;
-    assert.deepEqual((await call('/api/status', { cookie })).json.face, { here: true, on: false, guide: 'http://100.64.0.9:8442' });
-    assert.equal((await call('/api/status', { cookie, as: `100.64.0.9:${port}` })).json.face.here, false);
-    assert.equal((await call('/api/login')).json.face, undefined); // chưa ai bật thì không mời
+  const at = { origin: `https://${host}` };
+  const byPassword = (how) => call('/api/pair', { body: { password: 'OldTrafford 1910' }, ...how });
+  const byFace = async (p, how) => call('/api/face', { body: p.open((await call('/api/login', how)).json.face, at), ...how });
+  const turnOn = async (p, how) => (await call('/api/face/set', { body: p.make((await call('/api/face/set', { body: { ask: true }, ...how })).json, at), ...how })).json;
+  try { await run({ dir, auth, faces, app, port, host, call, at, byPassword, byFace, turnOn, numeric: `100.64.0.9:${port}` }); } finally { app.close(); server.close(); server.closeAllConnections(); }
+}
 
-    assert.equal((await call('/api/face/set', { body: { ask: true }, page: 'hai', cookie })).status, 401); // chưa vào thì không bật được
-    assert.equal((await call('/api/face/set', { body: { ask: true }, cookie, as: `100.64.0.9:${port}` })).status, 400);
-    const ask = (await call('/api/face/set', { body: { ask: true }, cookie })).json;
-    assert.equal((await call('/api/face/set', { body: p.make(ask, at), cookie })).json.ok, true);
-    assert.equal((await call('/api/status', { cookie })).json.face.on, true);
+test('qua mạng: vào bằng mật khẩu, bật Face ID, mở lại trang bằng Face ID, gỡ điện thoại thì thôi', () => machine(async ({ auth, faces, call, at, numeric, byPassword }) => {
+  const p = phoneWithFace();
+  const { cookie } = await byPassword();
+  assert.equal((await call('/api/status', { cookie })).json.face, undefined); // chưa có tên Tailscale thì không nhắc tới
+  faces.host = NAME;
+  assert.deepEqual((await call('/api/status', { cookie })).json.face, { here: true, on: false, guide: 'http://100.64.0.9:8442' });
+  assert.equal((await call('/api/status', { cookie, as: numeric })).json.face.here, false);
+  assert.equal((await call('/api/login')).json.face, undefined); // chưa ai bật thì không mời
 
-    assert.equal((await call('/api/status', { page: 'hai', cookie })).status, 401);
-    const { face } = (await call('/api/login', { page: 'hai', cookie })).json;
-    const got = await call('/api/face', { body: p.open(face, at), page: 'hai', cookie });
-    assert.deepEqual([got.status, got.cookie], [200, cookie]);
-    assert.equal((await call('/api/status', { page: 'hai', cookie })).status, 200);
-    assert.equal((await call('/api/status', { page: 'ba', cookie })).status, 401); // Face ID chỉ mở đúng trang vừa quét
+  assert.equal((await call('/api/face/set', { body: { ask: true }, page: 'hai', cookie })).status, 401); // chưa vào thì không bật được
+  assert.equal((await call('/api/face/set', { body: { ask: true }, cookie, as: numeric })).status, 400);
+  const ask = (await call('/api/face/set', { body: { ask: true }, cookie })).json;
+  assert.equal((await call('/api/face/set', { body: p.make(ask, at), cookie })).json.ok, true);
+  assert.equal((await call('/api/status', { cookie })).json.face.on, true);
 
-    // Biểu tượng trên màn hình chính chưa có cookie, vào thẳng bằng Face ID rồi thành một điện thoại riêng.
-    const icon = await call('/api/face', { body: { ...p.open((await call('/api/login')).json.face, at), name: 'iPhone' } });
-    assert.equal(icon.status, 200);
-    assert.equal(auth.deviceCount, 2);
-    assert.equal((await call('/api/face', { body: phoneWithFace().open((await call('/api/login')).json.face, at) })).status, 403);
+  assert.equal((await call('/api/status', { page: 'hai', cookie })).status, 401);
+  const { face } = (await call('/api/login', { page: 'hai', cookie })).json;
+  const got = await call('/api/face', { body: p.open(face, at), page: 'hai', cookie });
+  assert.deepEqual([got.status, got.cookie], [200, cookie]);
+  assert.equal((await call('/api/status', { page: 'hai', cookie })).status, 200);
+  assert.equal((await call('/api/status', { page: 'ba', cookie })).status, 401); // Face ID chỉ mở đúng trang vừa quét
 
-    const { list } = (await call('/api/devices', { cookie })).json;
-    assert.equal((await call('/api/devices', { body: { remove: list.find((d) => !d.me).id }, cookie })).json.ok, true);
-    assert.equal(faces.any, false);
-    assert.equal((await call('/api/login')).json.face, undefined);
-  } finally { app.close(); server.close(); server.closeAllConnections(); }
+  // Biểu tượng trên màn hình chính chưa có cookie, vào thẳng bằng Face ID rồi thành một điện thoại riêng.
+  const icon = await call('/api/face', { body: { ...p.open((await call('/api/login')).json.face, at), name: 'iPhone' } });
+  assert.equal(icon.status, 200);
+  assert.equal(auth.deviceCount, 2);
+  assert.equal((await call('/api/face', { body: phoneWithFace().open((await call('/api/login')).json.face, at) })).status, 403);
+
+  const { list } = (await call('/api/devices', { cookie })).json;
+  assert.equal((await call('/api/devices', { body: { remove: list.find((d) => !d.me).id }, cookie })).json.ok, true);
+  assert.equal(faces.any, false);
+  assert.equal((await call('/api/login')).json.face, undefined);
+}, { named: false }));
+
+test('máy đã có Face ID thì mật khẩu đúng cũng không vào được, tắt Face ID cuối cùng thì lại vào được', () => machine(async ({ auth, call, byPassword, byFace, turnOn }) => {
+  const p = phoneWithFace();
+  const { cookie } = await byPassword();
+  assert.equal((await turnOn(p, { cookie })).ok, true);
+  const before = auth.deviceCount;
+  for (const how of [{}, { cookie, page: 'hai' }]) {
+    const r = await byPassword(how);
+    assert.deepEqual([r.status, r.json, r.cookie], [403, { error: 'need_face' }, undefined]);
+  }
+  assert.deepEqual((await call('/api/pair', { body: { password: 'sai roi nhe' } })).json, { error: 'need_face' }); // không nói mật khẩu đúng hay sai
+  assert.equal(auth.deviceCount, before);
+  const login = (await call('/api/login')).json;
+  assert.equal(login.door, true);
+  assert.ok(login.face.challenge);
+
+  assert.equal((await byFace(p, { cookie, page: 'hai' })).status, 200);
+  assert.equal((await call('/api/face/set', { body: { off: true }, cookie, page: 'hai' })).json.ok, true);
+  assert.equal((await call('/api/login')).json.door, undefined);
+  assert.equal((await byPassword()).status, 200);
+}));
+
+test('bật Face ID thì mọi trang khác phải qua cửa lại, kể cả điện thoại đã tắt hỏi mật khẩu', () => machine(async ({ call, byPassword, byFace, turnOn }) => {
+  const p = phoneWithFace();
+  const { cookie: mine } = await byPassword();
+  const { cookie: ipad } = await byPassword({ page: 'ipad' });
+  assert.equal((await call('/api/devices', { body: { ask: false }, cookie: ipad, page: 'ipad' })).json.ok, true);
+  assert.equal((await call('/api/status', { cookie: ipad, page: 'khac' })).status, 200); // đã tắt hỏi thì mở là vào
+
+  await turnOn(p, { cookie: mine });
+  assert.equal((await call('/api/status', { cookie: mine })).status, 200); // trang vừa bật thì dùng tiếp
+  assert.deepEqual([(await call('/api/status', { cookie: ipad, page: 'ipad' })).status, (await call('/api/status', { cookie: ipad, page: 'khac' })).status], [401, 401]);
+  assert.equal((await call('/api/status', { cookie: mine })).json.ask, true);
+  assert.equal((await call('/api/devices', { body: { ask: false }, cookie: mine })).json.ok, false); // không tắt được cửa bằng nút cũ
+  assert.equal((await call('/api/status', { cookie: mine, page: 'moi' })).status, 401);
+  assert.equal((await byFace(p, { cookie: ipad, page: 'ipad' })).status, 200);
+}));
+
+test('mã 8 số lấy tại máy vẫn vào được, kể cả ở địa chỉ số, rồi bật được Face ID cho điện thoại đó', () => machine(async ({ auth, faces, call, numeric, byPassword, turnOn }) => {
+  await turnOn(phoneWithFace(), { cookie: (await byPassword()).cookie });
+  assert.equal((await call('/api/pair', { body: { code: auth.startPairing().code }, as: numeric })).status, 200);
+  const { cookie, status } = await call('/api/pair', { body: { code: auth.startPairing().code } });
+  assert.equal(status, 200);
+  assert.equal((await turnOn(phoneWithFace(), { cookie })).ok, true);
+  assert.equal(faces.has(auth.idOf(cookie.split('=')[1])), true);
+}));
+
+test('ở địa chỉ số hay lúc Tailscale tắt thì cửa vẫn đóng; chỉ điện thoại quen mới được chỉ sang địa chỉ dạng tên', () => machine(async ({ faces, call, port, host, numeric, byPassword, turnOn }) => {
+  const { cookie } = await byPassword();
+  await turnOn(phoneWithFace(), { cookie });
+  assert.deepEqual((await call('/api/login', { cookie, page: 'hai', as: numeric })).json, { password: true, locked: true, door: true, go: `https://${host}` });
+  assert.deepEqual((await call('/api/login', { as: numeric })).json, { password: true, door: true });
+  assert.equal((await call('/api/login', { cookie, page: 'hai', as: `xau"x:${port}` })).json.go, `https://${host}`);
+  assert.equal((await byPassword({ as: numeric })).status, 403);
+  faces.host = null;
+  assert.deepEqual((await call('/api/login', { cookie, page: 'hai' })).json, { password: true, locked: true, door: true });
+  assert.equal((await byPassword()).status, 403);
+}));
+
+test('máy đang khóa: quét Face ID là ra lệnh được ngay, và gửi được mật khẩu mở khóa', () => machine(async ({ app, call, byPassword, byFace, turnOn }) => {
+  const mac = { t: 'status', perms: { screen: true, control: true }, displays: [], apps: [], front: { name: 'Files' }, idle: 0, locked: false, unlock: true };
+  const p = phoneWithFace();
+  const { cookie } = await byPassword();
+  await turnOn(p, { cookie });
+  app.onMac(mac);
+  app.onMac({ ...mac, locked: true });
+  const order = () => call('/api/command', { body: { text: 'âm lượng 30' }, cookie });
+  const unlock = () => call('/api/input', { body: { events: [{ t: 'unlock', s: 'mat khau may' }] }, cookie });
+  assert.deepEqual([(await order()).status, (await unlock()).status], [401, 401]);
+  assert.equal((await byFace(p, { cookie })).status, 200);
+  assert.deepEqual((await order()).json, { ok: true, say: 'âm lượng 30' });
+  assert.equal((await unlock()).status, 204);
+}, { commands: { handle: async (_path, body) => ({ ok: true, say: body.text }) } }));
+
+test('file Face ID hỏng thì máy chủ vẫn chạy và cửa vẫn đóng, bật lại được sau khi vào bằng mã', () => {
+  for (const junk of ['hỏng', '{}', 'null', '{"user":"a","keys":5}', '{"user":"a","keys":[{"id":1}]}']) {
+    const dir = tmp();
+    writeFileSync(join(dir, 'faces.json'), junk);
+    const f = Object.assign(new Faces(dir), { host: NAME });
+    assert.deepEqual([f.any, f.door, f.has('dt1')], [false, true, false], junk);
+    assert.equal(f.check(phoneWithFace().open(f.ask()), HOST), null);
+    assert.equal(f.add(phoneWithFace().make(f.ask(true)), 'dt1', HOST), true);
+    f.removeOf('dt1');
+    assert.equal(f.door, false);
+  }
+  assert.equal(ready().door, false); // chưa có file thì chưa có cửa
 });
 
 test('chứng chỉ cho Face ID chỉ dùng được cho đúng tên máy, và không đụng chứng chỉ cũ', () => {

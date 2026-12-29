@@ -77,20 +77,26 @@ export class Auth {
   verify(token) { return Boolean(this.#find(token)); }
 
   #key(d, page = '') { return `${d.hash} ${page}`; }
-  #isLocked(d, page) { return d.ask !== false && !(this.#now() - this.#used.get(this.#key(d, page)) <= ASK_AFTER_MS); }
-  isLocked(token, page) { const d = this.#find(token); return Boolean(d) && this.#isLocked(d, page); }
+  #isLocked(d, page, door) { return (door || d.ask !== false) && !(this.#now() - this.#used.get(this.#key(d, page)) <= ASK_AFTER_MS); }
+  isLocked(token, page, door = false) { const d = this.#find(token); return Boolean(d) && this.#isLocked(d, page, door); }
 
   /** Máy vừa khóa: trang nào đang mở cũng phải nhập lại mật khẩu. */
   lockAll() { this.#used.clear(); }
+  /** Vừa bật Face ID: trang khác phải qua cửa mới, trang vừa bật thì dùng tiếp. */
+  lockOthers(token, page) {
+    const mine = this.#key(this.#find(token), page);
+    for (const k of this.#used.keys()) if (k !== mine) this.#used.delete(k);
+  }
 
   /**
    * Mỗi yêu cầu đều qua đây: 'ok', 'locked' nếu phải nhập lại mật khẩu, null nếu là điện thoại lạ.
    * canAsk cho biết máy có mật khẩu để hỏi không. Không có mà vẫn hỏi thì không ai vào lại được.
+   * door: máy đã có Face ID, nên điện thoại nào cũng bị hỏi, kể cả chiếc đã tắt phần hỏi lại.
    */
-  enter(token, page, canAsk = () => true) {
+  enter(token, page, canAsk = () => true, door = false) {
     const d = this.#find(token);
     if (!d) return null;
-    if (this.#isLocked(d, page) && canAsk()) return 'locked';
+    if (this.#isLocked(d, page, door) && (door || canAsk())) return 'locked';
     const now = this.#now();
     const key = this.#key(d, page);
     if (this.#used.has(key)) this.#used.set(key, now);

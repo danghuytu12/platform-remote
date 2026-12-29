@@ -281,7 +281,7 @@ export class Commands {
             for (const e of events) {
               if (job.stopped) break;
               if (e === 'wait') { await sleep(this.#pace * 5); continue; }
-              if (!this.#screen.input(e)) return finish({ ok: false, say: 'Máy Mac chưa cho điều khiển chuột, bàn phím. Bật lại quyền Trợ năng cho Điều Khiển Mac trên máy nhé.' });
+              if (!this.#screen.input(e)) return finish({ ok: false, say: 'Máy đang khóa, hoặc chưa cho điều khiển chuột, bàn phím (quyền Trợ năng cho Điều Khiển Mac), nên tôi dừng ở bước này.' });
               await sleep(e[0].t === 'text' ? this.#pace + e[0].s.length * 14 : this.#pace);
             }
             await sleep(this.#pace * 2);
