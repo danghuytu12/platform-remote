@@ -60,7 +60,8 @@ function showPairing() {
   for (const d of document.querySelectorAll('dialog[open]')) d.close(); // hộp đang mở nằm đè lên trang đăng nhập
   $('pair').hidden = false;
   chooseLogin(true);
-  api('/api/login').then((r) => r.json()).then((l) => { ofMachine = Boolean(l.machine); chooseLogin(l.password, l.locked); }).catch(() => {});
+  offerFace(null);
+  api('/api/login').then((r) => r.json()).then((l) => { ofMachine = Boolean(l.machine); chooseLogin(l.password, l.locked); offerFace(l.face); }).catch(() => {});
 }
 
 function showDesk() {
@@ -130,6 +131,65 @@ $('pair-form').addEventListener('submit', async (e) => {
     $('pair-error').textContent = 'Chưa nối được tới máy Mac. Kiểm tra iPhone có cùng Wi-Fi với máy không.';
   }
 });
+
+// --- Vào bằng Face ID ---
+
+const packed = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unpacked = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const hasFace = Boolean(window.PublicKeyCredential && navigator.credentials);
+let riddle = null; // câu đố lấy sẵn từ máy, để chạm nút là hỏi Face ID ngay
+
+function offerFace(face) {
+  riddle = hasFace && face ? { ...face, at: Date.now() } : null;
+  $('face-in').hidden = !riddle;
+  $('pair').classList.toggle('with-face', Boolean(riddle));
+  if (riddle) $('pair-help').textContent = 'Quét Face ID, hoặc nhập mật khẩu để tiếp tục.';
+  if (riddle && !document.hidden) faceIn(true);
+}
+
+/** auto: trang tự hỏi. Safari có khi đòi phải chạm trước, khi đó im lặng và để nút lại. */
+let facing = false;
+async function faceIn(auto) {
+  if (facing) return;
+  facing = true;
+  $('pair-error').textContent = '';
+  try {
+    if (!riddle || Date.now() - riddle.at > 9 * 60_000) riddle = { ...(await (await api('/api/login')).json()).face, at: Date.now() };
+    const { challenge, rpId } = riddle;
+    riddle = null; // mỗi câu đố chỉ dùng được một lần
+    const got = await navigator.credentials.get({ publicKey: { challenge: unpacked(challenge), rpId, userVerification: 'required', timeout: 60_000 } });
+    const r = got.response;
+    const res = await api('/api/face', { body: { id: got.id, data: packed(r.clientDataJSON), auth: packed(r.authenticatorData), sig: packed(r.signature), name: phoneName() } });
+    if (res.ok) await refresh();
+    else $('pair-error').textContent = 'Máy không còn nhận Face ID này. Nhập mật khẩu, rồi bật lại ở Ra lệnh.';
+  } catch {
+    if (!auto && !paired) $('pair-error').textContent = 'Chưa vào được bằng Face ID. Thử lại hoặc nhập mật khẩu.';
+  } finally { facing = false; }
+}
+$('face-in').onclick = () => faceIn(false);
+
+async function setFace(on) {
+  if (!on) return order('/api/face/set', { off: true });
+  const ask = await order('/api/face/set', { ask: true });
+  if (!ask.ok) return ask;
+  try {
+    const made = await navigator.credentials.create({ publicKey: {
+      challenge: unpacked(ask.challenge), rp: { id: ask.rpId, name: 'Máy Mac' }, user: { id: unpacked(ask.user), name: 'Máy Mac', displayName: 'Máy Mac' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }], attestation: 'none', timeout: 60_000,
+      authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'required', requireResidentKey: true, userVerification: 'required' } } });
+    const r = made.response;
+    return await order('/api/face/set', { id: made.id, key: packed(r.getPublicKey()), data: packed(r.clientDataJSON), auth: packed(r.getAuthenticatorData()) });
+  } catch { return { ok: false, say: 'Chưa bật được Face ID. Thử lại nhé.' }; }
+}
+
+function drawFace() {
+  const f = status?.face;
+  $('face-set').hidden = $('face-hint').hidden = !f || (f.here && !hasFace);
+  if (!f) return;
+  fill($('face-set'), [f.on, f.here], () => [f.here ? toggle('Vào bằng Face ID', f.on, setFace)
+    : el('div', { className: 'row' }, el('span', { textContent: 'Vào bằng Face ID' }), el('span', { className: 'actions' }, ...(f.guide ? [el('button', { type: 'button', textContent: 'Cách bật', onclick: () => open(f.guide, '_blank', 'noopener') })] : [])))]);
+  $('face-hint').textContent = f.here ? 'Khi trang hỏi mật khẩu thì quét Face ID là vào. Mật khẩu vẫn dùng được.' : `Face ID chỉ dùng được ở địa chỉ mới của máy. ${f.guide ? `Dùng Safari mở ${f.guide} rồi làm theo một lần, khoảng 3 phút.` : 'Bật Tailscale trên máy Mac trước.'}`;
+}
 
 // --- Hình trực tiếp ---
 
@@ -1025,6 +1085,7 @@ async function openFolder(path) {
 // --- Hỏi lại mật khẩu khi mở trang, và các điện thoại đã đăng nhập ---
 
 function drawGuard() {
+  drawFace();
   const can = Boolean(status?.can?.guard);
   $('guard').hidden = $('guard-hint').hidden = !can;
   $('password-row').hidden = status?.can?.change === false;
