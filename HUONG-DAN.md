@@ -29,7 +29,7 @@ Một bộ mã này dùng cho máy Mac, Ubuntu, Windows và điện thoại Andr
 - Sai 5 lần thì bị khóa 1 phút, mỗi lần sai tiếp theo khóa lâu gấp đôi, tối đa 1 giờ. Trong lúc đó vẫn vào được bằng mã 8 số.
 - Đổi ngay trên iPhone: **Ra lệnh**, mục Gửi qua lại, **Mật khẩu vào máy**. Các điện thoại khác sẽ phải đăng nhập lại.
 - Đổi bằng lệnh ở trên thì các điện thoại đang vào không bị thoát.
-- **Hỏi lại khi mở trang** (ở Ra lệnh, mục Gửi qua lại, tắt sẵn): bật thì rời trang quá 5 phút là phải nhập lại mật khẩu, để người cầm iPhone của bạn không vào được máy. Lần đầu nhập, chọn lưu mật khẩu khi iPhone hỏi. Từ đó chạm vào ô, chọn mật khẩu đã lưu là iPhone quét Face ID rồi điền giúp. Mỗi điện thoại bật riêng.
+- **Hỏi mật khẩu khi mở trang** (ở Ra lệnh, mục Gửi qua lại, bật sẵn): mở trang, rời trang quá 5 phút, hoặc máy vừa khóa là phải nhập lại mật khẩu mới xem, mở khóa, ra lệnh hay chat Claude được, để người cầm iPhone của bạn không vào được máy. Máy chưa đặt mật khẩu thì không hỏi. Lần đầu nhập, chọn lưu mật khẩu khi iPhone hỏi. Từ đó chạm vào ô, chọn mật khẩu đã lưu là iPhone quét Face ID rồi điền giúp. Mỗi điện thoại tắt riêng được.
 - **Điện thoại đã đăng nhập** (cùng chỗ): xem những chiếc đang vào được máy, chạm hai lần vào **Gỡ** để cho một chiếc ra ngay. Android chưa có hai phần này.
 
 ## Dùng hằng ngày
@@ -127,6 +127,7 @@ Khi **Điều khiển** đang bật, hình dùng như màn hình cảm ứng:
 
 - Máy có từ hai màn hình thì ở cuối trang có nút **Chuyển cửa sổ sang màn kia**: đưa cửa sổ đang dùng sang màn kế tiếp, hình trên iPhone đi theo. Trên Mac, cửa sổ đang toàn màn hình thì không dời được.
 - **Khóa máy** ở góc trái dưới khung hình, chạm hai lần để khóa, không cần bật Điều khiển. Đang phóng to thì nút ẩn đi. Khi máy khóa, giữa khung hình trên iPhone hiện ô **Mật khẩu máy**: nhập rồi bấm **Mở khóa**. Màn hình tại chỗ cũng mở theo, nên người ngồi đó nhìn thấy. Trên Windows phải đồng ý bật phần này lúc cài.
+- Máy đang khóa mà bấm **Điều khiển**, **Gõ chữ** hay **Đổi màn** thì iPhone đưa tới ô mật khẩu máy. Mở khóa từ iPhone rồi rời trang quá 2 phút thì máy tự khóa lại, kể cả khi có người đang ngồi ở bàn. Mở khóa tại bàn thì không tự khóa.
 - Máy vừa khởi động lại mà chưa ai đăng nhập thì vẫn phải đăng nhập tại máy.
 
 ## Dùng khi ra ngoài
@@ -161,7 +162,10 @@ Khác với máy Mac:
 - Ô chữ của vài ứng dụng cũ không nhận chữ trực tiếp thì máy dán hộ, xong trả lại chữ bạn đang chép (nếu đang chép ảnh thì phải chép lại).
 - Biểu tượng điện thoại ở thanh trên cùng: ghép điện thoại mới, gỡ mọi điện thoại, khởi động lại. Khi iPhone đang xem, Ubuntu hiện thêm dấu đang chia sẻ màn hình.
 - Lệnh trong Terminal của Ubuntu: `dieu-khien khoi-dong-lai`, `bat-lai` (khi iPhone nhắc), `nhat-ky`, `go-bo` (gỡ hết). Cập nhật thì chạy lại bộ cài mới, iPhone đã ghép vẫn giữ.
-- Vào từ iPhone bằng chính mật khẩu đăng nhập Ubuntu, không đặt mật khẩu riêng. Đổi mật khẩu Ubuntu thì dùng mật khẩu mới. Mất điện thoại thì vừa gỡ điện thoại, vừa đổi mật khẩu Ubuntu.
+- Vào từ iPhone bằng chính mật khẩu đăng nhập Ubuntu, không đặt mật khẩu riêng. Đổi mật khẩu Ubuntu thì dùng mật khẩu mới. Mất điện thoại thì vừa gỡ điện thoại, vừa đổi mật khẩu Ubuntu. Chỉ đổi mật khẩu thì Face ID đã bật vẫn vào được.
+- **Vào bằng Face ID** (chỉ máy Ubuntu, cần Tailscale): trang `http://100.x.x.x:8442` đưa iPhone sang địa chỉ dạng tên, vì Face ID không chạy ở địa chỉ số. Vào bằng mật khẩu một lần, mở **Ra lệnh**, mục Gửi qua lại, bật **Vào bằng Face ID**. Từ đó **ai mở trang cũng phải quét Face ID, mật khẩu máy không vào trang được nữa**, chỉ còn dùng ở ô Mở khóa bên trong. Safari có khi bắt chạm nút **Vào bằng Face ID** trước. Qua Face ID rồi thì Ra lệnh và Claude dùng được ngay dù máy đang khóa.
+- **Hỏng Face ID hoặc thêm điện thoại mới:** bấm biểu tượng điện thoại trên máy Ubuntu, chọn ghép điện thoại mới, rồi nhập mã 8 số trên iPhone. Đang ở xa máy thì không lấy được mã. Tắt hoặc gỡ Face ID cuối cùng thì trang lại vào bằng mật khẩu máy.
+- iPhone đã dùng từ trước cũng làm theo trang đó một lần: cài thêm chứng chỉ **Face ID**, thêm biểu tượng mới, bật lại thông báo ở biểu tượng mới rồi xóa biểu tượng cũ. Bật Face ID rồi thì địa chỉ cũ chỉ còn vào được bằng mã 8 số.
 
 **Nếu máy Ubuntu đang dùng bản cũ (platform-remote):** hai bản dùng cổng khác nhau nên chạy song song được. Khi bản mới đã chạy tốt, vào thư mục bản cũ chạy `./server.py bo-tu-chay`, rồi đổi đường dẫn `claude process wrapper` trong VS Code sang đường dẫn mới ở mục Chat Claude Code. Làm xong hai việc đó mới xóa thư mục cũ.
 

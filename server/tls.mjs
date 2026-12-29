@@ -77,11 +77,12 @@ export function privateIPv4s() {
 }
 
 export class Certs {
-  #own;
-  /** own: tự viết chứng chỉ, không gọi openssl. */
-  constructor(dataDir, hostname, own = WINDOWS) {
+  #own; #domain;
+  /** own: tự viết chứng chỉ, không gọi openssl. domain: chứng chỉ gốc chỉ dùng được cho tên này. */
+  constructor(dataDir, hostname, own = WINDOWS, domain = 'local') {
     this.#own = own;
-    this.dir = join(dataDir, 'tls');
+    this.#domain = domain;
+    this.dir = join(dataDir, domain === 'local' ? 'tls' : `tls-${domain}`);
     this.hostname = hostname;
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     if (!existsSync(this.#p('ca.crt'))) this.#createCA();
@@ -90,7 +91,8 @@ export class Certs {
   get caPath() { return this.#p('ca.crt'); }
   #p(name) { return join(this.dir, name); }
 
-  get #caName() { return `Dieu Khien Mac (${this.hostname})`; }
+  // Tên chứng chỉ dài nhất 64 chữ.
+  get #caName() { return this.#domain === 'local' ? `Dieu Khien Mac (${this.hostname})` : `Dieu Khien Mac Face ID (${this.hostname.split('.')[0]})`.slice(0, 64); }
 
   #save(name, { key, crt }) {
     writeFileSync(this.#p(`${name}.key`), key, { mode: 0o600 });
@@ -115,7 +117,7 @@ keyUsage=critical,keyCertSign,cRLSign
 subjectKeyIdentifier=hash
 nameConstraints=critical,@nc
 [nc]
-permitted;DNS.0=local
+permitted;DNS.0=${this.#domain}
 permitted;IP.0=10.0.0.0/255.0.0.0
 permitted;IP.1=172.16.0.0/255.240.0.0
 permitted;IP.2=192.168.0.0/255.255.0.0
@@ -141,7 +143,7 @@ permitted;IP.4=127.0.0.0/255.0.0.0
 distinguished_name=dn
 prompt=no
 [dn]
-CN=${this.hostname}
+CN=${this.hostname.slice(0, 64)}
 [ext]
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment

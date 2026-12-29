@@ -108,6 +108,9 @@ export class Commands {
     return this.#favorites.paths.length ? this.#favorites.paths : apps.filter((a) => a.pid).map((a) => a.path);
   }
 
+  /** Claude đang làm dở một việc ở Ra lệnh. Chỉ chờ chủ máy duyệt thì không tính, vì lúc đó không có gì đang chạy. */
+  get working() { return this.#working && !this.#proposals.size; }
+
   async #wifiPort() { return (this.#wifi ??= await this.#sys.wifiPort()); }
 
   async state() {
@@ -281,7 +284,7 @@ export class Commands {
             for (const e of events) {
               if (job.stopped) break;
               if (e === 'wait') { await sleep(this.#pace * 5); continue; }
-              if (!this.#screen.input(e)) return finish({ ok: false, say: 'Máy Mac chưa cho điều khiển chuột, bàn phím. Bật lại quyền Trợ năng cho Điều Khiển Mac trên máy nhé.' });
+              if (!this.#screen.input(e)) return finish({ ok: false, say: 'Máy đang khóa, hoặc chưa cho điều khiển chuột, bàn phím (quyền Trợ năng cho Điều Khiển Mac), nên tôi dừng ở bước này.' });
               await sleep(e[0].t === 'text' ? this.#pace + e[0].s.length * 14 : this.#pace);
             }
             await sleep(this.#pace * 2);

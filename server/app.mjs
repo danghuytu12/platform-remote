@@ -7,6 +7,7 @@ import { isLocalPeer } from './net.mjs';
 import { problemWith } from './password.mjs';
 
 const COOKIE = '__Host-dkm';
+const UNLOCK_MS = 30_000; // máy mở trong chừng này sau khi điện thoại gửi mật khẩu thì là do điện thoại mở
 const SHARP_MS = 1500;
 const CURSOR_MS = 60;        // chờ hình mới chừng này rồi mới báo riêng chỗ con trỏ
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -21,8 +22,8 @@ const HEADERS = {
   'Cache-Control': 'no-store',
 };
 
-export function createApp({ auth, password, typing, commands, transfer, push, shortcuts, chats, os, send, machineStats, publicDir, onClients = () => {},
-  frameWaitMs = 20_000, idleMs = 8_000, dragMs = 4_000 }) {
+export function createApp({ auth, password, faces = null, faceGuide = () => null, typing, commands, transfer, push, shortcuts, chats, os, send, machineStats, publicDir, onClients = () => {},
+  frameWaitMs = 20_000, idleMs = 8_000, dragMs = 4_000, relockMs = 120_000 }) {
   let seq = 0;
   let mac = null;
   const frames = new Map();   // display -> { seq, jpeg }
@@ -41,6 +42,10 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
   let soundSeq = 0;
   let heard = 0;             // lần cuối có người nghe, 0 là đang tắt
 
+  let unlockAsked = 0;       // lần cuối điện thoại gửi mật khẩu mở khóa máy
+  let openedByPhone = false; // máy đang mở vì điện thoại mở: điện thoại đi thì khóa lại, để người ở bàn không dùng được
+  let lockSent = 0;
+
   let lightNow = '';
   const syncWatch = () => {
     const now = Date.now();
@@ -57,8 +62,16 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     const viewing = Date.now() - lastSeen < idleMs || waiters.size > 0;
     if (viewing !== clientShown) onClients(clientShown = viewing);
   };
+  /** Điện thoại mở khóa rồi rời đi thì khóa lại. Việc ở Ra lệnh còn dở thì chờ, vì khóa là việc đó hỏng. Máy chưa báo đã khóa thì gửi lại. */
+  const relock = () => {
+    const now = Date.now();
+    if (!openedByPhone || waiters.size || now - lastSeen < relockMs || now - lockSent < 15_000 || commands?.working) return;
+    lockSent = now;
+    send({ t: 'lock' });
+  };
   const tick = setInterval(() => {
     syncViewing();
+    relock();
     if (wanted.size) syncWatch(); // nhắc lại, để luồng hình bị ngắt tự mở lại
     if (heard && !listeners.size && Date.now() - heard > idleMs) { heard = 0; sounds.length = 0; send({ t: 'sound', on: false }); }
     else if (heard) send({ t: 'sound', on: true });
@@ -87,6 +100,8 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     if (msg.perms.screen !== mac?.perms.screen || msg.perms.control !== mac?.perms.control) {
       console.error(new Date().toISOString(), `Quyền: xem màn hình ${msg.perms.screen ? 'có' : 'chưa'}, điều khiển ${msg.perms.control ? 'có' : 'chưa'}`);
     }
+    if (msg.locked && !mac?.locked) { auth.lockAll(); openedByPhone = false; lockSent = 0; }
+    if (!msg.locked && mac?.locked && Date.now() - unlockAsked < UNLOCK_MS) { openedByPhone = true; unlockAsked = 0; }
     mac = msg;
     macAt = Date.now();
     const f = msg.locked ? { name: null, title: null } : msg.front;
@@ -252,6 +267,7 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     for (const e of events) {
       if (e.t === 'typing') { if (e.on) typing.touch(); else typing.end(); continue; }
       if (e.t === 'text') typing.touch();
+      if (e.t === 'unlock') unlockAsked = Date.now();
       if (e.t === 'point') { pointAt(e); continue; }
       send(e);
       // Mất mạng giữa lúc kéo thả thì tự nhả chuột.
@@ -285,27 +301,46 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     if (req.method === 'POST' && req.headers.origin !== `https://${req.headers.host}`) return reply(res, 403, { error: 'bad_origin' });
 
     const token = tokenOf(req);
+    const page = String(req.headers['x-page'] ?? '').slice(0, 64); // mỗi lần mở trang là một tên mới, do trang tự đặt
+    // Đã có Face ID thì mật khẩu không vào trang được nữa. Hỏi lại sau mỗi lần chờ: Face ID có thể vừa được bật trong lúc đó.
+    const door = () => Boolean(faces?.door);
     if (req.method === 'POST' && path === '/api/pair') {
       const body = await readJson(req);
       if (typeof body?.password === 'string') {
+        if (door()) return reply(res, 403, { error: 'need_face' }); // không kiểm mật khẩu, để khỏi lộ là đúng hay sai
         const { ok, wait } = await password.check(body.password);
+        if (door()) return reply(res, 403, { error: 'need_face' });
         if (!ok) return reply(res, wait ? 429 : 403, { error: wait ? 'wait' : 'bad_password', wait });
-        return reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(auth.welcome(body.name, token)) });
+        return reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(auth.welcome(body.name, token, page)) });
       }
-      const got = auth.pair(body?.code ?? '', body?.name, token);
+      const got = auth.pair(body?.code ?? '', body?.name, token, page);
       return got ? reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(got) }) : reply(res, 403, { error: 'bad_code' });
     }
 
-    if (req.method === 'GET' && path === '/api/login') return reply(res, 200, { password: password.isSet, ...(password.machine && { machine: true }), ...(auth.isLocked(token) && { locked: true }) });
+    // Face ID thay được mật khẩu: iPhone ký câu đố của máy sau khi quét mặt.
+    if (req.method === 'POST' && path === '/api/face') {
+      const body = await readJson(req);
+      const key = faces?.check(body, req.headers.host);
+      if (!key) return reply(res, 403, { error: 'bad_face' });
+      const got = auth.welcome(body.name, token, page);
+      faces.usedBy(key, auth.idOf(got));
+      return reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(got) });
+    }
 
-    const entry = auth.enter(token);
+    if (req.method === 'GET' && path === '/api/login') return reply(res, 200, { password: password.isSet, ...(password.machine && { machine: true }), ...(auth.isLocked(token, page, door()) && (door() || password.isSet) && { locked: true }),
+      ...(door() && { door: true }), ...(faces?.any && faces.at(req.headers.host) && { face: faces.ask() }),
+      // Face ID chỉ chạy ở địa chỉ dạng tên. Điện thoại lạ thì không cho biết tên đó.
+      ...(door() && faces.host && !faces.at(req.headers.host) && auth.verify(token) && { go: `https://${faces.host}${/:\d+$/.exec(req.headers.host ?? '')?.[0] ?? ''}` }) });
+
+    const entry = auth.enter(token, page, () => password.isSet, door());
     if (entry !== 'ok') return reply(res, 401, { error: entry ?? 'not_paired' });
     lastSeen = Date.now();
 
     if (req.method === 'GET' && path === '/api/frame') return serveFrame(req, res, url);
     if (req.method === 'GET' && path === '/api/sound') return serveSound(res, url);
     if (req.method === 'GET' && path === '/api/status') {
-      return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound), guard: true, change: !password.machine }, ask: auth.asks(token), machine: await machineStats(), now: Date.now() },
+      return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound), guard: true, change: !password.machine }, ask: door() || (password.isSet && auth.asks(token)), ...(door() && { door: true }), machine: await machineStats(), now: Date.now(),
+        ...(faces?.host && { face: { here: faces.at(req.headers.host), on: faces.has(auth.idOf(token)), ...(faces.others(auth.idOf(token)) && { others: true }), guide: faceGuide() } }) },
         { 'Set-Cookie': cookieFor(token) });
     }
     if (req.method === 'POST' && path === '/api/password') {
@@ -320,18 +355,29 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
       await password.change(body.new);
       auth.keepOnly(token);
       push?.keepOnly(auth.idOf(token));
+      faces?.keepOnly(auth.idOf(token));
       return reply(res, 200, { ok: true, say: 'Đã đổi mật khẩu. Các điện thoại khác phải đăng nhập lại.' });
     }
     if (path === '/api/devices') {
       if (req.method === 'POST') {
         const body = await readJson(req);
         if (typeof body?.ask === 'boolean') {
+          if (door()) return reply(res, 200, { ok: false, say: 'Máy đã có Face ID nên mở trang nào cũng phải quét. Muốn bỏ thì tắt Face ID.' });
           if (body.ask && !password.isSet) return reply(res, 200, { ok: false, say: 'Máy này chưa có mật khẩu. Đặt mật khẩu tại máy trước rồi bật lại.' });
-          auth.setAsk(token, body.ask);
-        } else if (typeof body?.remove === 'string' && auth.remove(body.remove, token)) push?.removeOf(body.remove);
+          auth.setAsk(token, body.ask, page);
+        } else if (typeof body?.remove === 'string' && auth.remove(body.remove, token)) { push?.removeOf(body.remove); faces?.removeOf(body.remove); }
         else return reply(res, 400, { error: 'bad_device' });
       }
       return reply(res, 200, { ok: true, list: auth.list(token) });
+    }
+    if (req.method === 'POST' && path === '/api/face/set') {
+      const body = await readJson(req);
+      if (body?.off === true) { faces?.removeOf(auth.idOf(token)); return reply(res, 200, { ok: true }); }
+      if (!faces?.at(req.headers.host)) return reply(res, 400, { error: 'bad_host' });
+      if (body?.ask === true) return reply(res, 200, { ok: true, ...faces.ask(true) });
+      if (!faces.add(body, auth.idOf(token), req.headers.host)) return reply(res, 200, { ok: false, say: 'Chưa bật được Face ID. Thử lại nhé.' });
+      auth.lockOthers(token, page);
+      return reply(res, 200, { ok: true, say: 'Đã bật. Từ giờ mở trang phải quét Face ID.' });
     }
     if (req.method === 'GET' && path === '/api/switches') return reply(res, 200, await commands.state());
     if (req.method === 'POST' && ['/api/command', '/api/answer', '/api/stop', '/api/run', '/api/app', '/api/switch'].includes(path)) {

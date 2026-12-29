@@ -1,11 +1,13 @@
 // Được phần Mac mở kèm. Đọc hình và trạng thái từ stdin, gửi lệnh ra stdout, ghi nhật ký ra stderr.
 import { createServer } from 'node:https';
 import { join } from 'node:path';
+import { createSecureContext } from 'node:tls';
 import { createApp } from './app.mjs';
 import { Auth } from './auth.mjs';
 import { Chats } from './chats.mjs';
 import { machineStats, setBusy } from './machine.mjs';
 import { MachineGate, PasswordGate, clearPassword } from './password.mjs';
+import { Faces, tailscaleName } from './face.mjs';
 import { Commands, loginPath } from './commands.mjs';
 import { Push } from './push.mjs';
 import { Shortcuts } from './store.mjs';
@@ -27,6 +29,7 @@ const typing = new TypingSession(OS !== 'mac' ? NO_KEYBOARD : keyboardTool(proce
 process.on('exit', () => typing.endNow());
 const certs = new Certs(dataDir, hostname);
 const push = new Push(dataDir);
+const faces = OS === 'ubuntu' ? new Faces(dataDir) : null; // các máy khác chưa có đường đưa chứng chỉ này sang iPhone
 const transfer = new Transfer({ tools });
 const commands = new Commands({
   offer: (path) => transfer.offer(path),
@@ -42,13 +45,29 @@ const chats = new Chats({ dir: dataDir, path: loginPath, notify: (title, body, c
 const followCursor = OS === 'mac' ? cursorTool(tools, (msg) => app.onMac(msg)) : () => {};
 const app = createApp({
   chats, os: OS,
+  faces, faceGuide: () => guide?.() ?? null,
   auth, password: OS === 'ubuntu' ? new MachineGate(join(import.meta.dirname, '../mat-khau.py')) : new PasswordGate(dataDir), typing, commands, transfer, push, shortcuts: new Shortcuts(dataDir), send, machineStats,
   publicDir: join(import.meta.dirname, '../public'),
   onClients: (viewing) => { send({ t: 'viewing', on: viewing }); followCursor(viewing); },
 });
 
+/** Tên Tailscale của máy và chứng chỉ riêng cho tên đó. Địa chỉ số vẫn dùng chứng chỉ cũ, nên iPhone đang vào không bị ảnh hưởng. */
+let named = null; // { host, caPath, home, certs, context }
+async function syncName() {
+  const host = faces && await tailscaleName();
+  if (!host) return; // Tailscale đang tắt thì giữ tên đã biết
+  const own = named?.host === host ? named.certs : new Certs(dataDir, host, undefined, host);
+  const c = own.current([]);
+  if (named?.host === host && !c.changed) return;
+  named = { host, caPath: own.caPath, home: `https://${hostname}:${port}`, certs: own, context: createSecureContext({ key: c.key, cert: c.cert, minVersion: 'TLSv1.2' }) };
+  faces.host = host;
+}
+const syncNameSafely = () => syncName().catch((err) => console.error('Không chuẩn bị được địa chỉ cho Face ID:', err.message));
+await syncNameSafely();
+
 const { key, cert } = certs.current();
-const server = createServer({ key, cert, minVersion: 'TLSv1.2' }, app.listener);
+const SNICallback = (name, done) => done(null, name.toLowerCase() === named?.host ? named.context : undefined);
+const server = createServer({ key, cert, minVersion: 'TLSv1.2', SNICallback }, app.listener);
 server.requestTimeout = 60 * 60_000; // file lớn qua mạng chậm
 server.on('error', (err) => { console.error('Không mở được cổng', port, err.message); process.exit(1); });
 server.listen(port, '0.0.0.0', () => {
@@ -56,12 +75,13 @@ server.listen(port, '0.0.0.0', () => {
   console.error(new Date().toISOString(), `Đang chạy ở https://${hostname}:${port}`);
 });
 setInterval(() => {
+  syncNameSafely();
   try {
     const c = certs.current();
     if (c.changed) server.setSecureContext({ key: c.key, cert: c.cert, minVersion: 'TLSv1.2' });
   } catch (err) { console.error('Không làm mới được chứng chỉ:', err.message); }
 }, 60_000).unref();
-if (OS !== 'mac') serveCertificate(certs.caPath, `:${port}`);
+const guide = OS !== 'mac' ? serveCertificate(certs.caPath, `:${port}`, () => named) : null;
 
 const parser = new FrameParser((type, body) => {
   if (type === 1) return app.onFrame(body.readUInt32BE(0), body.subarray(4));
@@ -71,6 +91,7 @@ const parser = new FrameParser((type, body) => {
   else if (msg.t === 'revoke') {
     auth.revokeAll();
     push.clear();
+    faces?.clear();
     clearPassword(dataDir); // điện thoại bị mất có thể đã lưu mật khẩu
     send({ t: 'revoked' });
   }

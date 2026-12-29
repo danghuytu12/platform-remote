@@ -23,7 +23,9 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Chuột của máy vẽ thành mũi tên to, đỏ trên điện thoại. Đổi màn thì chuột sang theo (Mac, Ubuntu, Windows). Vì sao làm vậy: `kb/decisions/2026-12-28-chuot-to-do.md`.
 - Mở trang ra là chạm được ngay vào hình như điện thoại cảm ứng (cả bốn loại máy). Tắt Điều khiển thì chỉ xem, và nhớ là tắt. Vì sao: `kb/decisions/2026-12-28-cham-nhu-dien-thoai.md`.
 - Mở trang thì ngăn kéo cất sẵn, bàn di chỉ hiện khi bấm nút. Đang xem thì iPhone không tự tắt màn hình, 15 phút không chạm thì thôi giữ.
-- Hỏi lại mật khẩu khi rời trang quá 5 phút (tắt sẵn), danh sách điện thoại đã đăng nhập (cả ba máy). Xem `kb/decisions/2026-12-28-hoi-lai-mat-khau.md`.
+- Mở trang, rời trang quá 5 phút hoặc máy vừa khóa thì phải nhập lại mật khẩu (bật sẵn, cả ba máy). Xem `kb/decisions/2026-12-29-hoi-mat-khau-moi-lan-mo.md`.
+- Danh sách điện thoại đã đăng nhập, gỡ được từng chiếc (cả ba máy).
+- Ubuntu: vào bằng Face ID ở địa chỉ tên Tailscale (`server/face.mjs`). Đã bật thì đó là cửa duy nhất, ngoài mã 8 số. Xem `kb/decisions/2026-12-29-face-id-cua-ngoai.md`.
 - Kéo thả bằng nút **Kéo thả**, hoặc chạm rồi kéo ngay.
 - Đọc bằng giọng nói ở ô ra lệnh và khung chat Claude (cả ba máy). Chung một bộ nghe trong `public/app.js`.
 - Dùng chung một chat với VS Code: `server/bridge.mjs`, gọi qua `server/cau-noi` (Mac, Ubuntu) hoặc `cau-noi.exe` (Windows).
@@ -35,6 +37,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Chat mới từ điện thoại chọn sẵn Opus 5.6, Rất cao, Toàn quyền (nếu máy đã cho phép trong VS Code), tự chạy tiếp. Đặt ở `FIRST` trong `server/chats.mjs`.
 - Nút Khóa máy và ô mật khẩu mở khóa nằm ngay trên khung hình. Mở khóa từ iPhone có ở cả ba.
 - Chưa có hình của máy (đang khóa, đang nối) thì khung hình có ảnh nền Manchester United (`public/stadium.webp`).
+- Máy khóa mà bấm Điều khiển, Gõ chữ, Đổi màn thì tới ô mở khóa. Mở từ iPhone rồi rời đi 2 phút thì tự khóa lại. Xem `kb/decisions/2026-12-29-tu-khoa-lai.md`.
 - Ubuntu mở khóa bằng `ubuntu/mat-khau.py mo-khoa`: hệ thống kiểm mật khẩu rồi `loginctl unlock-session`, không gõ vào màn hình khóa.
 - Windows mở khóa qua một dịch vụ riêng chạy quyền hệ thống (`windows/MoKhoa.cs`), bộ cài hỏi trước khi bật. Xem `kb/decisions/2026-12-28-mo-khoa-windows.md`.
 - Android: xem, chạm, gõ chữ, phím Quay lại, Màn chính, Gần đây.
@@ -45,10 +48,12 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 
 ## Chưa thử trên máy thật
 
+- Vào bằng Face ID: đã thử với Face ID ảo của Chrome, chưa thử từ iPhone thật.
 - Khung xin phép và bấm thông báo tới thẳng chat: đã thử với Claude Code thật và trình duyệt cỡ iPhone, chưa thử từ iPhone thật.
 - Chuột to màu đỏ, đổi màn kéo chuột theo, chạm như điện thoại cảm ứng: đã thử với máy giả hai màn hình, chưa thử từ iPhone thật.
-- iPhone tự điền mật khẩu bằng Face ID khi trang hỏi lại, và giữ iPhone sáng: mới thử trong trình duyệt trên máy tính.
-- Thông báo Claude đang chờ hiện lên lúc trang đang mở trên iPhone: mới thử phần máy chủ.
+- Hỏi mật khẩu khi mở trang và khi máy khóa, iPhone tự điền bằng Face ID, giữ iPhone sáng: mới thử trong trình duyệt trên máy tính.
+- Tự khóa lại sau khi mở khóa từ iPhone: mới thử với máy giả, chưa thử trên máy thật.
+- Thông báo Claude đang chờ hiện lên lúc trang đang mở trên iPhone: mới thử phần máy chủ. Lúc trang đóng thì đã thấy báo trên iPhone thật.
 - Micro ở khung chat Claude trên iPhone thật: mới thử bằng bộ nghe giả.
 - iPhone thật với giao diện mới; bản mới trên Ubuntu.
 - Ubuntu 22.04: đã chạy từng tính năng của Mac trong GNOME 42 ẩn. Chưa thử trên màn hình thật: mở khóa bằng mật khẩu thật, tắt màn hình, Claude.
@@ -71,5 +76,5 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 ## Cần nhớ
 
 - Khóa ký Android ở `~/Library/Application Support/DieuKhienMac/android`, không nằm trong thư mục này. Mất thì phải gỡ ứng dụng ra cài lại.
-- Máy đang khóa thì chat Claude từ iPhone vẫn dùng được, không hỏi mật khẩu máy. Xem `kb/decisions/2026-12-28-gop-hai-ban.md`.
+- Máy đang khóa thì ra lệnh và chat Claude từ iPhone vẫn dùng được, sau khi quét Face ID (chưa bật Face ID thì nhập lại mật khẩu).
 - Ubuntu: đừng thử nút Tắt màn hình (`ubuntu/tools.py`) trên màn hình ẩn, GNOME sẽ sập vì màn hình giả không có hàm tắt. Màn hình thật thì chưa thử.
