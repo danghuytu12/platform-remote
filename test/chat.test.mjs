@@ -433,3 +433,198 @@ test('chat ở VS Code chưa nối mà đang xin phép: cho điện thoại bi�
     assert.equal((await chats.read(id, 0, '', 0)).fix, '');
   }
 });
+
+/** Một chat ở VS Code chưa nối với điện thoại. `at` đổi trạng thái của nó rồi cho máy chủ xem lại; `wait` để máy chủ xem đều trong một lúc. */
+function unlinked({ touched = () => 0, lastSeen = () => 0, entrypoint = 'claude-vscode', stamped = true } = {}) {
+  const id = randomUUID();
+  const told = [];
+  const logs = new Logs(mkdtempSync(join(tmpdir(), 'dkm-claude-')));
+  const s = { pid: 999999999, sessionId: id, cwd: '/nha/du-an-a', entrypoint, status: 'idle', statusUpdatedAt: Date.now() };
+  logs.sessions = async () => [{ ...s }];
+  const phone = new Chats({ dir: mkdtempSync(join(tmpdir(), 'dkm-')), logs, program: [process.execPath, GIA], bridged: () => true, notify: (...a) => told.push(a), touchedAt: touched, lastSeen, noticeMs: 100, quietMs: 400 });
+  open.push(phone);
+  return { told, done: ['Claude đã xong', 'Chat trong thư mục du-an-a', id], ask: ['Claude cần bạn trả lời', 'Chat trong thư mục du-an-a. Trả lời ở máy.', id],
+    at: async (status) => { Object.assign(s, { status, statusUpdatedAt: stamped ? Date.now() : undefined }); await phone.follow(); },
+    wait: async (ms) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) await phone.follow(); } };
+}
+
+test('Claude ở VS Code làm xong khi không ai ở máy: báo một lần, kể cả chat chưa nối với điện thoại', async () => {
+  const { told, done, at, wait } = unlinked();
+  await at('idle');
+  await wait(200);
+  assert.deepEqual(told, []); // chat vốn đang nghỉ thì không báo
+  await at('busy');
+  await at('idle');
+  assert.deepEqual(told, []); // chờ một chút, biết đâu Claude chạy tiếp
+  await wait(300);
+  assert.deepEqual(told, [done]);
+});
+
+test('Claude xong mà chạy tiếp ngay thì chưa báo, xong hẳn mới báo', async () => {
+  const { told, done, at, wait } = unlinked();
+  await at('busy');
+  await at('idle');
+  await at('busy');
+  await wait(300);
+  assert.deepEqual(told, []);
+  await at('idle');
+  await wait(300);
+  assert.deepEqual(told, [done]);
+});
+
+test('có người chạm vào máy sau khi Claude xong thì không báo', async () => {
+  let touched = 0;
+  const { told, at, wait } = unlinked({ touched: () => touched });
+  await at('busy');
+  await at('idle');
+  touched = Date.now() + 2000;
+  await wait(200);
+  touched = 0; // người đó đi rồi cũng không báo lại chuyện cũ
+  await wait(300);
+  assert.deepEqual(told, []);
+});
+
+test('vừa chạm vào máy trước khi Claude xong: đợi máy yên một lúc rồi mới báo', async () => {
+  const touched = Date.now();
+  const { told, done, at, wait } = unlinked({ touched: () => touched });
+  await at('busy');
+  await at('idle');
+  await wait(200);
+  assert.deepEqual(told, []);
+  await wait(400);
+  assert.deepEqual(told, [done]);
+});
+
+test('mở trang trên điện thoại sau khi Claude xong thì không báo', async () => {
+  let seen = 0;
+  const { told, at, wait } = unlinked({ lastSeen: () => seen });
+  await at('busy');
+  await at('idle');
+  seen = Date.now() + 2000;
+  await wait(300);
+  assert.deepEqual(told, []);
+});
+
+test('chat VS Code đã nối với điện thoại làm xong cũng theo luật đó, và không báo hai lần', NO_WINDOWS, async (t) => {
+  const told = [];
+  let touched = 0;
+  const { phone, tabs, logs, openTab } = withCode(t, { notify: (...a) => told.push(a), touchedAt: () => touched, noticeMs: 100, quietMs: 400 });
+  const watch = async (ms) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) await phone.follow(); };
+  await openTab();
+  const id = await tabAt(logs, 'idle');
+  typed(tabs[0], 'chào');
+  assert.equal((await until(phone, id, idle)).shared, true);
+  await phone.say({ id, text: 'việc một' });
+  await until(phone, id, (x) => idle(x) && x.items.length === 4);
+  await watch(500);
+  assert.deepEqual(told, [['Claude đã xong', `Chat trong thư mục ${PROJECT.split('/').at(-1)}`, id]]);
+  touched = Date.now() + 60_000; // có người ngồi ở máy
+  await phone.say({ id, text: 'việc hai' });
+  await until(phone, id, (x) => idle(x) && x.items.length === 6);
+  await watch(500);
+  assert.equal(told.length, 1);
+});
+
+test('chat chưa nối với điện thoại đang chờ đồng ý: vẫn báo, nói rõ là trả lời ở máy, cả khi có người ở máy', async () => {
+  for (const entrypoint of ['claude-vscode', 'cli']) {
+    const { told, ask, at, wait } = unlinked({ entrypoint, touched: () => Date.now() });
+    await at('busy');
+    await at('waiting');
+    assert.deepEqual(told, [], entrypoint); // chờ một chút, biết đâu người ở máy trả lời ngay
+    await wait(300);
+    assert.deepEqual(told, [ask], entrypoint);
+  }
+});
+
+test('trả lời ở máy trước khi kịp báo thì thôi, hỏi lại lần nữa thì báo lần nữa', async () => {
+  const { told, ask, at, wait } = unlinked({ touched: () => Date.now() });
+  await at('waiting');
+  await at('busy');
+  await wait(200);
+  assert.deepEqual(told, []);
+  await at('waiting');
+  await wait(200);
+  await at('waiting'); // vừa trả lời xong đã hỏi câu mới, máy chủ không kịp thấy lúc chạy ở giữa
+  await wait(200);
+  assert.deepEqual(told, [ask, ask]);
+});
+
+test('đang chờ đồng ý mà trang trên điện thoại mở ở chỗ khác: vẫn báo, dù trang mở suốt hay vừa đóng', async () => {
+  for (const still of [true, false]) {
+    let seen = 0;
+    const { told, ask, at, wait } = unlinked({ lastSeen: () => (still ? Date.now() + 2000 : seen) });
+    await at('waiting');
+    seen = Date.now() + 2000; // mở trang rồi đóng ngay, chưa vào chat
+    await wait(300);
+    assert.deepEqual(told, [ask], `trang mở suốt: ${still}`);
+  }
+});
+
+test('chat VS Code đã nối đang chờ đồng ý: trang mở ở chỗ khác thì báo, đang mở đúng chat đó thì thôi', NO_WINDOWS, async (t) => {
+  const told = [];
+  const { phone, tabs, logs, openTab } = withCode(t, { notify: (...a) => told.push(a), lastSeen: () => Date.now() + 2000, noticeMs: 600 });
+  const get = (id, { size: have = 0, mark = '' }) => phone.handle('GET', '/api/chat', new URLSearchParams({ id, have, mark })); // hỏi tiếp như điện thoại
+  await openTab();
+  const id = await tabAt(logs, 'idle');
+  typed(tabs[0], 'xin phép có hook');
+  await tabAt(logs, 'waiting');
+  await phone.follow();
+  await new Promise((r) => setTimeout(r, 900));
+  assert.deepEqual(told, [['Claude cần bạn trả lời', `Chat trong thư mục ${PROJECT.split('/').at(-1)}`, id]]);
+  phone.running(id).answer((await until(phone, id, (x) => x.live?.asks.length)).live.asks[0].id, 'allow');
+  let c = await until(phone, id, idle);
+
+  await phone.say({ id, text: 'xin phép có hook' });
+  while (c.state !== 'wait') c = await get(id, c); // điện thoại đang mở chat này nên nhận được câu hỏi
+  const next = get(id, c); // hiện lên màn hình rồi thì hỏi tiếp
+  await new Promise((r) => setTimeout(r, 900));
+  assert.equal(told.length, 1);
+  phone.running(id).answer(c.live.asks[0].id, 'allow');
+  await next;
+});
+
+test('điện thoại nhận được câu hỏi nhưng tắt màn hình trước khi hiện ra thì vẫn báo', NO_WINDOWS, async (t) => {
+  const told = [];
+  const { phone, tabs, logs, openTab } = withCode(t, { notify: (...a) => told.push(a), lastSeen: () => Date.now() + 2000, noticeMs: 600 });
+  await openTab();
+  const id = await tabAt(logs, 'idle');
+  typed(tabs[0], 'xin phép có hook');
+  await tabAt(logs, 'waiting');
+  let c = { size: 0, mark: '' };
+  while (c.state !== 'wait') c = await phone.handle('GET', '/api/chat', new URLSearchParams({ id, have: c.size, mark: c.mark })); // nhận rồi im luôn
+  await new Promise((r) => setTimeout(r, 900));
+  assert.equal(told.length, 1);
+});
+
+test('chat do chương trình khác tự chạy thì không báo', async () => {
+  const { told, at, wait } = unlinked({ entrypoint: 'sdk-cli' });
+  await at('busy');
+  await at('waiting');
+  await wait(200);
+  await at('idle');
+  await wait(200);
+  assert.deepEqual(told, []);
+});
+
+test('phiên không ghi giờ đổi trạng thái: vẫn báo đúng một lần', async () => {
+  const { told, ask, at, wait } = unlinked({ stamped: false });
+  await at('waiting');
+  await wait(400);
+  assert.deepEqual(told, [ask]);
+});
+
+test('chưa nối được ngay nhưng lát sau nối được: chỉ báo một lần, không bảo về máy trả lời', NO_WINDOWS, async (t) => {
+  const told = [];
+  const { phone, tabs, logs, openTab } = withCode(t, { notify: (...a) => told.push(a), noticeMs: 300 });
+  await openTab();
+  const id = await tabAt(logs, 'idle');
+  typed(tabs[0], 'xin phép có hook');
+  await tabAt(logs, 'waiting');
+  const doors = process.env.DKM_DOORS;
+  process.env.DKM_DOORS = mkdtempSync(join(tmpdir(), 'dkm-'));
+  await phone.follow();
+  assert.equal(phone.get(id), null);
+  process.env.DKM_DOORS = doors;
+  for (let i = 0; i < 20; i++) { await phone.follow(); await new Promise((r) => setTimeout(r, 50)); }
+  assert.deepEqual(told, [['Claude cần bạn trả lời', `Chat trong thư mục ${PROJECT.split('/').at(-1)}`, id]]);
+});

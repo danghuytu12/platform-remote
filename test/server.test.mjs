@@ -532,3 +532,22 @@ test('đọc số liệu máy', () => {
   assert.equal(parseVmStat('(page size of 16384 bytes)\nPages active:   10.\nPages wired down:  5.\nPages occupied by compressor: 1.\n'), 16 * 16384);
   assert.deepEqual(parsePs(' %CPU COMM\n 60,0 Google Chrome\n 3.0 x\n 20.0 Google Chrome Helper (Renderer)\n', 8), [{ name: 'Google Chrome', cpu: 10 }]);
 });
+
+test('biết lần cuối có người chạm vào máy, không tính lúc điều khiển từ điện thoại', async () => {
+  const dir = tmp();
+  const mine = createApp({ auth: new Auth(dir), password: new PasswordGate(dir), typing: { touch() {}, end() {} }, send() {}, machineStats, publicDir: join(import.meta.dirname, '../public') });
+  const ago = () => Math.round((Date.now() - mine.touchedAt()) / 1000);
+  try {
+    assert.equal(mine.touchedAt(), 0); // máy chưa báo gì
+    mine.onMac({ ...STATUS, idle: 30 });
+    assert.equal(ago(), 30);
+    mine.onMac({ ...STATUS, idle: 3, locked: true });
+    assert.equal(mine.touchedAt(), 0); // máy đang khóa thì không có ai ngồi
+    mine.onMac({ ...STATUS, idle: 0, displays: [] });
+    assert.equal(mine.touchedAt(), 0); // phần đọc máy chưa chạy, số 0 này không có nghĩa
+  } finally { mine.close(); }
+  assert.equal((await call('/api/status', { headers: { cookie } })).status, 200); // điện thoại vừa dùng
+  app.onMac({ ...STATUS, idle: 1 });
+  assert.equal(app.touchedAt(), 0);
+  app.onMac(STATUS);
+});

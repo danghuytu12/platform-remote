@@ -1,3 +1,4 @@
+import { getDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import assert from 'node:assert/strict';
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -42,6 +43,26 @@ test('gửi thông báo: điện thoại giải mã được, vé ký đúng, b�
   assert.ok(verify('sha256', Buffer.from(jwt.slice(0, at)), { key: pub, dsaEncoding: 'ieee-p1363' }, b(jwt.slice(at + 1))));
   assert.equal(new Push(dir).publicKey, push.publicKey);
   status = 410; assert.equal(await push.send('a', 'b'), 0); assert.equal(push.count, 0);
+});
+
+test('mạng chập chờn lúc gửi thông báo: gửi lại tới khi được, điện thoại vừa bị gỡ thì thôi, và không gửi lại khi Apple từ chối', async () => {
+  const phone = createECDH('prime256v1'); phone.generateKeys();
+  const sub = { endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: phone.getPublicKey('base64url'), auth: randomBytes(16).toString('base64url') } };
+  const go = async (answers, { during = () => {}, ...how } = {}) => {
+    let calls = 0;
+    const push = new Push(tmp(), { retryMs: [20, 20], fetch: async () => { const a = answers[calls++]; during(push); if (a === 'mất mạng') throw new TypeError('fetch failed'); return new Response(null, { status: a }); } });
+    push.add(sub, 'iphone');
+    return [await push.send('a', 'b', how), calls];
+  };
+  assert.deepEqual(await go(['mất mạng', 503, 201]), [1, 3]);
+  assert.deepEqual(await go(['mất mạng', 'mất mạng', 'mất mạng', 201]), [0, 3]);
+  assert.deepEqual(await go([403, 201]), [0, 1]);
+  assert.deepEqual(await go(['mất mạng', 201], { during: (push) => push.removeOf('iphone') }), [0, 1]);
+  assert.deepEqual(await go(['mất mạng', 201], { once: true }), [0, 1]); // người dùng đang đứng chờ câu trả lời
+});
+
+test('đường mạng tới Apple chậm hơn 250 ms vẫn nối được: Node mặc định bỏ mỗi địa chỉ sau 250 ms', () => {
+  assert.ok(getDefaultAutoSelectFamilyAttemptTimeout() >= 2000);
 });
 
 test('chỉ báo khi không ai đang xem', async () => {

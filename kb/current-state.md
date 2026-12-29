@@ -30,9 +30,13 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Đọc bằng giọng nói ở ô ra lệnh và khung chat Claude (cả ba máy). Chung một bộ nghe trong `public/app.js`.
 - Dùng chung một chat với VS Code: `server/bridge.mjs`, gọi qua `server/cau-noi` (Mac, Ubuntu) hoặc `cau-noi.exe` (Windows).
 - Claude ở VS Code xin phép thì điện thoại hiện khung giống vậy và báo về iPhone, kể cả khi chưa mở chat đó. Xem `kb/decisions/2026-12-29-xin-phep-nhu-vs-code.md`.
+- Chat chưa dùng chung và Claude trong cửa sổ lệnh đang chờ đồng ý cũng báo về iPhone, kèm “Trả lời ở máy”. Xem `kb/decisions/2026-12-29-bao-khi-claude-xong.md`.
+- Claude đang chờ thì báo cả khi trang trên iPhone đang mở ở chỗ khác, chỉ thôi khi iPhone đang mở đúng chat đó. Gửi hỏng vì mạng thì gửi lại 3 lần.
+- Claude ở VS Code làm xong mà không ai ở máy thì báo về iPhone, kể cả chat chưa dùng chung. Xem `kb/decisions/2026-12-29-bao-khi-claude-xong.md`.
 - Chat mới từ điện thoại tự mở tab trong VS Code rồi gửi vào đó, khi máy đã bật dùng chung. Không mở được thì Claude chạy riêng và điện thoại báo.
 - Chat mới từ điện thoại chọn sẵn Opus 5.6, Rất cao, Toàn quyền (nếu máy đã cho phép trong VS Code), tự chạy tiếp. Đặt ở `FIRST` trong `server/chats.mjs`.
 - Nút Khóa máy và ô mật khẩu mở khóa nằm ngay trên khung hình. Mở khóa từ iPhone có ở cả ba.
+- Chưa có hình của máy (đang khóa, đang nối) thì khung hình có ảnh nền Manchester United (`public/stadium.webp`).
 - Máy khóa mà bấm Điều khiển, Gõ chữ, Đổi màn thì tới ô mở khóa. Mở từ iPhone rồi rời đi 2 phút thì tự khóa lại. Xem `kb/decisions/2026-12-29-tu-khoa-lai.md`.
 - Ubuntu mở khóa bằng `ubuntu/mat-khau.py mo-khoa`: hệ thống kiểm mật khẩu rồi `loginctl unlock-session`, không gõ vào màn hình khóa.
 - Windows mở khóa qua một dịch vụ riêng chạy quyền hệ thống (`windows/MoKhoa.cs`), bộ cài hỏi trước khi bật. Xem `kb/decisions/2026-12-28-mo-khoa-windows.md`.
@@ -49,6 +53,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Chuột to màu đỏ, đổi màn kéo chuột theo, chạm như điện thoại cảm ứng: đã thử với máy giả hai màn hình, chưa thử từ iPhone thật.
 - Hỏi mật khẩu khi mở trang và khi máy khóa, iPhone tự điền bằng Face ID, giữ iPhone sáng: mới thử trong trình duyệt trên máy tính.
 - Tự khóa lại sau khi mở khóa từ iPhone: mới thử với máy giả, chưa thử trên máy thật.
+- Thông báo Claude đang chờ hiện lên lúc trang đang mở trên iPhone: mới thử phần máy chủ. Lúc trang đóng thì đã thấy báo trên iPhone thật.
 - Micro ở khung chat Claude trên iPhone thật: mới thử bằng bộ nghe giả.
 - iPhone thật với giao diện mới; bản mới trên Ubuntu.
 - Ubuntu 22.04: đã chạy từng tính năng của Mac trong GNOME 42 ẩn. Chưa thử trên màn hình thật: mở khóa bằng mật khẩu thật, tắt màn hình, Claude.

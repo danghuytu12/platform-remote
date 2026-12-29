@@ -33,6 +33,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
   let cursor = null;          // { display, at } chỗ con trỏ, để điện thoại vẽ chuột và cho hình đi theo
   const history = [];         // ứng dụng đã dùng, chỉ giữ trong bộ nhớ
   let lastSeen = 0;
+  let macAt = 0;              // lúc máy báo trạng thái gần nhất
   let clientShown = false;
   let dragTimer = null;
   let held = false; // đang giữ chuột trái từ bàn di
@@ -102,6 +103,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
     if (msg.locked && !mac?.locked) { auth.lockAll(); openedByPhone = false; lockSent = 0; }
     if (!msg.locked && mac?.locked && Date.now() - unlockAsked < UNLOCK_MS) { openedByPhone = true; unlockAsked = 0; }
     mac = msg;
+    macAt = Date.now();
     const f = msg.locked ? { name: null, title: null } : msg.front;
     if (!f) return;
     const now = Date.now();
@@ -109,6 +111,13 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
     if (top && top.name === f.name) { top.title = f.title ?? top.title; top.last = now; return; }
     history.unshift({ name: f.name, title: f.title ?? null, start: now, last: now });
     history.length = Math.min(history.length, 40);
+  }
+
+  /** Lần cuối có người ngồi ở máy chạm chuột, bàn phím. 0: không biết, hoặc không có ai. Điều khiển từ điện thoại cũng làm máy tính là có chạm, nên trừ ra. */
+  function touchedAt() {
+    if (!mac?.displays?.length || mac.locked || !Number.isFinite(mac.idle)) return 0;
+    const at = macAt - mac.idle * 1000;
+    return at > lastSeen + 5000 ? at : 0;
   }
 
   /** Màn hình, chuột và bàn phím cho Claude dùng khi làm việc. */
@@ -401,7 +410,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
       const body = await readJson(req);
       if (typeof body?.off === 'string') { push.remove(body.off); return reply(res, 200, { ok: true }); }
       if (!push.add(body?.sub, auth.idOf(token))) return reply(res, 400, { error: 'bad_sub' });
-      const got = body.hello !== true || await push.send('Đã bật thông báo', 'Máy Mac sẽ báo khi làm xong việc hoặc cần bạn đồng ý.', { subs: [{ endpoint: body.sub.endpoint, ...body.sub.keys }] }) > 0;
+      const got = body.hello !== true || await push.send('Đã bật thông báo', 'Máy Mac sẽ báo khi làm xong việc hoặc cần bạn đồng ý.', { subs: [{ endpoint: body.sub.endpoint, ...body.sub.keys }], once: true }) > 0;
       if (!got) push.remove(body.sub.endpoint);
       return reply(res, 200, { ok: got });
     }
@@ -418,6 +427,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
   return {
     onFrame, onSound, onMac, about, screen,
     lastSeen: () => lastSeen,
+    touchedAt,
     canControl: () => Boolean(mac?.perms.control),
     close: () => { clearInterval(tick); clearTimeout(dragTimer); },
     listener: (req, res) => handle(req, res).catch((err) => {

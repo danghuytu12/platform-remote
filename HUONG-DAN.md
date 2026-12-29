@@ -71,7 +71,7 @@ Nói việc cần làm bằng lời thường, máy tự làm từng bước t�
 Cả ba nằm trong **Ra lệnh**.
 
 - **Nút lệnh:** bấm **Thêm nút**, đặt tên và ghi việc cần làm, ví dụ "mở Chrome, mở Code, âm lượng 30". Sau đó bấm một cái là chạy. **Sửa nút** để đổi hoặc xóa.
-- **Báo về iPhone:** bật một lần, máy sẽ báo khi làm xong việc hoặc cần bạn đồng ý mà bạn không mở trang. Phải mở trang từ biểu tượng trên màn hình chính, iOS 16.4 trở lên. Thông báo đi qua Apple nhưng đã mã hóa, Apple không đọc được. Nội dung có thể hiện trên màn hình khóa.
+- **Báo về iPhone:** bật một lần, máy sẽ báo khi làm xong việc hoặc cần bạn đồng ý mà bạn không mở trang. Riêng chat Claude đang chờ bạn trả lời thì trang đang mở cũng báo, trừ khi bạn đang mở đúng chat đó. Phải mở trang từ biểu tượng trên màn hình chính, iOS 16.4 trở lên. Thông báo đi qua Apple nhưng đã mã hóa, Apple không đọc được. Nội dung có thể hiện trên màn hình khóa.
 - **Ảnh, file:** bấm **Sang Mac** thì file từ iPhone vào thư mục "Từ iPhone" trong thư mục nhà của máy Mac. Bấm **Về iPhone** thì chọn trong 12 file mới nhất ở Desktop, Downloads, Documents, hoặc ra lệnh "gửi file ... về điện thoại". Bấm **Tải**, xong bấm **Lưu**. Giữ trang mở trong lúc gửi.
 - **Chữ đã chép:** đưa chữ vừa chép từ máy này sang máy kia rồi dán.
 - **File bất kỳ:** bấm **Về iPhone**, rồi **Tìm trong các thư mục** để mở từng thư mục của bạn trên máy. Mục ẩn và file chứa khóa, mật khẩu thì không hiện.
@@ -97,7 +97,7 @@ Bấm **Claude** để thấy các chat Claude Code trên máy, mới nhất ở
 - Máy Ubuntu: `/home/<tên của bạn>/.local/share/dieu-khien/app/server/cau-noi`
 - Máy Windows: `C:\Users\<tên của bạn>\AppData\Local\DieuKhien\cau-noi\cau-noi.exe`
 
-Từ đó tin nhắn, câu trả lời và câu xin phép hiện ở cả hai nơi, trả lời ở đâu cũng được. Claude ở VS Code cần bạn đồng ý mà bạn không mở trang thì iPhone báo sau khoảng 10 giây (nếu đã bật **Báo về iPhone**), bấm vào thông báo là tới thẳng câu hỏi. Chat mở từ trước khi dán đường dẫn này thì phải tải lại cửa sổ VS Code rồi mở lại chat mới dùng chung được. **Trước khi gỡ chương trình này, hãy xóa dòng đó trong VS Code**, nếu không Claude trong VS Code sẽ không mở được.
+Từ đó tin nhắn, câu trả lời và câu xin phép hiện ở cả hai nơi, trả lời ở đâu cũng được. Claude ở VS Code cần bạn đồng ý mà bạn không đang mở chat đó trên iPhone thì iPhone báo sau khoảng 10 giây (nếu đã bật **Báo về iPhone**), bấm vào thông báo là tới thẳng câu hỏi. Chat chưa dùng chung và Claude chạy trong cửa sổ lệnh cũng được báo, nhưng thông báo ghi thêm “Trả lời ở máy” vì iPhone chưa trả lời thay được. Claude ở VS Code làm xong thì iPhone cũng báo, kể cả chat chưa dùng chung, nhưng chỉ khi không có ai ở máy: có người chạm chuột hay bàn phím sau khi Claude xong thì thôi, vừa chạm ngay trước đó thì đợi máy yên một phút. Chat mở từ trước khi dán đường dẫn này thì phải tải lại cửa sổ VS Code rồi mở lại chat mới dùng chung được. **Trước khi gỡ chương trình này, hãy xóa dòng đó trong VS Code**, nếu không Claude trong VS Code sẽ không mở được.
 
 ### Bàn di chuột và kéo thả
 

@@ -21,6 +21,8 @@ const CLOSED = 20;               // số chat đã đóng còn hiện trong danh
 const IDLE = 600;                // giây rảnh thì thả tiến trình; nhắn tiếp thì mở lại
 const MAX_RUNNING = 10;
 const TAB_WAIT = 20_000;          // mili giây chờ VS Code mở xong một tab chat mới
+const NOTICE = 6000;              // mili giây chờ trước khi báo về iPhone, biết đâu có người vừa thấy
+const QUIET = 60_000;             // mili giây không ai chạm vào máy thì coi như không ai ngồi đó
 const MAX_PICTURES = 4;
 const MAX_FILES = 10;
 const MAX_FILE = 25 * 1024 * 1024;
@@ -368,7 +370,11 @@ const far = (pid) => new Promise((resolve, reject) => {
 
 export class Chats {
   all = new Map(); models = []; commands = new Map(); #logs; #program; #keep; #inbox; #path; #lock = Promise.resolve(); #notify; #lastSeen; #timer; #quitting = false; #checking = false; #run; #bridged; #tabWait; #skip; #opening = Promise.resolve();
-  constructor({ dir, logs = new Logs(), program = claudePath(), path = async () => process.env.PATH, notify = () => {}, lastSeen = () => 0, run = promisify(execFile), bridged = usesBridge, tabWait = TAB_WAIT, skip = maySkip }) {
+  #touchedAt; #noticeMs; #quietMs; #was = new Map(); #due = new Map(); // was: các chat mở trên máy ở lần xem trước. due: điều sắp báo về iPhone
+  #shown = new Map(); // chat đang chờ đã gửi tới điện thoại: { mark, at }, seen: điện thoại đã hiện nó ra
+  constructor({ dir, logs = new Logs(), program = claudePath(), path = async () => process.env.PATH, notify = () => {}, lastSeen = () => 0, run = promisify(execFile), bridged = usesBridge, tabWait = TAB_WAIT, skip = maySkip,
+    touchedAt = () => 0, noticeMs = NOTICE, quietMs = QUIET }) {
+    this.#touchedAt = touchedAt; this.#noticeMs = noticeMs; this.#quietMs = quietMs;
     this.#logs = logs; this.#program = program; this.#path = path; this.#notify = notify; this.#lastSeen = lastSeen; this.#run = run; this.#bridged = bridged; this.#tabWait = tabWait; this.#skip = skip;
     this.#keep = new Keeper(dir);
     this.#inbox = join(dir, 'tep-gui-claude');
@@ -402,17 +408,23 @@ export class Chats {
   #info = (r) => { this.models = r.models; this.commands.set(r.cwd, r.commands); this.#keep.learn(r.models, r.commands); };
   /** Một lượt vừa bắt đầu hoặc vừa kết thúc. Đang tắt thì để nguyên dấu "đang dở" cho lần bật sau. */
   #turn = (r, what) => {
-    if (what === 'ask') return this.#tell(r, 'Claude cần bạn trả lời', () => r.state === 'wait');
+    if (what === 'ask') {
+      const at = Date.now();
+      return this.#tell(r, 'Claude cần bạn trả lời', () => r.state === 'wait' && !this.#saw(r.chat, at), true);
+    }
     if (what === 'start') return this.#keep.put(r.chat, { busy: true, mode: r.mode, at: 0, seen: 0, why: '' });
     if (this.#quitting) return undefined;
     this.#keep.put(r.chat, { mode: r.mode });
     if (what === 'done') this.#keep.fine(r.chat); else this.#keep.broke(r.chat, what, what === 'limit' ? r.reset : 0);
-    return this.#tell(r, what === 'done' ? 'Claude đã xong' : 'Claude bị gián đoạn', () => r.state === 'done');
+    const title = what === 'done' ? 'Claude đã xong' : 'Claude bị gián đoạn';
+    const still = () => r.state === 'done';
+    if (r.shared) return this.#due.set(r.chat, { cwd: r.cwd, title, at: Date.now(), still });
+    return this.#tell(r, title, still);
   };
-  /** Báo về điện thoại nếu vài giây sau vẫn không ai mở trang xem. Chỉ báo tên thư mục, không kèm nội dung chat. */
-  #tell(r, title, still) {
+  /** Báo về điện thoại nếu vài giây sau vẫn không ai mở trang xem. Chỉ báo tên thư mục, không kèm nội dung chat. always: trang đang mở cũng báo. */
+  #tell(r, title, still, always = false) {
     const at = Date.now();
-    setTimeout(() => { if (still() && !this.#quitting && this.#lastSeen() < at + 1500) this.#notify(title, `Chat trong thư mục ${lastPart(r.cwd)}`, r.chat); }, 6000).unref();
+    setTimeout(() => { if (still() && !this.#quitting && (always || this.#lastSeen() < at + 1500)) this.#notify(title, `Chat trong thư mục ${lastPart(r.cwd)}`, r.chat); }, this.#noticeMs).unref();
   }
 
   // --- Mở, nối, thả ---
@@ -440,12 +452,56 @@ export class Chats {
     return null;
   }
 
-  /** Claude ở VS Code đang hỏi thì nối vào ngay, để báo về iPhone và trả lời được dù điện thoại chưa mở chat đó. */
+  /**
+   * Xem các chat người dùng tự mở trên máy, ở VS Code và cửa sổ lệnh. Claude đang hỏi thì nối vào nếu được, để trả lời từ điện thoại;
+   * không nối được thì vẫn báo để người dùng về máy trả lời. Chat ở VS Code vừa xong thì cũng ghi lại để báo, việc này không cần nối.
+   */
   async follow() {
-    for (const s of await this.#logs.sessions()) {
-      if (s.status !== 'waiting' || s.entrypoint !== 'claude-vscode' || !hasDoor(s.pid)) continue;
-      await this.#alone(async () => { if (!this.get(s.sessionId)) await this.#link(s.sessionId, [s]); });
+    const all = (await this.#logs.sessions()).filter((s) => ['claude-vscode', 'cli'].includes(s.entrypoint));
+    const was = this.#was;
+    this.#was = new Map(all.map((s) => [s.pid, s]));
+    for (const s of all) {
+      const { pid, sessionId: chat, status } = s;
+      const before = was.get(pid);
+      const code = s.entrypoint === 'claude-vscode';
+      // Nối được rồi thì thôi: chat đã nối tự báo, và trả lời được từ điện thoại.
+      const later = (title, more) => this.#due.set(chat, { cwd: s.cwd ?? '', title, at: s.statusUpdatedAt ?? Date.now(), still: () => this.#was.get(pid)?.status === status && !this.get(chat), ...more });
+      if (status === 'waiting') {
+        if (code && hasDoor(pid)) await this.#alone(async () => { if (!this.get(chat)) await this.#link(chat, [s]); });
+        if (!this.get(chat) && (before?.status !== 'waiting' || before.statusUpdatedAt !== s.statusUpdatedAt)) later('Claude cần bạn trả lời', { more: '. Trả lời ở máy.', always: true });
+      } else if (code && status === 'idle' && ['busy', 'waiting'].includes(before?.status) && !this.get(chat)) later('Claude đã xong');
     }
+    this.#tellDue();
+  }
+  /**
+   * Báo những gì đã ghi lại. Claude xong thì bỏ nếu từ lúc đó có người mở trang hay chạm vào máy, và còn đợi máy yên một lúc.
+   * always: Claude đứng chờ thì báo cả khi có người ở máy hay trang đang mở, trừ khi điện thoại đã hiện đúng câu hỏi đó.
+   */
+  #tellDue() {
+    const now = Date.now();
+    const touched = this.#touchedAt();
+    for (const [chat, { cwd, title, at, still, more = '', always = false }] of this.#due) {
+      if (!still() || (always ? this.#saw(chat, at) : Math.max(this.#lastSeen(), touched) >= at + 1500)) this.#due.delete(chat);
+      else if (now - at >= this.#noticeMs && (always || now - touched >= this.#quietMs)) {
+        this.#due.delete(chat);
+        this.#notify(title, `Chat trong thư mục ${lastPart(cwd)}${more}`, chat);
+      }
+    }
+  }
+
+  /** Điện thoại đã hiện ra điều chat này đang chờ, kể từ lúc `at`. */
+  #saw(chat, at) { const s = this.#shown.get(chat); return Boolean(s?.seen && s.at >= at); }
+  /**
+   * Điện thoại đang mở một chat. Nó chỉ hỏi tiếp, kèm dấu của lần trước, sau khi đã hiện lần đó ra, và ngừng hỏi khi trang bị che.
+   * Nên dấu cũ quay lại nghĩa là người dùng đã thấy câu hỏi. Trang mở ở chỗ khác thì không tính là thấy.
+   */
+  async #watch(id, have, mark) {
+    const before = this.#shown.get(id);
+    if (before && before.mark === mark) before.seen = true;
+    const c = await this.read(id, have, mark);
+    if (c.state !== 'wait') this.#shown.delete(id);
+    else if (this.#shown.get(id)?.mark !== c.mark) this.#shown.set(id, { mark: c.mark, at: Date.now(), seen: false });
+    return c;
   }
 
   /** Ai khác đang giữ chat này, ngoài tiến trình của điện thoại. */
@@ -850,7 +906,7 @@ export class Chats {
     const have = Number(q.get('have') ?? 0);
     switch (`${method} ${path}`) {
       case 'GET /api/chats': return this.list(q.get('mark') ?? '', q.has('wait') ? 20_000 : 0);
-      case 'GET /api/chat': return this.read(id, Number.isInteger(have) && have > 0 ? have : 0, q.get('mark') ?? '');
+      case 'GET /api/chat': return this.#watch(id, Number.isInteger(have) && have > 0 ? have : 0, q.get('mark') ?? '');
       case 'GET /api/chat/step': return this.step(id, q.get('step'));
       case 'GET /api/chat/options': return this.options(id);
       case 'GET /api/chat/find': return { files: await this.find(id, q.get('folder') ?? '', (q.get('q') ?? '').slice(0, 200)) };
