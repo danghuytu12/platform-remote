@@ -83,7 +83,7 @@ Cả ba nằm trong **Ra lệnh**.
 Bấm **Claude** để thấy các chat Claude Code trên máy, mới nhất ở trên. Chat nào đang chờ bạn trả lời thì có dòng vàng.
 
 - **Chat mới**: chọn thư mục dự án rồi nhắn. Khóa iPhone thì Claude vẫn làm tiếp. Nếu đã bật dùng chung với VS Code (xem bên dưới), máy tự mở một tab Claude mới trong VS Code ở thư mục đó và gửi tin vào đấy. Chưa bật, hoặc VS Code không mở được, thì Claude chạy riêng và iPhone báo cho bạn biết.
-- Claude xin phép thì bấm **Cho phép**, **Từ chối**, hoặc **Luôn cho phép** cho đúng loại lệnh đó. Muốn dặn làm khác thì gõ vào ô nhắn rồi gửi.
+- Claude xin phép thì khung hiện ra giống trong VS Code: lệnh, mô tả, và lý do nếu có hook hỏi lại. Bấm **Có**, **Không**, hoặc gõ vào ô **Bảo Claude làm khác**. **Luôn cho phép** chỉ hiện khi VS Code cũng có lựa chọn đó.
 - Dấu **+** để thêm ảnh, tệp từ iPhone, tệp trong dự án, lệnh và skill. Nút giữa để đổi model, độ nghĩ kỹ, quyền, và bật tự chạy tiếp khi bị gián đoạn.
 - Chat mới chọn sẵn **Opus 5.6**, nghĩ **Rất cao**, **Toàn quyền**, và bật tự chạy tiếp khi bị gián đoạn. Muốn khác thì bấm nút giữa để đổi trước khi gửi.
 - **Toàn quyền** cho Claude chạy mọi lệnh mà không hỏi. Mỗi máy phải cho phép một lần: trong VS Code, mở Settings, tìm `claude skip permissions`, bật **Allow Dangerously Skip Permissions**. Máy chưa bật thì chat mới chọn sẵn **Hỏi trước**.
@@ -97,7 +97,7 @@ Bấm **Claude** để thấy các chat Claude Code trên máy, mới nhất ở
 - Máy Ubuntu: `/home/<tên của bạn>/.local/share/dieu-khien/app/server/cau-noi`
 - Máy Windows: `C:\Users\<tên của bạn>\AppData\Local\DieuKhien\cau-noi\cau-noi.exe`
 
-Từ đó tin nhắn, câu trả lời và câu xin phép hiện ở cả hai nơi, trả lời ở đâu cũng được. **Trước khi gỡ chương trình này, hãy xóa dòng đó trong VS Code**, nếu không Claude trong VS Code sẽ không mở được.
+Từ đó tin nhắn, câu trả lời và câu xin phép hiện ở cả hai nơi, trả lời ở đâu cũng được. Claude ở VS Code cần bạn đồng ý mà bạn không mở trang thì iPhone báo sau khoảng 10 giây (nếu đã bật **Báo về iPhone**), bấm vào thông báo là tới thẳng câu hỏi. Chat mở từ trước khi dán đường dẫn này thì phải tải lại cửa sổ VS Code rồi mở lại chat mới dùng chung được. **Trước khi gỡ chương trình này, hãy xóa dòng đó trong VS Code**, nếu không Claude trong VS Code sẽ không mở được.
 
 ### Bàn di chuột và kéo thả
 

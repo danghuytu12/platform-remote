@@ -1,6 +1,11 @@
 // Chat Claude Code trên điện thoại: danh sách, nội dung, xin phép, chọn model và quyền. app.js mở trang này và cho mượn các hàm chung.
 const $ = (id) => document.getElementById(id);
 const STATE = { run: 'Đang chạy', wait: 'Chờ bạn trả lời', done: 'Đã xong', cut: 'Dừng giữa chừng' };
+// Claude hỏi trong VS Code mà điện thoại không trả lời được: phải làm gì để lần sau được.
+const FIX = {
+  reopen: 'Claude đang hỏi trong VS Code. Chat này mở từ trước khi nối với điện thoại nên lần này phải trả lời ở máy. Xong việc, tải lại cửa sổ VS Code (Reload Window) rồi mở lại chat, từ đó câu hỏi sẽ hiện cả ở đây.',
+  setup: 'Claude đang hỏi trong VS Code. Máy chưa bật dùng chung chat nên phải trả lời ở máy. Cách bật ở mục Chat Claude Code trong hướng dẫn.',
+};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function createChat({ api, el, toast, recall, remember, bare, toggleVoice, endVoice }) {
@@ -107,6 +112,7 @@ export function createChat({ api, el, toast, recall, remember, bare, toggleVoice
     $('chat').hidden = false;
     $('chat-log').replaceChildren(el('div', { id: 'chat-items' }), el('div', { id: 'chat-live' }));
     $('chat-ask').replaceChildren();
+    delete $('chat-ask').dataset.key; // mở lại đúng chat đang chờ thì phải vẽ lại câu hỏi
     $('chat-text').value = drafts.get(id) ?? '';
     $('chat-name').textContent = id ? rows.find((c) => c.id === id)?.name ?? '' : 'Chat mới';
     $('chat-state').textContent = id ? 'Đang đọc' : '';
@@ -194,12 +200,12 @@ export function createChat({ api, el, toast, recall, remember, bare, toggleVoice
   // --- Claude hỏi ---
   function drawAsks() {
     const asks = last.live?.asks ?? [];
-    const key = asks.map((a) => a.id).join();
+    const key = [...asks.map((a) => a.id), last.fix].join();
     if ($('chat-ask').dataset.key === key) return;
     $('chat-ask').dataset.key = key;
     $('chat-ask').replaceChildren(...asks.slice(0, 1).map((a) => (a.kind === 'ask' ? questions(a) : permission(a))),
       ...(asks.length > 1 ? [el('p', { className: 'hint', textContent: `Còn ${asks.length - 1} việc nữa chờ bạn.` })] : []),
-      ...(last.state === 'wait' && last.where === 'code' ? [el('p', { textContent: 'Claude đang hỏi trong VS Code. Chat này chưa dùng chung nên phải trả lời ở máy.' })] : []));
+      ...(FIX[last.fix] ? [el('p', { className: 'ask', textContent: FIX[last.fix] })] : []));
   }
   async function answer(a, act, more = {}) {
     for (const b of $('chat-ask').querySelectorAll('button')) b.disabled = true;
@@ -209,11 +215,18 @@ export function createChat({ api, el, toast, recall, remember, bare, toggleVoice
       return false;
     }
   }
+  /** Cùng các phần và cùng thứ tự với khung xin phép của VS Code. */
   function permission(a) {
-    return el('div', { className: 'ask' }, el('b', { textContent: a.kind === 'plan' ? a.name : `Claude xin phép. ${a.name}` }), a.kind === 'plan' ? el('div', { className: 'ai scroll' }, ...rich(a.detail)) : code(a.detail),
-      el('div', { className: 'actions' }, button(a.kind === 'plan' ? 'Duyệt' : 'Cho phép', 'go', () => answer(a, 'allow')), button('Từ chối', '', () => answer(a, 'deny')),
-        ...(a.always ? [button(a.always, '', () => answer(a, 'always'))] : [])),
-      el('p', { className: 'hint', textContent: 'Muốn dặn Claude làm khác thì gõ vào ô nhắn rồi gửi.' }));
+    const plan = a.kind === 'plan';
+    const picks = [[plan ? 'Duyệt' : 'Có', 'allow'], ...(a.always ? [[a.always, 'always']] : []), [plan ? 'Chưa duyệt' : 'Không', 'deny']];
+    const own = el('input', { placeholder: 'Bảo Claude làm khác', maxLength: 4000, enterKeyHint: 'send' });
+    own.setAttribute('aria-label', 'Bảo Claude làm khác');
+    const tell = el('form', { className: 'pick', onsubmit: (e) => { e.preventDefault(); const text = own.value.trim(); if (text) answer(a, 'deny', { text }); else own.focus(); } },
+      span('num', picks.length + 1), own, el('button', { textContent: 'Gửi' }));
+    return el('div', { className: 'ask' }, el('b', { textContent: plan ? a.name : a.title }), plan ? el('div', { className: 'ai scroll' }, ...rich(a.detail)) : code(a.detail),
+      ...(a.say ? [el('p', { className: 'hint', textContent: a.say })] : []),
+      ...(a.why ? [el('div', { className: 'why' }, ...(a.why.hook ? [el('b', { textContent: 'Hook báo:' })] : []), el('p', { textContent: a.why.text }))] : []),
+      el('div', { className: 'picks' }, ...picks.map(([text, act], i) => el('button', { type: 'button', className: `pick${i ? '' : ' go'}`, onclick: () => answer(a, act) }, span('num', i + 1), span('', text))), tell));
   }
   function questions(a) {
     const picked = new Map();
@@ -549,10 +562,11 @@ export function createChat({ api, el, toast, recall, remember, bare, toggleVoice
     $('chat-code').disabled = false;
   };
 
-  function show(on) {
+  /** which: mở thẳng chat này, không qua danh sách. */
+  function show(on, which) {
     $('claude').hidden = !on;
     document.body.classList.toggle('chatting', on);
-    if (on) list(); else leave();
+    if (!on) leave(); else if (which) open(which); else list();
   }
   /** Đang xem màn hình thì thỉnh thoảng hỏi xem có chat nào vừa xong. */
   async function peek() { if ($('claude').hidden) try { news(await call(`chats?mark=${mark}`)); } catch { /* khung hình đã báo mất kết nối */ } }

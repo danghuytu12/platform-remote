@@ -33,8 +33,24 @@ export function step(name, args) {
   if (['Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(name) && file) return `${{ Read: 'Đọc', Write: 'Viết' }[name] ?? 'Sửa'} ${file}`;
   if (name === 'Agent' || name === 'Task') return `Giao việc phụ: ${said}`;
   if (name === 'Skill') return `Dùng kỹ năng ${a.skill ?? ''}`;
-  const short = String(name).split('__').at(-1).replaceAll('_', ' ');
+  const short = toolName(name);
   return said ? `${short}: ${said}` : short;
+}
+
+const toolName = (name) => String(name).split('__').at(-1).replaceAll('_', ' ');
+
+/** Câu hỏi ở đầu khung xin phép. */
+export function question(name, args) {
+  const file = lastPart(args?.file_path ?? args?.notebook_path);
+  if (name === 'Bash' || name === 'PowerShell') return 'Cho phép chạy lệnh này?';
+  if (['Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(name) && file) return `Cho phép ${{ Read: 'đọc', Write: 'viết' }[name] ?? 'sửa'} ${file}?`;
+  return `Cho phép dùng ${toolName(name)}?`;
+}
+
+/** Vì sao Claude Code phải hỏi. Chỉ nêu những loại lý do mà khung của VS Code cũng nêu. */
+export function reason({ decision_reason_type: type, decision_reason: said }) {
+  const text = typeof said === 'string' ? said.replaceAll('\r\n', '\n').trim().slice(0, 2000) : '';
+  return text && ['hook', 'safetyCheck', 'subcommandResults'].includes(type) ? { hook: type === 'hook', text } : null;
 }
 
 /** Đúng những gì Claude sẽ chạy hoặc sửa, để người dùng đọc trước khi đồng ý. */

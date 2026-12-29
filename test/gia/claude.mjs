@@ -41,11 +41,11 @@ eachLine(process.stdin, (l) => {
     put({ type: 'control_response', response: { subtype: 'success', request_id: d.request_id, response } });
     if (subtype === 'interrupt') { log({ type: 'user', message: { content: '[Request interrupted by user]' } }); end(); }
   } else if (d.type === 'control_response') {
-    const { behavior, message } = d.response.response;
+    const { behavior, message, updatedPermissions } = d.response.response;
     if (asking !== d.response.request_id) return;
     asking = null;
     state('running');
-    say(behavior === 'allow' ? 'Được phép, đã làm.' : `Bị từ chối: ${message.split('The user said: ')[1] ?? 'không lời dặn'}`);
+    say(behavior === 'allow' ? `Được phép${updatedPermissions ? ' mãi' : ''}, đã làm.` : `Bị từ chối: ${message.split('The user said: ')[1] ?? 'không lời dặn'}`);
     end();
   } else if (d.type === 'user') {
     const text = d.message.content.map((b) => b.text ?? '(hình)').join('');
@@ -54,7 +54,8 @@ eachLine(process.stdin, (l) => {
     log({ type: 'user', permissionMode: mode, message: { content: d.message.content } });
     if (text.includes('xin phép')) {
       asking = 'hoi-1';
-      put({ type: 'control_request', request_id: asking, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls -la' }, permission_suggestions: [{ type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Bash', ruleContent: 'ls:*' }] }] } });
+      const why = text.includes('hook') ? { decision_reason_type: 'hook', decision_reason: ' Detected a destructive delete command:\r\nrm -rf .next\nRun it?\n', suppress_always_allow_rule: true } : {};
+      put({ type: 'control_request', request_id: asking, request: { ...why, subtype: 'can_use_tool', tool_name: 'Bash', input: text.includes('hook') ? { command: 'rm -rf .next', description: 'Xóa bản dựng cũ' } : { command: 'ls -la' }, permission_suggestions: [{ type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Bash', ruleContent: 'ls:*' }] }] } });
       state('requires_action');
     } else if (text.includes('chạy lâu')) return;
     else if (text.includes('chết')) process.exit(3);
