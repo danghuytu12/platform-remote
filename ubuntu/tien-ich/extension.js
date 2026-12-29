@@ -220,21 +220,10 @@ class Bridge {
         if (w && !w.skip_taskbar && e.monitor < global.display.get_n_monitors() && w.get_monitor() !== e.monitor) w.move_to_monitor(e.monitor);
         break;
       }
-      case 'unlock': await this.unlock(e.s); break;
       case 'lock': Main.screenShield?.lock(true); break;
       case 'wake': this.pointer.notify_relative_motion(now(), 1, 0); this.pointer.notify_relative_motion(now(), -1, 0); break;
       default:
     }
-  }
-
-  /** Gõ mật khẩu máy vào màn hình khóa. Máy không khóa thì thôi, để mật khẩu không rơi vào ứng dụng nào. */
-  async unlock(s) {
-    if (!Main.sessionMode.isLocked) return;
-    await this.press(['Escape']); // bỏ phần gõ dở lần trước
-    await wait(700);
-    if (!Main.sessionMode.isLocked) return;
-    await this.text(s);
-    await this.press(['Return']);
   }
 
   /**
@@ -338,7 +327,7 @@ export default class DieuKhien extends Extension {
     }
   }
 
-  // Vẫn chạy khi màn hình khóa, để bạn nhìn thấy và tự nhập mật khẩu máy từ iPhone.
+  // Vẫn chạy khi màn hình khóa, để iPhone biết máy đang khóa và hiện ô nhập mật khẩu.
   disable() {
     this.bridge.destroy();
     this.object.unexport();

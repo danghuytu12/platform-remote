@@ -1,11 +1,14 @@
 #!/usr/bin/python3
 """Hỏi Ubuntu xem mật khẩu đọc từ stdin có đúng là mật khẩu của người đang chạy không.
 
-Thoát 0 là đúng, 1 là sai. Mật khẩu không đi qua tham số lệnh, vì chương trình khác xem được tham số.
+  mat-khau.py           thoát 0 là đúng, 1 là sai
+  mat-khau.py mo-khoa   đúng thì mở khóa màn hình luôn
+Mật khẩu không đi qua tham số lệnh, vì chương trình khác xem được tham số.
 """
 import ctypes
 import os
 import pwd
+import subprocess
 import sys
 
 
@@ -50,5 +53,16 @@ def check(secret, user):
     return rc == 0
 
 
+def unlock(user):
+    """Nhờ hệ thống mở khóa phiên đang ngồi ở máy, nên không phải gõ mật khẩu vào màn hình khóa."""
+    session = subprocess.run(['loginctl', 'show-user', user, '-p', 'Display', '--value'], capture_output=True, text=True, timeout=5).stdout.strip()
+    return bool(session) and subprocess.run(['loginctl', 'unlock-session', session], timeout=5).returncode == 0
+
+
+def main(args, secret):
+    user = pwd.getpwuid(os.getuid()).pw_name
+    return 0 if check(secret, user) and (args != ['mo-khoa'] or unlock(user)) else 1
+
+
 if __name__ == '__main__':
-    sys.exit(0 if check(sys.stdin.buffer.read(4096), pwd.getpwuid(os.getuid()).pw_name) else 1)
+    sys.exit(main(sys.argv[1:], sys.stdin.buffer.read(4096)))

@@ -1,5 +1,6 @@
 // Phần riêng của Ubuntu mà kiểm được ngay trên Mac. Hộp khóa, chuột, gõ chữ phải thử trên Ubuntu thật.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -112,4 +113,21 @@ test('vào bằng mật khẩu máy: hệ thống nói đúng mới cho vào, ch
   assert.equal((await gate.check('Mật khẩu máy 1')).ok, true);
   assert.equal((await new MachineGate('/khong-co').check('Mật khẩu máy 1')).ok, false);
   await assert.rejects(gate.change('moi'));
+});
+
+test('mở khóa: chỉ khi mật khẩu đúng, và chỉ mở phiên đang ngồi ở máy', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dkm-'));
+  writeFileSync(join(dir, 'loginctl'), `#!/bin/sh\necho "$1 $2" >> '${dir}/goi'\n[ "$1" = show-user ] && echo 7\nexit 0\n`);
+  chmodSync(join(dir, 'loginctl'), 0o755);
+  writeFileSync(join(dir, 'goi'), '');
+  const go = (args, secret) => execFileSync('python3', ['-B', '-c', `
+import importlib.util, sys
+s = importlib.util.spec_from_file_location('m', sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+m.check = lambda secret, user: secret == b'dung'
+print(m.main(sys.argv[3:], sys.argv[2].encode()))`, join(import.meta.dirname, '../ubuntu/mat-khau.py'), secret, ...args], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } }).toString().trim();
+  assert.equal(go(['mo-khoa'], 'sai'), '1');
+  assert.equal(go([], 'dung'), '0');
+  assert.equal(readFileSync(join(dir, 'goi'), 'utf8'), '');
+  assert.equal(go(['mo-khoa'], 'dung'), '0');
+  assert.match(readFileSync(join(dir, 'goi'), 'utf8'), /unlock-session 7\n$/);
 });

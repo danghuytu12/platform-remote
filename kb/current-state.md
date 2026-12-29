@@ -30,12 +30,12 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Chat mới từ điện thoại tự mở tab trong VS Code rồi gửi vào đó, khi máy đã bật dùng chung. Không mở được thì Claude chạy riêng và điện thoại báo.
 - Chat mới từ điện thoại chọn sẵn Opus 5.6, Rất cao, Toàn quyền (nếu máy đã cho phép trong VS Code), tự chạy tiếp. Đặt ở `FIRST` trong `server/chats.mjs`.
 - Nút Khóa máy và ô mật khẩu mở khóa nằm ngay trên khung hình. Mở khóa từ iPhone có ở cả ba.
+- Ubuntu mở khóa bằng `ubuntu/mat-khau.py mo-khoa`: hệ thống kiểm mật khẩu rồi `loginctl unlock-session`, không gõ vào màn hình khóa.
 - Windows mở khóa qua một dịch vụ riêng chạy quyền hệ thống (`windows/MoKhoa.cs`), bộ cài hỏi trước khi bật. Xem `kb/decisions/2026-12-28-mo-khoa-windows.md`.
 - Android: xem, chạm, gõ chữ, phím Quay lại, Màn chính, Gần đây.
 - Bốn bộ cài đều gói được. `npm test` đạt hết trên Mac.
 - Chạy `npm test` trên Ubuntu thì trượt 4 bài, vì các bài đó viết theo Mac (hộp khóa tìm `box.py` ở chỗ chỉ có sau khi đóng gói, và đường mạng kiểu Mac).
 - Ubuntu 22.04 (GNOME 42) và từ 24.04 trở lên đều cài được. Tiện ích cho GNOME 42 do `scripts/tien-ich-cu.mjs` sinh ra lúc đóng gói, chỉ sửa mã ở `ubuntu/tien-ich`. GNOME 43 đến 45 bị bộ cài từ chối.
-
 - Ubuntu: iPhone vào bằng mật khẩu đăng nhập máy (`ubuntu/mat-khau.py`), không có mật khẩu riêng. Mac và Windows vẫn đặt riêng. Xem `kb/decisions/2026-12-29-vao-bang-mat-khau-may.md`.
 
 ## Chưa thử trên máy thật
@@ -44,7 +44,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - iPhone tự điền mật khẩu bằng Face ID khi trang hỏi lại, và giữ iPhone sáng: mới thử trong trình duyệt trên máy tính.
 - Micro ở khung chat Claude trên iPhone thật: mới thử bằng bộ nghe giả.
 - iPhone thật với giao diện mới; bản mới trên Ubuntu.
-- Ubuntu 22.04: đã cài và chạy trọn bộ trong GNOME 42 ẩn (xem, bấm, gõ tiếng Việt, chép). Chưa thử khóa, mở khóa, nghe tiếng.
+- Ubuntu 22.04: đã chạy từng tính năng của Mac trong GNOME 42 ẩn. Chưa thử trên màn hình thật: mở khóa bằng mật khẩu thật, tắt màn hình, Claude.
 - Trên Mac: bàn di, nghe tiếng, mở khóa, chuyển cửa sổ, bấm kèm phím giữ.
 - Toàn bộ phần Windows (gồm dịch vụ mở khóa, mới chỉ biên dịch được) và Android: viết mới, chưa chạy trên máy thật lần nào.
 - Chat mới mở tab trong VS Code: đã thử với VS Code thật trên Mac (gọi thẳng phần máy chủ, chưa bấm từ iPhone). Chưa thử trên Ubuntu, Windows, và lúc VS Code đang tắt hẳn.
@@ -65,4 +65,4 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 
 - Khóa ký Android ở `~/Library/Application Support/DieuKhienMac/android`, không nằm trong thư mục này. Mất thì phải gỡ ứng dụng ra cài lại.
 - Máy đang khóa thì chat Claude từ iPhone vẫn dùng được, không hỏi mật khẩu máy. Xem `kb/decisions/2026-12-28-gop-hai-ban.md`.
-- Ubuntu: nút Tắt màn hình (`ubuntu/tools.py`) dùng `PowerSaveMode`. Sổ bản cũ ghi cách này từng làm GNOME sập trên màn hình ẩn để thử.
+- Ubuntu: đừng thử nút Tắt màn hình (`ubuntu/tools.py`) trên màn hình ẩn, GNOME sẽ sập vì màn hình giả không có hàm tắt. Màn hình thật thì chưa thử.
