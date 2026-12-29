@@ -31,6 +31,7 @@
     <h1>Vào máy Mac</h1>
     <p id="pair-help"></p>
     <button type="button" id="face-in" class="primary" hidden>Vào bằng Face ID</button>
+    <a id="pair-go" class="primary" hidden>Mở địa chỉ có Face ID</a>
     <form id="pair-form">
       <div id="by-password" class="field">
         <input class="for-keychain" name="username" autocomplete="username" value="Máy Mac" readonly tabindex="-1" aria-hidden="true">
@@ -42,7 +43,7 @@
         <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9">
       </div>
       <p id="pair-error" class="error" role="alert"></p>
-      <button class="primary">Kết nối <span aria-hidden="true">→</span></button>
+      <button id="pair-send" class="primary">Kết nối <span aria-hidden="true">→</span></button>
       <button type="button" id="pair-other" class="other"></button>
     </form>
   </div>
