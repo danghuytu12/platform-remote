@@ -49,6 +49,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 
 ## Chưa thử trên máy thật
 
+- Đóng bàn phím thì trang cao lại hết màn hình (`public/keyboard.js`): đã thử với bàn phím iPhone giả, chưa thử từ iPhone thật.
 - Vào bằng Face ID: đã thử với Face ID ảo của Chrome, chưa thử từ iPhone thật.
 - Khung xin phép và bấm thông báo tới thẳng chat: đã thử với Claude Code thật và trình duyệt cỡ iPhone, chưa thử từ iPhone thật.
 - Chuột to màu đỏ, đổi màn kéo chuột theo, chạm như điện thoại cảm ứng: đã thử với máy giả hai màn hình, chưa thử từ iPhone thật.

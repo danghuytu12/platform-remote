@@ -1,4 +1,5 @@
 import { createChat } from './chat.js';
+import { followKeyboard } from './keyboard.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -1365,18 +1366,7 @@ sideways.addEventListener('change', () => { drawTray(); cover(); });
 
 new ResizeObserver(fit).observe(stage);
 
-/** Khung bám theo phần màn hình còn thấy được khi bàn phím iPhone mở. */
-function followKeyboard() {
-  const v = visualViewport;
-  const root = document.documentElement.style;
-  root.setProperty('--height', `${v.height}px`);
-  root.setProperty('--top', `${v.offsetTop}px`);
-  const typing = innerHeight - v.height > 120;
-  if (typing && !document.body.classList.contains('typing')) aimUntil = performance.now() + 800;
-  document.body.classList.toggle('typing', typing);
-}
-visualViewport.addEventListener('resize', followKeyboard);
-visualViewport.addEventListener('scroll', followKeyboard);
+followKeyboard({ onOpen: () => { aimUntil = performance.now() + 800; } });
 
 /** Đổi chỗ chạm thành vị trí trên màn hình Mac (0 đến 1). */
 function locate(clientX, clientY) {
