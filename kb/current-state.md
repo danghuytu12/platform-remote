@@ -32,6 +32,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Chat mới từ điện thoại tự mở tab trong VS Code rồi gửi vào đó, khi máy đã bật dùng chung. Không mở được thì Claude chạy riêng và điện thoại báo.
 - Chat mới từ điện thoại chọn sẵn Opus 5.6, Rất cao, Toàn quyền (nếu máy đã cho phép trong VS Code), tự chạy tiếp. Đặt ở `FIRST` trong `server/chats.mjs`.
 - Nút Khóa máy và ô mật khẩu mở khóa nằm ngay trên khung hình. Mở khóa từ iPhone có ở cả ba.
+- Chưa có hình của máy (đang khóa, đang nối) thì khung hình có ảnh nền Manchester United (`public/stadium.webp`).
 - Ubuntu mở khóa bằng `ubuntu/mat-khau.py mo-khoa`: hệ thống kiểm mật khẩu rồi `loginctl unlock-session`, không gõ vào màn hình khóa.
 - Windows mở khóa qua một dịch vụ riêng chạy quyền hệ thống (`windows/MoKhoa.cs`), bộ cài hỏi trước khi bật. Xem `kb/decisions/2026-12-28-mo-khoa-windows.md`.
 - Android: xem, chạm, gõ chữ, phím Quay lại, Màn chính, Gần đây.

@@ -173,6 +173,14 @@ input:not([type="range"]):focus { outline: none; border-color: #ff4651; box-shad
   animation: shine 1s ease-in-out infinite alternate;
 }
 .notice:empty { display: none; }
+/* Chưa có hình của máy (đang khóa, đang nối): ảnh nền sân nhà, tràn lên cả sau đồng hồ của iPhone. */
+.stage:has(#screen[hidden]) { isolation: isolate; overflow: visible; background: none; }
+.stage:has(#screen[hidden]) .notice { text-shadow: 0 1px 3px #000, 0 0 14px #000; font-weight: 600; }
+.stage:has(#screen[hidden])::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  inset: calc(-1 * env(safe-area-inset-top)) 0 0 calc(-1 * env(safe-area-inset-left));
+  background: linear-gradient(#10101399, #1010134d 30%, #101013b3 55%, #101013), url(/stadium.webp) 84% center / cover;
+}
 /* Máy khóa: ô mật khẩu nằm trên khung hình, để bàn di, Ra lệnh hay phóng to không che mất */
 .stage:has(#unlock:not([hidden])) { align-content: center; gap: 14px; }
 .stage:has(#unlock:not([hidden])) .pad-toggle { display: none; }
