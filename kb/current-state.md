@@ -25,7 +25,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Mở trang thì ngăn kéo cất sẵn, bàn di chỉ hiện khi bấm nút. Đang xem thì iPhone không tự tắt màn hình, 15 phút không chạm thì thôi giữ.
 - Mở trang, rời trang quá 5 phút hoặc máy vừa khóa thì phải nhập lại mật khẩu (bật sẵn, cả ba máy). Xem `kb/decisions/2026-12-29-hoi-mat-khau-moi-lan-mo.md`.
 - Danh sách điện thoại đã đăng nhập, gỡ được từng chiếc (cả ba máy).
-- Ubuntu: vào bằng Face ID ở địa chỉ tên Tailscale (`server/face.mjs`). Đã bật thì mở trang nào cũng phải quét Face ID hoặc nhập mật khẩu máy. Xem `kb/decisions/2026-12-29-face-id-hoac-mat-khau.md`.
+- Cả ba máy: vào bằng Face ID ở địa chỉ tên Tailscale (`server/face.mjs`). Đã bật thì mở trang nào cũng phải quét hoặc nhập mật khẩu. Xem `kb/decisions/2026-12-29-face-id-hoac-mat-khau.md`.
 - Kéo thả bằng nút **Kéo thả**, hoặc chạm rồi kéo ngay.
 - Đọc bằng giọng nói ở ô ra lệnh và khung chat Claude (cả ba máy). Chung một bộ nghe trong `public/app.js`.
 - Dùng chung một chat với VS Code: `server/bridge.mjs`, gọi qua `server/cau-noi` (Mac, Ubuntu) hoặc `cau-noi.exe` (Windows).
@@ -44,11 +44,11 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Bốn bộ cài đều gói được. `npm test` đạt hết trên Mac.
 - Chạy `npm test` trên Ubuntu thì trượt 4 bài, vì các bài đó viết theo Mac (hộp khóa tìm `box.py` ở chỗ chỉ có sau khi đóng gói, và đường mạng kiểu Mac).
 - Ubuntu 22.04 (GNOME 42) và từ 24.04 trở lên đều cài được. Tiện ích cho GNOME 42 do `scripts/tien-ich-cu.mjs` sinh ra lúc đóng gói, chỉ sửa mã ở `ubuntu/tien-ich`. GNOME 43 đến 45 bị bộ cài từ chối.
-- Ubuntu: iPhone vào bằng mật khẩu đăng nhập máy (`ubuntu/mat-khau.py`), không có mật khẩu riêng. Mac và Windows vẫn đặt riêng. Xem `kb/decisions/2026-12-29-vao-bang-mat-khau-may.md`.
+- Ubuntu và Mac: iPhone vào bằng mật khẩu đăng nhập máy (`ubuntu/mat-khau.py`, `tools check` trong `mac/tools.swift`). Windows đặt mật khẩu riêng. Xem `kb/decisions/2026-12-29-face-id-mac-windows.md`.
 
 ## Chưa thử trên máy thật
 
-- Vào bằng Face ID: đã thử với Face ID ảo của Chrome, chưa thử từ iPhone thật.
+- Face ID trên Mac và Windows, và vào Mac bằng mật khẩu máy: mới thử với máy giả trên Ubuntu, chưa biên dịch và chạy trên máy thật.
 - Khung xin phép và bấm thông báo tới thẳng chat: đã thử với Claude Code thật và trình duyệt cỡ iPhone, chưa thử từ iPhone thật.
 - Chuột to màu đỏ, đổi màn kéo chuột theo, chạm như điện thoại cảm ứng: đã thử với máy giả hai màn hình, chưa thử từ iPhone thật.
 - Hỏi mật khẩu khi mở trang và khi máy khóa, iPhone tự điền bằng Face ID, giữ iPhone sáng: mới thử trong trình duyệt trên máy tính.

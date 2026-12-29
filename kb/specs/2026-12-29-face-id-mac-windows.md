@@ -10,7 +10,7 @@ Intent: kb/intent/2026-12-29-face-id-mac-windows.md
 
 1. Mac và Windows vào được bằng Face ID như Ubuntu: nút biểu tượng, bên dưới là "Dùng mật khẩu".
 2. Trên Mac, iPhone lấy được chứng chỉ từ một trang web, không phải gửi file bằng AirDrop.
-3. Chỉ phải nhớ ít mật khẩu nhất có thể (xem Cần làm rõ).
+3. Mac vào bằng mật khẩu đăng nhập máy. Windows giữ mật khẩu riêng.
 
 ## Ràng buộc
 
@@ -29,7 +29,7 @@ Intent: kb/intent/2026-12-29-face-id-mac-windows.md
 4. Khi Tailscale cài ở chỗ quen thuộc của Mac hoặc Windows mà không nằm trong đường dẫn lệnh, thì máy vẫn đọc được tên.
 5. Khi máy chưa có mật khẩu mà Face ID hỏng, thì lối còn lại là mã 8 số, không phải ô mật khẩu không bao giờ đúng.
 6. Khi gỡ mọi điện thoại tại máy, thì Face ID cũng bị gỡ hết.
-7. Khi dùng mật khẩu máy (nếu chọn), thì mật khẩu đúng vào được, sai 5 lần phải chờ, và không kiểm được thì coi như sai.
+7. Khi vào Mac bằng mật khẩu máy, thì mật khẩu đúng vào được, sai 5 lần phải chờ, và không kiểm được thì coi như sai.
 
 ## Rủi ro cần test phủ
 
@@ -41,5 +41,5 @@ Intent: kb/intent/2026-12-29-face-id-mac-windows.md
 
 ## Cần làm rõ
 
-1. Mật khẩu để vào trang. Đề xuất: Mac dùng mật khẩu máy như Ubuntu; Windows giữ mật khẩu riêng, vì nhiều máy Windows đăng nhập bằng mã PIN hoặc không có mật khẩu, ứng dụng không kiểm được mã PIN và chủ máy sẽ không vào được.
-2. Máy làm việc này là Ubuntu nên phần riêng của Mac và Windows chưa chạy thử được. Đề xuất: làm xong thì chủ máy cập nhật và thử trên máy thật rồi mới gộp.
+1. Mật khẩu để vào trang. Đã chốt: Mac dùng mật khẩu máy như Ubuntu; Windows giữ mật khẩu riêng, vì nhiều máy Windows đăng nhập bằng mã PIN hoặc không có mật khẩu, ứng dụng không kiểm được mã PIN và chủ máy sẽ không vào được.
+2. Máy làm việc này là Ubuntu nên phần riêng của Mac và Windows chưa chạy thử được. Đã chốt: làm xong thì chủ máy cập nhật và thử trên máy thật rồi mới gộp.

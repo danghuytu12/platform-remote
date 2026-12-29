@@ -4,8 +4,10 @@
 //   tools kill <pid>      buộc tắt
 //   tools hide <pid>      ẩn ứng dụng, không tắt (mã 3: chưa ẩn được)
 //   tools dark [on|off]   xem hoặc đổi giao diện tối
+//   tools check           mật khẩu đọc từ stdin có đúng là mật khẩu đăng nhập máy không (0: đúng, 1: sai). Không đi qua tham số, vì chương trình khác xem được tham số
 //   tools cursor          báo chỗ con trỏ mỗi khi nó đổi: "màn x y", x và y từ 0 tới 1. Chạy tới khi đầu vào đóng
 import AppKit
+import OpenDirectory
 
 let args = Array(CommandLine.arguments.dropFirst())
 
@@ -56,6 +58,15 @@ func dark() -> Int32 {
     return 0
 }
 
+func check() -> Int32 {
+    guard let pw = String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8), !pw.isEmpty else { return 1 }
+    do {
+        let node = try ODNode(session: ODSession.default(), type: ODNodeType(kODNodeTypeAuthentication))
+        try node.record(withRecordType: kODRecordTypeUsers, name: NSUserName(), attributes: nil).verifyPassword(pw)
+        return 0
+    } catch { return 1 }
+}
+
 func cursor() -> Never {
     setlinebuf(stdout)
     DispatchQueue.global().async { while readLine() != nil {}; exit(0) }
@@ -79,6 +90,7 @@ case "quit": exit(close(force: false))
 case "kill": exit(close(force: true))
 case "hide": exit(hide())
 case "dark": exit(dark())
+case "check": exit(check())
 case "cursor": cursor()
 default: exit(2)
 }

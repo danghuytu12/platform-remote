@@ -68,8 +68,8 @@ export class PasswordGate {
 
 /** Dùng luôn mật khẩu đăng nhập máy, do hệ thống kiểm. Không lưu gì, và vẫn chặn dò như trên. */
 export class MachineGate extends PasswordGate {
-  #program;
-  constructor(program, now) { super('', now); this.#program = program; }
+  #program; #args;
+  constructor(program, now, args = []) { super('', now); this.#program = program; this.#args = args; }
 
   get machine() { return true; }
   get isSet() { return true; }
@@ -79,7 +79,7 @@ export class MachineGate extends PasswordGate {
   matches(pw) {
     if (!pw) return Promise.resolve(false);
     return new Promise((resolve) => {
-      const child = spawn(this.#program, [], { stdio: ['pipe', 'ignore', 'inherit'], timeout: 20_000 });
+      const child = spawn(this.#program, this.#args, { stdio: ['pipe', 'ignore', 'inherit'], timeout: 20_000 });
       child.on('error', (err) => { console.error('Không kiểm được mật khẩu máy:', err.message); resolve(false); });
       child.on('close', (code) => resolve(code === 0));
       child.stdin.on('error', () => {}); // chương trình thoát sớm

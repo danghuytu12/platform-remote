@@ -16,19 +16,20 @@ Một bộ mã này dùng cho máy Mac, Ubuntu, Windows và điện thoại Andr
 
 **Trên iPhone** (cùng Wi-Fi với máy Mac)
 
-4. Trên Mac, bấm biểu tượng điện thoại, chọn **Lấy chứng chỉ cho iPhone**, rồi gửi file đó sang iPhone bằng AirDrop.
-5. Trên iPhone, mở Cài đặt, Cài đặt chung, VPN & Quản lý thiết bị, chọn chứng chỉ vừa nhận và cài đặt.
+4. Máy Mac và iPhone đều bật Tailscale thì trên iPhone mở Safari, vào `http://100.x.x.x:8442` (số là địa chỉ Tailscale của máy Mac), làm theo trang đó rồi sang bước 8. Cách này dùng được Face ID (xem mục **Vào bằng Face ID**). Không dùng Tailscale thì làm bước 5 đến 7.
+5. Trên Mac, bấm biểu tượng điện thoại, chọn **Lấy chứng chỉ cho iPhone**, rồi gửi file đó sang iPhone bằng AirDrop. Trên iPhone, mở Cài đặt, Cài đặt chung, VPN & Quản lý thiết bị, chọn chứng chỉ vừa nhận và cài đặt.
 6. Vào Cài đặt, Cài đặt chung, Giới thiệu, Cài đặt tin cậy chứng nhận, bật chứng chỉ đó.
 7. Mở Safari, vào địa chỉ ghi trong menu trên máy Mac. Bấm Chia sẻ, chọn **Thêm vào MH chính**.
-8. Mở biểu tượng mới trên màn hình chính và nhập mật khẩu (xem mục dưới). Chưa đặt mật khẩu thì trên Mac chọn **Ghép điện thoại mới** rồi nhập mã.
+8. Mở biểu tượng mới trên màn hình chính và nhập mật khẩu đăng nhập máy Mac.
 
-## Mật khẩu cố định
+## Mật khẩu và Face ID
 
-- Đặt hoặc đổi: chạy `npm run mat-khau`, rồi gõ mật khẩu vào hộp thoại hiện ra.
-- Xóa: `npm run mat-khau -- xoa`. Khi đó chỉ vào được bằng mã 8 số.
-- Sai 5 lần thì bị khóa 1 phút, mỗi lần sai tiếp theo khóa lâu gấp đôi, tối đa 1 giờ. Trong lúc đó vẫn vào được bằng mã 8 số.
-- Đổi ngay trên iPhone: **Ra lệnh**, mục Gửi qua lại, **Mật khẩu vào máy**. Các điện thoại khác sẽ phải đăng nhập lại.
-- Đổi bằng lệnh ở trên thì các điện thoại đang vào không bị thoát.
+- **Mac và Ubuntu:** iPhone vào bằng chính mật khẩu đăng nhập máy, không có mật khẩu riêng. Đổi mật khẩu máy thì dùng mật khẩu mới. Mất điện thoại thì vừa gỡ điện thoại, vừa đổi mật khẩu máy.
+- **Windows:** đặt mật khẩu riêng lúc cài. Đổi bằng biểu tượng điện thoại cạnh đồng hồ, hoặc trên iPhone: **Ra lệnh**, mục Gửi qua lại, **Mật khẩu vào máy**. Đổi trên iPhone thì các điện thoại khác phải đăng nhập lại.
+- Sai 5 lần thì bị khóa 1 phút, mỗi lần sai tiếp theo khóa lâu gấp đôi, tối đa 1 giờ. Trong lúc đó vẫn vào được bằng Face ID hoặc mã 8 số.
+- **Vào bằng Face ID** (Mac, Ubuntu, Windows, cần Tailscale): trên iPhone mở `http://100.x.x.x:8442` bằng Safari. Trang đó đưa iPhone sang địa chỉ dạng tên, vì Face ID không chạy ở địa chỉ số. Vào bằng mật khẩu một lần, mở **Ra lệnh**, mục Gửi qua lại, bật **Vào bằng Face ID**. Từ đó ai mở trang cũng phải quét Face ID, hoặc bấm **Dùng mật khẩu**. Safari có khi bắt chạm nút biểu tượng Face ID trước. Qua Face ID rồi thì Ra lệnh và Claude dùng được ngay dù máy đang khóa. Mỗi máy bật một lần.
+- **Hỏng Face ID hoặc thêm điện thoại mới:** bấm **Dùng mật khẩu**, vào rồi bật lại Face ID ở Ra lệnh. Ai biết mật khẩu và vào được mạng của bạn cũng vào được trang, nên đặt mật khẩu khó đoán. Chỉ đổi mật khẩu máy thì Face ID đã bật vẫn vào được.
+- iPhone đã dùng từ trước cũng làm theo trang đó một lần: cài thêm chứng chỉ **Face ID**, thêm biểu tượng mới, bật lại thông báo ở biểu tượng mới rồi xóa biểu tượng cũ. Địa chỉ cũ vẫn vào được bằng mật khẩu hoặc mã 8 số.
 - **Hỏi mật khẩu khi mở trang** (ở Ra lệnh, mục Gửi qua lại, bật sẵn): mở trang, rời trang quá 5 phút, hoặc máy vừa khóa là phải nhập lại mật khẩu mới xem, mở khóa, ra lệnh hay chat Claude được, để người cầm iPhone của bạn không vào được máy. Máy chưa đặt mật khẩu thì không hỏi. Lần đầu nhập, chọn lưu mật khẩu khi iPhone hỏi. Từ đó chạm vào ô, chọn mật khẩu đã lưu là iPhone quét Face ID rồi điền giúp. Mỗi điện thoại tắt riêng được.
 - **Điện thoại đã đăng nhập** (cùng chỗ): xem những chiếc đang vào được máy, chạm hai lần vào **Gỡ** để cho một chiếc ra ngay. Android chưa có hai phần này.
 
@@ -162,10 +163,6 @@ Khác với máy Mac:
 - Ô chữ của vài ứng dụng cũ không nhận chữ trực tiếp thì máy dán hộ, xong trả lại chữ bạn đang chép (nếu đang chép ảnh thì phải chép lại).
 - Biểu tượng điện thoại ở thanh trên cùng: ghép điện thoại mới, gỡ mọi điện thoại, khởi động lại. Khi iPhone đang xem, Ubuntu hiện thêm dấu đang chia sẻ màn hình.
 - Lệnh trong Terminal của Ubuntu: `dieu-khien khoi-dong-lai`, `bat-lai` (khi iPhone nhắc), `nhat-ky`, `go-bo` (gỡ hết). Cập nhật thì chạy lại bộ cài mới, iPhone đã ghép vẫn giữ.
-- Vào từ iPhone bằng chính mật khẩu đăng nhập Ubuntu, không đặt mật khẩu riêng. Đổi mật khẩu Ubuntu thì dùng mật khẩu mới. Mất điện thoại thì vừa gỡ điện thoại, vừa đổi mật khẩu Ubuntu. Chỉ đổi mật khẩu thì Face ID đã bật vẫn vào được.
-- **Vào bằng Face ID** (chỉ máy Ubuntu, cần Tailscale): trang `http://100.x.x.x:8442` đưa iPhone sang địa chỉ dạng tên, vì Face ID không chạy ở địa chỉ số. Vào bằng mật khẩu một lần, mở **Ra lệnh**, mục Gửi qua lại, bật **Vào bằng Face ID**. Từ đó ai mở trang cũng phải quét Face ID, hoặc bấm **Dùng mật khẩu** rồi nhập mật khẩu máy. Safari có khi bắt chạm nút biểu tượng Face ID trước. Qua Face ID rồi thì Ra lệnh và Claude dùng được ngay dù máy đang khóa.
-- **Hỏng Face ID hoặc thêm điện thoại mới:** bấm **Dùng mật khẩu**, nhập mật khẩu máy, rồi bật lại Face ID ở Ra lệnh. Ai biết mật khẩu máy và vào được mạng của bạn cũng vào được trang, nên đặt mật khẩu khó đoán.
-- iPhone đã dùng từ trước cũng làm theo trang đó một lần: cài thêm chứng chỉ **Face ID**, thêm biểu tượng mới, bật lại thông báo ở biểu tượng mới rồi xóa biểu tượng cũ. Địa chỉ cũ không quét được Face ID, chỉ vào bằng mật khẩu hoặc mã 8 số.
 
 **Nếu máy Ubuntu đang dùng bản cũ (platform-remote):** hai bản dùng cổng khác nhau nên chạy song song được. Khi bản mới đã chạy tốt, vào thư mục bản cũ chạy `./server.py bo-tu-chay`, rồi đổi đường dẫn `claude process wrapper` trong VS Code sang đường dẫn mới ở mục Chat Claude Code. Làm xong hai việc đó mới xóa thư mục cũ.
 
@@ -220,7 +217,7 @@ Cần biết trước:
 ## Nên biết
 
 - Máy Mac được giữ thức để điện thoại luôn nối được. Màn hình vẫn tắt như thường. Nếu máy tắt nguồn thì không nối được.
-- Mất điện thoại: bấm biểu tượng trên thanh menu, chọn **Gỡ mọi điện thoại**. Mật khẩu cũng bị xóa theo, vì điện thoại có thể đã lưu nó, nên bạn cần đặt mật khẩu mới.
+- Mất điện thoại: bấm biểu tượng trên thanh menu, chọn **Gỡ mọi điện thoại**. Face ID cũng bị gỡ. Điện thoại có thể đã lưu mật khẩu, nên hãy đổi mật khẩu máy (Mac, Ubuntu); Windows thì mật khẩu riêng tự bị xóa, bạn đặt cái mới.
 - Biểu tượng trên thanh menu đổi hình khi có điện thoại đang xem.
 - Mục "Vừa làm" chỉ nằm trong bộ nhớ, tắt ứng dụng là mất, không ghi ra đĩa.
 - Sửa giao diện hoặc phần máy chủ xong thì chạy `npm run cap-nhat`, không phải cấp lại quyền. Chỉ khi sửa `mac/main.swift` mới cần `npm run cai-dat`, và lúc đó macOS sẽ hỏi lại hai quyền ở bước 2.

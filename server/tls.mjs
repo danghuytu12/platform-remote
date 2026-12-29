@@ -45,14 +45,14 @@ const newKey = () => generateKeyPairSync('rsa', { modulusLength: 2048 }).private
 const pem = (key) => key.export({ type: 'pkcs8', format: 'pem' });
 const ALLOWED = [['10.0.0.0', '255.0.0.0'], ['172.16.0.0', '255.240.0.0'], ['192.168.0.0', '255.255.0.0'], ['100.64.0.0', '255.192.0.0'], ['127.0.0.0', '255.0.0.0']];
 
-/** Chứng chỉ gốc, cùng giới hạn như bản openssl ở dưới. */
-export function ownCA(name) {
+/** Chứng chỉ gốc, cùng giới hạn như bản openssl ở dưới. domain: chỉ dùng được cho tên này. */
+export function ownCA(name, domain = 'local') {
   const key = newKey();
   const crt = certificate({ subject: name, issuer: name, key, signer: key, days: 3650, extensions: [
     ext('551d13', true, seq(YES, der(0x02, Buffer.from([0])))), // là chứng chỉ gốc, không ký được chứng chỉ gốc khác
     ext('551d0f', true, bits(1, Buffer.from([0x06]))), // chỉ để ký
     ext('551d0e', false, der(0x04, keyId(key))),
-    ext('551d1e', true, seq(der(0xa0, seq(der(0x82, Buffer.from('local'))), ...ALLOWED.map(([ip, mask]) => seq(der(0x87, ipBytes(ip), ipBytes(mask))))))),
+    ext('551d1e', true, seq(der(0xa0, seq(der(0x82, Buffer.from(domain))), ...ALLOWED.map(([ip, mask]) => seq(der(0x87, ipBytes(ip), ipBytes(mask))))))),
   ] });
   return { key: pem(key), crt };
 }
@@ -60,7 +60,7 @@ export function ownCA(name) {
 export function ownLeaf(ca, issuer, hostname, ips) {
   const key = newKey();
   const signer = createPrivateKey(ca.key);
-  const crt = certificate({ subject: hostname, issuer, key, signer, days: 397, extensions: [
+  const crt = certificate({ subject: hostname.slice(0, 64), issuer, key, signer, days: 397, extensions: [
     ext('551d13', true, seq()),
     ext('551d0f', true, bits(5, Buffer.from([0xa0]))), // ký và trao khóa
     ext('551d25', false, seq(oid('2b06010505070301'))), // chỉ cho máy chủ web
@@ -102,7 +102,7 @@ export class Certs {
   #createCA() {
     if (this.#own) {
       writeFileSync(this.#p('ca.name'), this.#caName); // tên máy có thể đổi sau này, chứng chỉ gốc thì giữ tên cũ
-      this.#save('ca', ownCA(this.#caName));
+      this.#save('ca', ownCA(this.#caName, this.#domain));
       return;
     }
     writeFileSync(this.#p('ca.cnf'), `[req]

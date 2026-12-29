@@ -113,6 +113,10 @@ test('vào bằng mật khẩu máy: hệ thống nói đúng mới cho vào, ch
   assert.equal((await gate.check('Mật khẩu máy 1')).ok, true);
   assert.equal((await new MachineGate('/khong-co').check('Mật khẩu máy 1')).ok, false);
   await assert.rejects(gate.change('moi'));
+
+  writeFileSync(program, '#!/bin/sh\n[ "$*" = check ] && [ "$(cat)" = "Mật khẩu máy 1" ]\n'); // Mac: chung một công cụ với các việc khác
+  assert.equal((await new MachineGate(program, undefined, ['check']).check('Mật khẩu máy 1')).ok, true);
+  assert.equal((await new MachineGate(program).check('Mật khẩu máy 1')).ok, false);
 });
 
 test('mở khóa: chỉ khi mật khẩu đúng, và chỉ mở phiên đang ngồi ở máy', () => {

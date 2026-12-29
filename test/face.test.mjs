@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../server/app.mjs';
 import { Auth } from '../server/auth.mjs';
-import { Faces, tailscaleName } from '../server/face.mjs';
+import { Faces, tailscaleName, tailscalePrograms } from '../server/face.mjs';
 import { PasswordGate, savePassword } from '../server/password.mjs';
 import { Certs } from '../server/tls.mjs';
 
@@ -272,4 +272,14 @@ test('đọc tên Tailscale: chỉ nhận tên ts.net khi phần đặt tên đa
   assert.equal(await says({ Self: { DNSName: 'x\npermitted;DNS.1=com.ts.net' }, CurrentTailnet: { MagicDNSEnabled: true } }), null);
   assert.equal(await says('hỏng'), null);
   assert.equal(await tailscaleName('/khong/co'), null);
+
+  // Mac và Windows: lệnh không nằm trong đường dẫn lệnh, phải tìm ở chỗ cài.
+  await says({ Self: { DNSName: 'may-thu.duoi-thu.ts.net.' }, CurrentTailnet: { MagicDNSEnabled: true } });
+  assert.equal(await tailscaleName(['/khong/co', program]), NAME);
+  assert.equal(await tailscaleName(['/khong/co', '/cung/khong']), null);
+  const off = join(tmp(), 'tailscale');
+  writeFileSync(off, '#!/bin/sh\nexit 1\n'); chmodSync(off, 0o755);
+  assert.equal(await tailscaleName([off, program]), null); // đã cài mà đang tắt thì không hỏi bản khác
+  assert.ok(tailscalePrograms('mac').includes('/Applications/Tailscale.app/Contents/MacOS/Tailscale'));
+  assert.ok(tailscalePrograms('windows', { ProgramFiles: 'D:\\PF' }).some((p) => p.startsWith('D:\\PF') && p.endsWith('tailscale.exe')));
 });

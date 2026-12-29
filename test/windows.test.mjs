@@ -136,6 +136,19 @@ test('chứng chỉ tự viết: openssl nhận, đủ giới hạn, và không 
   assert.match(refused(d, ca.crt, ownLeaf(ca, 'Thử (may-tinh.local)', 'a.local', ['8.8.8.8']).crt), /permitted subtree violation/);
 });
 
+test('chứng chỉ Face ID tự viết: đúng tên Tailscale thì nhận, tên khác và .local thì không', { skip: !openssl }, () => {
+  const name = `${'a'.repeat(50)}.duoi-thu.ts.net`; // dài hơn 64 chữ
+  const d = dir();
+  const certs = new Certs(d, name, true, name);
+  const { cert } = certs.current([]);
+  const ca = readFileSync(certs.caPath, 'utf8');
+  assert.equal(new X509Certificate(cert).checkHost(name), name);
+  assert.equal(refused(d, ca, cert), null);
+  const signer = { key: readFileSync(join(certs.dir, 'ca.key')) }, issuer = readFileSync(join(certs.dir, 'ca.name'), 'utf8');
+  for (const other of ['may-tinh.local', 'may-khac.duoi-thu.ts.net', 'google.com']) assert.match(refused(d, ca, ownLeaf(signer, issuer, other, []).crt), /permitted subtree violation/, other);
+  assert.match(issuer, /Face ID/);
+});
+
 test('chứng chỉ tự viết dùng được cho kết nối thật, và chỉ làm lại khi địa chỉ đổi', async () => {
   const certs = new Certs(dir(), 'may-tinh.local', true);
   const { key, cert, changed } = certs.current(['192.168.1.5']);

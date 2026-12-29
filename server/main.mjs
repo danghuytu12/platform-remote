@@ -29,7 +29,9 @@ const typing = new TypingSession(OS !== 'mac' ? NO_KEYBOARD : keyboardTool(proce
 process.on('exit', () => typing.endNow());
 const certs = new Certs(dataDir, hostname);
 const push = new Push(dataDir);
-const faces = OS === 'ubuntu' ? new Faces(dataDir) : null; // các máy khác chưa có đường đưa chứng chỉ này sang iPhone
+const faces = new Faces(dataDir);
+// Windows giữ mật khẩu riêng: máy hay đăng nhập bằng mã PIN, mà ứng dụng thường không kiểm được mã PIN.
+const password = { ubuntu: () => new MachineGate(join(import.meta.dirname, '../mat-khau.py')), mac: () => new MachineGate(tools, undefined, ['check']), windows: () => new PasswordGate(dataDir) }[OS]();
 const transfer = new Transfer({ tools });
 const commands = new Commands({
   offer: (path) => transfer.offer(path),
@@ -45,8 +47,8 @@ const chats = new Chats({ dir: dataDir, path: loginPath, notify: (title, body, c
 const followCursor = OS === 'mac' ? cursorTool(tools, (msg) => app.onMac(msg)) : () => {};
 const app = createApp({
   chats, os: OS,
-  faces, faceGuide: () => guide?.() ?? null,
-  auth, password: OS === 'ubuntu' ? new MachineGate(join(import.meta.dirname, '../mat-khau.py')) : new PasswordGate(dataDir), typing, commands, transfer, push, shortcuts: new Shortcuts(dataDir), send, machineStats,
+  faces, faceGuide: () => guide(),
+  auth, password, typing, commands, transfer, push, shortcuts: new Shortcuts(dataDir), send, machineStats,
   publicDir: join(import.meta.dirname, '../public'),
   onClients: (viewing) => { send({ t: 'viewing', on: viewing }); followCursor(viewing); },
 });
@@ -54,7 +56,7 @@ const app = createApp({
 /** Tên Tailscale của máy và chứng chỉ riêng cho tên đó. Địa chỉ số vẫn dùng chứng chỉ cũ, nên iPhone đang vào không bị ảnh hưởng. */
 let named = null; // { host, caPath, home, certs, context }
 async function syncName() {
-  const host = faces && await tailscaleName();
+  const host = await tailscaleName();
   if (!host) return; // Tailscale đang tắt thì giữ tên đã biết
   const own = named?.host === host ? named.certs : new Certs(dataDir, host, undefined, host);
   const c = own.current([]);
@@ -81,7 +83,7 @@ setInterval(() => {
     if (c.changed) server.setSecureContext({ key: c.key, cert: c.cert, minVersion: 'TLSv1.2' });
   } catch (err) { console.error('Không làm mới được chứng chỉ:', err.message); }
 }, 60_000).unref();
-const guide = OS !== 'mac' ? serveCertificate(certs.caPath, `:${port}`, () => named) : null;
+const guide = serveCertificate(certs.caPath, `:${port}`, () => named);
 
 const parser = new FrameParser((type, body) => {
   if (type === 1) return app.onFrame(body.readUInt32BE(0), body.subarray(4));
@@ -91,7 +93,7 @@ const parser = new FrameParser((type, body) => {
   else if (msg.t === 'revoke') {
     auth.revokeAll();
     push.clear();
-    faces?.clear();
+    faces.clear();
     clearPassword(dataDir); // điện thoại bị mất có thể đã lưu mật khẩu
     send({ t: 'revoked' });
   }

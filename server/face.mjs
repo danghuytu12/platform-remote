@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { OS } from './system.mjs';
 import { readStore, writeStore } from './store.mjs';
 
 const ASK_MS = 10 * 60_000;  // câu đố chờ trả lời chừng này
@@ -13,9 +14,17 @@ const SEEN = 0x01, FACE = 0x04; // có người chạm, và đã quét mặt ho�
 const sha256 = (b) => createHash('sha256').update(b).digest();
 const bytes = (s) => Buffer.from(typeof s === 'string' ? s.slice(0, 8000) : '', 'base64url');
 
+/** Những chỗ có thể có lệnh tailscale. Mac và Windows thường không đưa nó vào đường dẫn lệnh. */
+export const tailscalePrograms = (os = OS, env = process.env) => ['tailscale', ...{ ubuntu: [],
+  mac: ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale'],
+  windows: [join(env.ProgramFiles ?? 'C:\\Program Files', 'Tailscale', 'tailscale.exe')] }[os]];
+
 /** Tên của máy này trong Tailscale, hoặc null nếu chưa có hay đang tắt phần đặt tên. */
-export function tailscaleName(program = 'tailscale') {
-  return new Promise((resolve) => execFile(program, ['status', '--json', '--peers=false'], { timeout: 5000 }, (err, out) => {
+export function tailscaleName(programs = tailscalePrograms()) {
+  const [program, ...rest] = [programs].flat();
+  // TAILSCALE_BE_CLI: trên Mac lệnh này cũng chính là ứng dụng, không dặn thì có khi nó mở cửa sổ.
+  return new Promise((resolve) => execFile(program, ['status', '--json', '--peers=false'], { timeout: 5000, windowsHide: true, env: { ...process.env, TAILSCALE_BE_CLI: '1' } }, (err, out) => {
+    if (err?.code === 'ENOENT' && rest.length) return resolve(tailscaleName(rest));
     if (err) return resolve(null);
     try {
       const s = JSON.parse(out);
