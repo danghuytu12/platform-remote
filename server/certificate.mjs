@@ -13,7 +13,7 @@ const page = (home, old) => `<!DOCTYPE html><html lang="vi"><meta charset="utf-8
 <ol><li><a class="b" href="/chung-chi.crt">Tải chứng chỉ</a>Safari hỏi thì chọn Cho phép.</li>
 <li>Mở Cài đặt, bấm <b>Đã tải về hồ sơ</b> ở trên cùng, chọn Cài đặt.</li>
 <li>Vào Cài đặt chung, Giới thiệu, Cài đặt tin cậy chứng nhận, bật <b>Dieu Khien Mac${old ? ' Face ID' : ''}</b>.</li>
-<li>Quay lại đây, <a href="${home}">mở máy Mac</a>. Bấm Chia sẻ, chọn Thêm vào MH chính.</li>${old ? '<li>Vào bằng mật khẩu (máy đã có Face ID thì bằng mã 8 số), mở <b>Ra lệnh</b>, bật <b>Vào bằng Face ID</b>. Xong thì xóa biểu tượng cũ, nếu có.</li>' : ''}</ol>${old ? `<p>Muốn vào cả khi iPhone tắt Tailscale (chỉ trong Wi-Fi ở nhà; đã bật Face ID thì phải dùng mã 8 số): <a href="/chung-chi-cu.crt">tải thêm chứng chỉ này</a>, rồi mở <a href="${old}">${old}</a>.</p>` : ''}</html>`;
+<li>Quay lại đây, <a href="${home}">mở máy Mac</a>. Bấm Chia sẻ, chọn Thêm vào MH chính.</li>${old ? '<li>Vào bằng mật khẩu, mở <b>Ra lệnh</b>, bật <b>Vào bằng Face ID</b>. Xong thì xóa biểu tượng cũ, nếu có.</li>' : ''}</ol>${old ? `<p>Muốn vào cả khi iPhone tắt Tailscale (chỉ trong Wi-Fi ở nhà): <a href="/chung-chi-cu.crt">tải thêm chứng chỉ này</a>, rồi mở <a href="${old}">${old}</a>.</p>` : ''}</html>`;
 
 /** named() trả về { host, caPath, home: địa chỉ trong Wi-Fi ở nhà } khi máy có tên trong Tailscale: tên đó dùng được Face ID nên mời vào bằng nó. Trả về hàm cho biết địa chỉ trang này. */
 export function serveCertificate(caPath, port, named = () => null, listenPort = 8442) {

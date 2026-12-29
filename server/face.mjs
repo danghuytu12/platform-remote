@@ -27,7 +27,7 @@ export function tailscaleName(program = 'tailscale') {
 
 export class Faces {
   #file; #now; #saved;
-  #broken = false;   // có file mà không đọc được: vẫn coi như đã có Face ID, đừng tự mở lại đường mật khẩu
+  #broken = false;   // có file mà không đọc được: vẫn coi như đã có Face ID, đừng tự thôi hỏi lại
   #asks = new Map(); // câu đố -> { until, making }. Dùng một lần
   host = null;       // tên của máy, chưa có thì phần này tắt
 
@@ -43,13 +43,10 @@ export class Faces {
   /** Trang đang mở ở đúng địa chỉ dùng được Face ID không. */
   at(hostHeader = '') { return Boolean(this.host) && hostHeader.toLowerCase().replace(/:\d+$/, '') === this.host; }
   get any() { return this.#saved.keys.length > 0; }
-  /** Đã có Face ID thì đó là cửa duy nhất vào trang, ngoài mã 8 số lấy tại máy. Tính cho cả máy, dù Tailscale đang tắt. */
+  /** Đã có Face ID thì mở trang nào cũng phải qua cửa: Face ID, mật khẩu máy hoặc mã 8 số. Tính cho cả máy, dù Tailscale đang tắt. */
   get door() { return this.any || this.#broken; }
   /** phone là tên ngắn của điện thoại, lấy từ Auth.idOf. */
   has(phone) { return this.#saved.keys.some((k) => k.phones.includes(phone)); }
-
-  /** Tắt Face ID của điện thoại này rồi thì máy vẫn còn Face ID của chiếc khác. */
-  others(phone) { return this.#saved.keys.some((k) => !k.phones.includes(phone)); }
 
   ask(making = false) {
     const now = this.#now();
