@@ -371,6 +371,7 @@ const far = (pid) => new Promise((resolve, reject) => {
 export class Chats {
   all = new Map(); models = []; commands = new Map(); #logs; #program; #keep; #inbox; #path; #lock = Promise.resolve(); #notify; #lastSeen; #timer; #quitting = false; #checking = false; #run; #bridged; #tabWait; #skip; #opening = Promise.resolve();
   #touchedAt; #noticeMs; #quietMs; #was = new Map(); #due = new Map(); // was: các chat mở trên máy ở lần xem trước. due: điều sắp báo về iPhone
+  #shown = new Map(); // chat đang chờ đã gửi tới điện thoại: { mark, at }, seen: điện thoại đã hiện nó ra
   constructor({ dir, logs = new Logs(), program = claudePath(), path = async () => process.env.PATH, notify = () => {}, lastSeen = () => 0, run = promisify(execFile), bridged = usesBridge, tabWait = TAB_WAIT, skip = maySkip,
     touchedAt = () => 0, noticeMs = NOTICE, quietMs = QUIET }) {
     this.#touchedAt = touchedAt; this.#noticeMs = noticeMs; this.#quietMs = quietMs;
@@ -407,7 +408,10 @@ export class Chats {
   #info = (r) => { this.models = r.models; this.commands.set(r.cwd, r.commands); this.#keep.learn(r.models, r.commands); };
   /** Một lượt vừa bắt đầu hoặc vừa kết thúc. Đang tắt thì để nguyên dấu "đang dở" cho lần bật sau. */
   #turn = (r, what) => {
-    if (what === 'ask') return this.#tell(r, 'Claude cần bạn trả lời', () => r.state === 'wait');
+    if (what === 'ask') {
+      const at = Date.now();
+      return this.#tell(r, 'Claude cần bạn trả lời', () => r.state === 'wait' && !this.#saw(r.chat, at), true);
+    }
     if (what === 'start') return this.#keep.put(r.chat, { busy: true, mode: r.mode, at: 0, seen: 0, why: '' });
     if (this.#quitting) return undefined;
     this.#keep.put(r.chat, { mode: r.mode });
@@ -417,10 +421,10 @@ export class Chats {
     if (r.shared) return this.#due.set(r.chat, { cwd: r.cwd, title, at: Date.now(), still });
     return this.#tell(r, title, still);
   };
-  /** Báo về điện thoại nếu vài giây sau vẫn không ai mở trang xem. Chỉ báo tên thư mục, không kèm nội dung chat. */
-  #tell(r, title, still) {
+  /** Báo về điện thoại nếu vài giây sau vẫn không ai mở trang xem. Chỉ báo tên thư mục, không kèm nội dung chat. always: trang đang mở cũng báo. */
+  #tell(r, title, still, always = false) {
     const at = Date.now();
-    setTimeout(() => { if (still() && !this.#quitting && this.#lastSeen() < at + 1500) this.#notify(title, `Chat trong thư mục ${lastPart(r.cwd)}`, r.chat); }, this.#noticeMs).unref();
+    setTimeout(() => { if (still() && !this.#quitting && (always || this.#lastSeen() < at + 1500)) this.#notify(title, `Chat trong thư mục ${lastPart(r.cwd)}`, r.chat); }, this.#noticeMs).unref();
   }
 
   // --- Mở, nối, thả ---
@@ -470,19 +474,34 @@ export class Chats {
     this.#tellDue();
   }
   /**
-   * Báo những gì đã ghi lại, nếu từ lúc đó chưa ai mở trang. Claude xong thì người ngồi ở máy tự thấy, nên còn đợi máy yên một lúc và bỏ
-   * nếu có người chạm vào máy. always: Claude đứng chờ thì báo cả khi có người ở máy.
+   * Báo những gì đã ghi lại. Claude xong thì bỏ nếu từ lúc đó có người mở trang hay chạm vào máy, và còn đợi máy yên một lúc.
+   * always: Claude đứng chờ thì báo cả khi có người ở máy hay trang đang mở, trừ khi điện thoại đã hiện đúng câu hỏi đó.
    */
   #tellDue() {
     const now = Date.now();
     const touched = this.#touchedAt();
     for (const [chat, { cwd, title, at, still, more = '', always = false }] of this.#due) {
-      if (!still() || this.#lastSeen() >= at + 1500 || (!always && touched >= at + 1500)) this.#due.delete(chat);
+      if (!still() || (always ? this.#saw(chat, at) : Math.max(this.#lastSeen(), touched) >= at + 1500)) this.#due.delete(chat);
       else if (now - at >= this.#noticeMs && (always || now - touched >= this.#quietMs)) {
         this.#due.delete(chat);
         this.#notify(title, `Chat trong thư mục ${lastPart(cwd)}${more}`, chat);
       }
     }
+  }
+
+  /** Điện thoại đã hiện ra điều chat này đang chờ, kể từ lúc `at`. */
+  #saw(chat, at) { const s = this.#shown.get(chat); return Boolean(s?.seen && s.at >= at); }
+  /**
+   * Điện thoại đang mở một chat. Nó chỉ hỏi tiếp, kèm dấu của lần trước, sau khi đã hiện lần đó ra, và ngừng hỏi khi trang bị che.
+   * Nên dấu cũ quay lại nghĩa là người dùng đã thấy câu hỏi. Trang mở ở chỗ khác thì không tính là thấy.
+   */
+  async #watch(id, have, mark) {
+    const before = this.#shown.get(id);
+    if (before && before.mark === mark) before.seen = true;
+    const c = await this.read(id, have, mark);
+    if (c.state !== 'wait') this.#shown.delete(id);
+    else if (this.#shown.get(id)?.mark !== c.mark) this.#shown.set(id, { mark: c.mark, at: Date.now(), seen: false });
+    return c;
   }
 
   /** Ai khác đang giữ chat này, ngoài tiến trình của điện thoại. */
@@ -887,7 +906,7 @@ export class Chats {
     const have = Number(q.get('have') ?? 0);
     switch (`${method} ${path}`) {
       case 'GET /api/chats': return this.list(q.get('mark') ?? '', q.has('wait') ? 20_000 : 0);
-      case 'GET /api/chat': return this.read(id, Number.isInteger(have) && have > 0 ? have : 0, q.get('mark') ?? '');
+      case 'GET /api/chat': return this.#watch(id, Number.isInteger(have) && have > 0 ? have : 0, q.get('mark') ?? '');
       case 'GET /api/chat/step': return this.step(id, q.get('step'));
       case 'GET /api/chat/options': return this.options(id);
       case 'GET /api/chat/find': return { files: await this.find(id, q.get('folder') ?? '', (q.get('q') ?? '').slice(0, 200)) };

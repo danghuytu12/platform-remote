@@ -549,6 +549,53 @@ test('trả lời ở máy trước khi kịp báo thì thôi, hỏi lại lần
   assert.deepEqual(told, [ask, ask]);
 });
 
+test('đang chờ đồng ý mà trang trên điện thoại mở ở chỗ khác: vẫn báo, dù trang mở suốt hay vừa đóng', async () => {
+  for (const still of [true, false]) {
+    let seen = 0;
+    const { told, ask, at, wait } = unlinked({ lastSeen: () => (still ? Date.now() + 2000 : seen) });
+    await at('waiting');
+    seen = Date.now() + 2000; // mở trang rồi đóng ngay, chưa vào chat
+    await wait(300);
+    assert.deepEqual(told, [ask], `trang mở suốt: ${still}`);
+  }
+});
+
+test('chat VS Code đã nối đang chờ đồng ý: trang mở ở chỗ khác thì báo, đang mở đúng chat đó thì thôi', NO_WINDOWS, async (t) => {
+  const told = [];
+  const { phone, tabs, logs, openTab } = withCode(t, { notify: (...a) => told.push(a), lastSeen: () => Date.now() + 2000, noticeMs: 600 });
+  const get = (id, { size: have = 0, mark = '' }) => phone.handle('GET', '/api/chat', new URLSearchParams({ id, have, mark })); // hỏi tiếp như điện thoại
+  await openTab();
+  const id = await tabAt(logs, 'idle');
+  typed(tabs[0], 'xin phép có hook');
+  await tabAt(logs, 'waiting');
+  await phone.follow();
+  await new Promise((r) => setTimeout(r, 900));
+  assert.deepEqual(told, [['Claude cần bạn trả lời', `Chat trong thư mục ${PROJECT.split('/').at(-1)}`, id]]);
+  phone.running(id).answer((await until(phone, id, (x) => x.live?.asks.length)).live.asks[0].id, 'allow');
+  let c = await until(phone, id, idle);
+
+  await phone.say({ id, text: 'xin phép có hook' });
+  while (c.state !== 'wait') c = await get(id, c); // điện thoại đang mở chat này nên nhận được câu hỏi
+  const next = get(id, c); // hiện lên màn hình rồi thì hỏi tiếp
+  await new Promise((r) => setTimeout(r, 900));
+  assert.equal(told.length, 1);
+  phone.running(id).answer(c.live.asks[0].id, 'allow');
+  await next;
+});
+
+test('điện thoại nhận được câu hỏi nhưng tắt màn hình trước khi hiện ra thì vẫn báo', NO_WINDOWS, async (t) => {
+  const told = [];
+  const { phone, tabs, logs, openTab } = withCode(t, { notify: (...a) => told.push(a), lastSeen: () => Date.now() + 2000, noticeMs: 600 });
+  await openTab();
+  const id = await tabAt(logs, 'idle');
+  typed(tabs[0], 'xin phép có hook');
+  await tabAt(logs, 'waiting');
+  let c = { size: 0, mark: '' };
+  while (c.state !== 'wait') c = await phone.handle('GET', '/api/chat', new URLSearchParams({ id, have: c.size, mark: c.mark })); // nhận rồi im luôn
+  await new Promise((r) => setTimeout(r, 900));
+  assert.equal(told.length, 1);
+});
+
 test('chat do chương trình khác tự chạy thì không báo', async () => {
   const { told, at, wait } = unlinked({ entrypoint: 'sdk-cli' });
   await at('busy');

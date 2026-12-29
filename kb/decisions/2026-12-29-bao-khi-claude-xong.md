@@ -5,4 +5,6 @@
 - **Biết Claude xong bằng cách xem trạng thái phiên mỗi 5 giây** (`~/.claude/sessions`), không nối vào chat. Nhờ vậy đúng cả với chat chưa bật dùng chung. Đổi lại: lượt ngắn hơn 5 giây ở chat chưa nối có thể không được báo.
 - **Câu xin phép thì vẫn báo cả khi có người ở máy,** vì Claude đứng chờ tới khi có người trả lời.
 - **Mọi chat đang chờ đều báo,** cả chat chưa dùng chung và Claude trong cửa sổ lệnh. Những chat đó không trả lời từ điện thoại được nên thông báo ghi “Trả lời ở máy”. Mỗi câu hỏi báo một lần.
+- **Trang đang mở không có nghĩa là đã thấy câu hỏi.** iPhone hay để mở trang xem màn hình, nên trước đây câu hỏi bị bỏ qua, và đóng trang rồi cũng không báo lại. Giờ chỉ thôi báo khi iPhone đã hiện đúng câu hỏi đó: trang gửi lại dấu của lần đọc trước sau khi vẽ xong (`#watch` trong `server/chats.mjs`). Claude xong thì vẫn theo luật cũ.
+- **Gửi hỏng vì mạng thì gửi lại sau 2, 10, 30 giây.** Sáng 2026-12-29 có một thông báo mất hẳn vì `fetch failed` một lần. Apple từ chối thì không gửi lại, điện thoại bị gỡ giữa chừng thì thôi.
 - **Claude do chương trình khác tự chạy thì không báo** (`sdk-cli`), và Claude trong cửa sổ lệnh chỉ báo lúc chờ, không báo lúc xong.

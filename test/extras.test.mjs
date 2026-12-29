@@ -44,6 +44,22 @@ test('gửi thông báo: điện thoại giải mã được, vé ký đúng, b�
   status = 410; assert.equal(await push.send('a', 'b'), 0); assert.equal(push.count, 0);
 });
 
+test('mạng chập chờn lúc gửi thông báo: gửi lại tới khi được, điện thoại vừa bị gỡ thì thôi, và không gửi lại khi Apple từ chối', async () => {
+  const phone = createECDH('prime256v1'); phone.generateKeys();
+  const sub = { endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: phone.getPublicKey('base64url'), auth: randomBytes(16).toString('base64url') } };
+  const go = async (answers, { during = () => {}, ...how } = {}) => {
+    let calls = 0;
+    const push = new Push(tmp(), { retryMs: [20, 20], fetch: async () => { const a = answers[calls++]; during(push); if (a === 'mất mạng') throw new TypeError('fetch failed'); return new Response(null, { status: a }); } });
+    push.add(sub, 'iphone');
+    return [await push.send('a', 'b', how), calls];
+  };
+  assert.deepEqual(await go(['mất mạng', 503, 201]), [1, 3]);
+  assert.deepEqual(await go(['mất mạng', 'mất mạng', 'mất mạng', 201]), [0, 3]);
+  assert.deepEqual(await go([403, 201]), [0, 1]);
+  assert.deepEqual(await go(['mất mạng', 201], { during: (push) => push.removeOf('iphone') }), [0, 1]);
+  assert.deepEqual(await go(['mất mạng', 201], { once: true }), [0, 1]); // người dùng đang đứng chờ câu trả lời
+});
+
 test('chỉ báo khi không ai đang xem', async () => {
   const go = async (seen, stopIt) => {
     const notes = [];
