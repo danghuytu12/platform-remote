@@ -29,7 +29,7 @@ Một bộ mã này dùng cho máy Mac, Ubuntu, Windows và điện thoại Andr
 - Sai 5 lần thì bị khóa 1 phút, mỗi lần sai tiếp theo khóa lâu gấp đôi, tối đa 1 giờ. Trong lúc đó vẫn vào được bằng mã 8 số.
 - Đổi ngay trên iPhone: **Ra lệnh**, mục Gửi qua lại, **Mật khẩu vào máy**. Các điện thoại khác sẽ phải đăng nhập lại.
 - Đổi bằng lệnh ở trên thì các điện thoại đang vào không bị thoát.
-- **Hỏi lại khi mở trang** (ở Ra lệnh, mục Gửi qua lại, tắt sẵn): bật thì rời trang quá 5 phút là phải nhập lại mật khẩu, để người cầm iPhone của bạn không vào được máy. Lần đầu nhập, chọn lưu mật khẩu khi iPhone hỏi. Từ đó chạm vào ô, chọn mật khẩu đã lưu là iPhone quét Face ID rồi điền giúp. Mỗi điện thoại bật riêng.
+- **Hỏi mật khẩu khi mở trang** (ở Ra lệnh, mục Gửi qua lại, bật sẵn): mở trang, rời trang quá 5 phút, hoặc máy vừa khóa là phải nhập lại mật khẩu mới xem, mở khóa, ra lệnh hay chat Claude được, để người cầm iPhone của bạn không vào được máy. Máy chưa đặt mật khẩu thì không hỏi. Lần đầu nhập, chọn lưu mật khẩu khi iPhone hỏi. Từ đó chạm vào ô, chọn mật khẩu đã lưu là iPhone quét Face ID rồi điền giúp. Mỗi điện thoại tắt riêng được.
 - **Điện thoại đã đăng nhập** (cùng chỗ): xem những chiếc đang vào được máy, chạm hai lần vào **Gỡ** để cho một chiếc ra ngay. Android chưa có hai phần này.
 
 ## Dùng hằng ngày
