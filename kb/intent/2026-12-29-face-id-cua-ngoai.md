@@ -1,6 +1,7 @@
 ---
 description: "Face ID là cửa ngoài, vào rồi thì Ra lệnh và Claude chạy được dù máy đang khóa"
 type: task
+spec: kb/specs/2026-12-29-face-id-cua-ngoai.md
 ---
 
 # Face ID là cửa ngoài
