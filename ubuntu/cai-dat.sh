@@ -1,5 +1,5 @@
 #!/bin/bash
-# Cài phần điều khiển từ iPhone vào Ubuntu. Chạy lại để cập nhật, giữ nguyên mật khẩu và iPhone đã ghép.
+# Cài phần điều khiển từ iPhone vào Ubuntu. Chạy lại để cập nhật, giữ nguyên iPhone đã ghép.
 set -euo pipefail
 NODE_VERSION=v22.24.0
 NODE_X64=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
@@ -49,7 +49,11 @@ fi
 
 command -v gnome-shell >/dev/null || stop "Máy này không dùng màn hình GNOME của Ubuntu nên chưa cài được."
 GNOME=$(gnome-shell --version | grep -oE '[0-9]+' | head -1)
-[ "$GNOME" -ge 46 ] || stop "Máy đang dùng GNOME $GNOME. Cần Ubuntu 24.04 trở lên. Nhắn lại số này để được hỗ trợ."
+case "$GNOME" in
+  42) TIENICH=tien-ich-42 ;; # Ubuntu 22.04
+  *) TIENICH=tien-ich
+     [ "$GNOME" -ge 46 ] || stop "Máy đang dùng GNOME $GNOME. Cần Ubuntu 22.04, hoặc từ 24.04 trở lên. Nhắn lại số này để được hỗ trợ." ;;
+esac
 case "$(uname -m)" in
   x86_64) ARCH=x64 SUM=$NODE_X64 ;;
   aarch64) ARCH=arm64 SUM=$NODE_ARM ;;
@@ -82,7 +86,8 @@ mkdir "$TMP/goi"
 sed '1,/^__GOI__$/d' "${BASH_SOURCE[0]}" | base64 -d | tar xzf - -C "$TMP/goi"
 systemctl --user stop dieu-khien.service 2>/dev/null || true
 rm -rf "$BASE/app" "$EXT"
-mv "$TMP/goi/tien-ich" "$EXT"
+mv "$TMP/goi/$TIENICH" "$EXT"
+rm -rf "$TMP/goi/tien-ich" "$TMP/goi/tien-ich-42"
 mv "$TMP/goi" "$BASE/app"
 chmod +x "$BASE/app/"*.py
 cp "${BASH_SOURCE[0]}" "$BASE/cai-dat.sh"
@@ -105,11 +110,11 @@ U
 cat > "$BIN" <<U
 #!/bin/bash
 case "\${1:-}" in
-  mat-khau) exec "$BASE/node/bin/node" "$BASE/app/password.mjs" "\${2:-}" ;;
+  mat-khau) echo "iPhone vào bằng mật khẩu đăng nhập Ubuntu. Đổi bằng lệnh: passwd" ;;
   nhat-ky) exec journalctl --user -u dieu-khien -n "\${2:-50}" --no-pager ;;
   khoi-dong-lai) exec systemctl --user restart dieu-khien ;;
   bat-lai|go-bo) exec bash "$BASE/cai-dat.sh" "\$1" ;;
-  *) echo "Dùng: dieu-khien mat-khau | khoi-dong-lai | bat-lai | nhat-ky | go-bo" ;;
+  *) echo "Dùng: dieu-khien khoi-dong-lai | bat-lai | nhat-ky | go-bo" ;;
 esac
 U
 chmod +x "$BIN"
@@ -120,8 +125,8 @@ systemctl --user is-active -q graphical-session.target && systemctl --user resta
 echo "Xong."
 
 say "3. Mật khẩu để vào từ iPhone"
-if [ -f "$BASE/data/password.json" ]; then echo "Đang dùng mật khẩu đã đặt. Đổi bằng: dieu-khien mat-khau"
-else "$BASE/node/bin/node" "$BASE/app/password.mjs" </dev/tty || echo "Chưa đặt. Đặt sau bằng: dieu-khien mat-khau"; fi
+rm -f "$BASE/data/password.json" # mật khẩu riêng của bản trước, không dùng nữa
+echo "Dùng luôn mật khẩu đăng nhập máy Ubuntu này, không phải đặt gì thêm."
 
 say "4. Tailscale, để iPhone nối được từ mọi nơi"
 if ! command -v tailscale >/dev/null && yes "Máy chưa có Tailscale. Cài từ tailscale.com?"; then

@@ -287,7 +287,7 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
       return got ? reply(res, 200, { ok: true }, { 'Set-Cookie': cookieFor(got) }) : reply(res, 403, { error: 'bad_code' });
     }
 
-    if (req.method === 'GET' && path === '/api/login') return reply(res, 200, { password: password.isSet, ...(auth.isLocked(token) && { locked: true }) });
+    if (req.method === 'GET' && path === '/api/login') return reply(res, 200, { password: password.isSet, ...(password.machine && { machine: true }), ...(auth.isLocked(token) && { locked: true }) });
 
     const entry = auth.enter(token);
     if (entry !== 'ok') return reply(res, 401, { error: entry ?? 'not_paired' });
@@ -296,12 +296,13 @@ export function createApp({ auth, password, typing, commands, transfer, push, sh
     if (req.method === 'GET' && path === '/api/frame') return serveFrame(req, res, url);
     if (req.method === 'GET' && path === '/api/sound') return serveSound(res, url);
     if (req.method === 'GET' && path === '/api/status') {
-      return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound), guard: true }, ask: auth.asks(token), machine: await machineStats(), now: Date.now() },
+      return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound), guard: true, change: !password.machine }, ask: auth.asks(token), machine: await machineStats(), now: Date.now() },
         { 'Set-Cookie': cookieFor(token) });
     }
     if (req.method === 'POST' && path === '/api/password') {
       const body = await readJson(req);
       if (typeof body?.old !== 'string' || typeof body?.new !== 'string') return reply(res, 400, { error: 'bad_password' });
+      if (password.machine) return reply(res, 200, { ok: false, say: 'Đây là mật khẩu đăng nhập máy. Muốn đổi thì đổi tại máy.' });
       if (!password.isSet) return reply(res, 200, { ok: false, say: 'Máy này chưa có mật khẩu. Lần đầu phải đặt tại máy.' });
       const problem = problemWith(body.new);
       if (problem) return reply(res, 200, { ok: false, say: problem });

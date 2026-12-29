@@ -191,6 +191,7 @@ class Agent:
         self.url = ''
         self.viewing = False
         self.locked = False
+        self.unlocking = threading.Lock()
         self.server = Server(self.receive)
         bus.signal_subscribe(None, SHELL[2], 'Chosen', SHELL[1], None, Gio.DBusSignalFlags.NONE, lambda *a: self.chosen(a[5].unpack()[0]))
         bus.signal_subscribe(None, SHELL[2], 'Pointer', SHELL[1], None, Gio.DBusSignalFlags.NONE, lambda *a: self.pointer(*a[5].unpack()))
@@ -251,11 +252,13 @@ class Agent:
             self.watch(set(m['displays']), set(m.get('light', [])))
         elif t == 'sound':
             self.sound.set(m['on'] and not self.locked)
+        elif t == 'unlock':
+            self.unlock(m['s'])
         elif t == 'code':
             c = m['code']
             self.dialog('--info', f'Mã ghép: {c[:4]} {c[4:]}', f'Trên iPhone, mở {self.url} rồi nhập mã này. Mã dùng một lần và hết hạn sau 5 phút.')
         elif t == 'revoked':
-            self.dialog('--info', 'Đã gỡ mọi iPhone', 'Mật khẩu cũng đã xóa. Muốn dùng lại thì ghép từ đầu.')
+            self.dialog('--info', 'Đã gỡ mọi iPhone', 'Muốn dùng lại thì nhập mật khẩu máy trên iPhone.')
         else:
             if 'display' in m:
                 d = self.displays.get(m.pop('display'))
@@ -264,6 +267,20 @@ class Agent:
                 m['monitor'] = d['index']
             shell('Input', GLib.Variant('(s)', (json.dumps(m),)))
         return False
+
+    def unlock(self, secret):
+        """Kiểm mật khẩu mất vài giây khi sai, nên làm ở luồng riêng và mỗi lúc chỉ một lần."""
+        if not self.locked or not self.unlocking.acquire(blocking=False):
+            return
+
+        def run():
+            try:
+                subprocess.run([os.path.join(HERE, 'mat-khau.py'), 'mo-khoa'], input=secret.encode(), timeout=30)
+            except (OSError, subprocess.SubprocessError) as err:
+                log('Không mở khóa được:', type(err).__name__)
+            finally:
+                self.unlocking.release()
+        threading.Thread(target=run, daemon=True).start()
 
     def watch(self, wanted, light=frozenset()):
         for i in [i for i, c in self.captures.items() if i not in wanted or i not in self.displays or c.light != (i in light)]:
@@ -296,7 +313,7 @@ class Agent:
         if what == 'pair':
             self.server.json({'t': 'pair'})
         elif what == 'revoke':
-            self.dialog('--question', 'Gỡ mọi iPhone?', 'Các iPhone đã ghép sẽ không vào được nữa.', lambda: self.server.json({'t': 'revoke'}))
+            self.dialog('--question', 'Gỡ mọi iPhone?', 'Các iPhone đã vào sẽ bị đăng xuất. Nếu mất điện thoại, hãy đổi luôn mật khẩu máy.', lambda: self.server.json({'t': 'revoke'}))
         elif what == 'restart':
             self.server.proc.terminate()
 
