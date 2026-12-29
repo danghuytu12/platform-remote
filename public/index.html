@@ -163,6 +163,10 @@
         <dl id="machine" class="machine"></dl>
         <p id="heavy" class="hint"></p>
       </section>
+      <section id="claude-use" hidden>
+        <h2>Claude</h2>
+        <div class="usage"></div>
+      </section>
       <button id="carry" class="lock" hidden>Chuyển cửa sổ sang màn kia</button>
       <button type="button" class="other" data-themes>Đổi giao diện</button>
       <button id="show-guide" class="other">Xem lại cách chạm</button>
@@ -181,6 +185,7 @@
   <div id="claude" class="claude" hidden>
     <section id="chat-list" class="chat-page">
       <header><h1>Claude</h1><button type="button" id="chat-close" class="plain-button">Đóng</button></header>
+      <div id="chat-use" class="usage"></div>
       <input id="chat-filter" class="filter" type="search" aria-label="Tìm chat" placeholder="Tìm chat" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" hidden>
       <p id="chat-note" class="hint" role="status"></p>
       <div id="chat-rows" class="chat-rows"></div>

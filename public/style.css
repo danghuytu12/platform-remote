@@ -342,6 +342,12 @@ h2 { font-size: 22px; display: flex; align-items: center; gap: 10px; }
 .meter.tired i { background: var(--tired); }
 .machine .value { font-variant-numeric: tabular-nums; text-align: right; font-size: 15px; }
 .kit-socks .hint { color: var(--muted); }
+/* Mức dùng Claude: hai cột, ngăn hẹp thì xếp chồng */
+.usage { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(136px, 100%), 1fr)); gap: 14px 20px; }
+.usage > div { display: grid; gap: 6px; align-content: start; }
+.usage b { font: 800 28px/1 var(--title); font-variant-numeric: tabular-nums; }
+.usage small { color: var(--muted); font-size: 14px; line-height: 1.3; }
+#chat-use { margin-bottom: 8px; }
 
 .chant { font-size: 17px; font-weight: 800; font-style: italic; text-transform: uppercase; text-align: center; color: #ff646e; } /* chỉ có ở giao diện Manchester United */
 
@@ -493,6 +499,9 @@ h2 { font-size: 22px; display: flex; align-items: center; gap: 10px; }
 .chip button { min-width: 40px; min-height: 40px; font-size: 20px; }
 @media (orientation: landscape) {
   .chat-down { bottom: 130px; }
+  #chat-use > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; } /* thấp nên dồn vào một hàng, không còn chỗ cho thanh */
+  #chat-use b { font-size: 20px; }
+  #chat-use .meter { display: none; }
 }
 
 /* Sáu nút trên màn hình dọc hẹp */

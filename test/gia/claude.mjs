@@ -36,6 +36,13 @@ eachLine(process.stdin, (l) => {
   const d = JSON.parse(l);
   if (d.type === 'control_request') {
     const { subtype } = d.request;
+    if (subtype === 'get_usage') { // GIA_USAGE: câu trả lời, "cu" là bản Claude Code chưa có yêu cầu này, "im" là không trả lời
+      appendFileSync(join(home, 'hoi-muc-dung'), `${JSON.stringify(args)}\n`);
+      const said = process.env.GIA_USAGE;
+      if (said === 'cu') put({ type: 'control_response', response: { subtype: 'error', request_id: d.request_id, error: 'Unsupported control request subtype: get_usage' } });
+      else if (said !== 'im') put({ type: 'control_response', response: { subtype: 'success', request_id: d.request_id, response: JSON.parse(said) } });
+      return;
+    }
     const response = subtype === 'initialize' ? { models: [{ value: 'opus', displayName: 'Opus', supportedEffortLevels: ['low', 'high'] }], commands: [{ name: 'compact', description: 'Tóm tắt' }] } : {};
     if (subtype === 'set_permission_mode') response.mode = mode = d.request.mode;
     put({ type: 'control_response', response: { subtype: 'success', request_id: d.request_id, response } });

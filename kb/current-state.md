@@ -35,6 +35,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Claude ở VS Code làm xong mà không ai ở máy thì báo về iPhone, kể cả chat chưa dùng chung. Xem `kb/decisions/2026-12-29-bao-khi-claude-xong.md`.
 - Chat mới từ điện thoại tự mở tab trong VS Code rồi gửi vào đó, khi máy đã bật dùng chung. Không mở được thì Claude chạy riêng và điện thoại báo.
 - Chat mới từ điện thoại chọn sẵn Opus 5.6, Rất cao, Toàn quyền (nếu máy đã cho phép trong VS Code), tự chạy tiếp. Đặt ở `FIRST` trong `server/chats.mjs`.
+- Mức dùng Claude trong 5 giờ và trong tuần ở đầu danh sách chat và ngăn thông tin máy (cả ba máy). Hỏi chính Claude Code, mã ở `server/usage.mjs`.
 - Nút Khóa máy và ô mật khẩu mở khóa nằm ngay trên khung hình. Mở khóa từ iPhone có ở cả ba.
 - Năm giao diện: Manchester United (mặc định), Hạ Long, Hồ sen, Hội An, Mùa vàng, đổi ở Ra lệnh hoặc ngăn thông tin (cả bốn loại máy).
 - Màu ở `public/theme.css`, chọn và nhớ ở `public/theme.js`. Xem `kb/decisions/2026-12-29-giao-dien-theo-canh-viet-nam.md`.
@@ -50,6 +51,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 
 ## Chưa thử trên máy thật
 
+- Mức dùng Claude: số đã khớp với Claude Code thật trên Ubuntu, chưa xem trên iPhone thật, chưa thử trên Mac và Windows.
 - Bốn giao diện mới: đã thử trong Chrome cỡ iPhone, cầm dọc và ngang, chưa xem trên iPhone thật.
 - Đóng bàn phím thì trang cao lại hết màn hình (`public/keyboard.js`): đã thử với bàn phím iPhone giả, chưa thử từ iPhone thật.
 - Vào bằng Face ID: đã thử với Face ID ảo của Chrome, chưa thử từ iPhone thật.

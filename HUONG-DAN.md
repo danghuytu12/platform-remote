@@ -84,6 +84,7 @@ Cả ba nằm trong **Ra lệnh**.
 Bấm **Claude** để thấy các chat Claude Code trên máy, mới nhất ở trên. Chat nào đang chờ bạn trả lời thì có dòng vàng.
 
 - **Chat mới**: chọn thư mục dự án rồi nhắn. Khóa iPhone thì Claude vẫn làm tiếp. Nếu đã bật dùng chung với VS Code (xem bên dưới), máy tự mở một tab Claude mới trong VS Code ở thư mục đó và gửi tin vào đấy. Chưa bật, hoặc VS Code không mở được, thì Claude chạy riêng và iPhone báo cho bạn biết.
+- Đầu danh sách chat có **Đã dùng trong 5 giờ** và **Đã dùng trong tuần**: phần trăm giới hạn của tài khoản Claude trên máy đó, kèm lúc đặt lại. Ngăn thông tin máy cũng có. Số được làm mới khoảng mỗi phút và không tốn lượt. Dùng khóa API thì không có mục này.
 - Claude xin phép thì khung hiện ra giống trong VS Code: lệnh, mô tả, và lý do nếu có hook hỏi lại. Bấm **Có**, **Không**, hoặc gõ vào ô **Bảo Claude làm khác**. **Luôn cho phép** chỉ hiện khi VS Code cũng có lựa chọn đó.
 - Dấu **+** để thêm ảnh, tệp từ iPhone, tệp trong dự án, lệnh và skill. Nút giữa để đổi model, độ nghĩ kỹ, quyền, và bật tự chạy tiếp khi bị gián đoạn.
 - Chat mới chọn sẵn **Opus 5.6**, nghĩ **Rất cao**, **Toàn quyền**, và bật tự chạy tiếp khi bị gián đoạn. Muốn khác thì bấm nút giữa để đổi trước khi gửi.

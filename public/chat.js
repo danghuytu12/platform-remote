@@ -76,6 +76,34 @@ export function createChat({ api, page, el, toast, recall, remember, bare, toggl
       ...(show.length ? [] : [el('p', { className: 'hint', textContent: want ? 'Không có chat nào khớp.' : 'Chưa có chat nào. Bấm Chat mới để giao việc cho Claude.' })]));
   }
 
+  // --- Mức dùng trong 5 giờ và trong tuần. Hiện ở đầu danh sách chat và ở ngăn thông tin máy ---
+  let use = { state: 'asking' };
+  let useAt = -Infinity;
+  function resets(at) {
+    const d = new Date(at * 1000);
+    const time = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    return d - Date.now() < 86_400_000 ? `Đặt lại lúc ${time}` : `Đặt lại ${time} ${d.toLocaleDateString('vi-VN', { weekday: 'long' })}`;
+  }
+  function useBox(name, w) {
+    const bar = el('i');
+    bar.style.width = `${w?.used ?? 0}%`;
+    return el('div', {}, el('small', { textContent: `Đã dùng trong ${name}` }), el('b', { textContent: w ? `${w.used}%` : '–' }), el('span', { className: w?.used >= 85 ? 'meter tired' : 'meter' }, bar),
+      el('small', { textContent: w ? (w.reset ? resets(w.reset) : 'Chưa bắt đầu tính') : use.state === 'asking' ? 'Đang hỏi Claude' : 'Chưa hỏi được Claude' }));
+  }
+  function drawUse() {
+    $('claude-use').hidden = $('chat-use').hidden = use.state === 'none';
+    const all = [['5 giờ', use.five], ['tuần', use.week]].filter(([, w]) => w || use.state !== 'ok');
+    for (const box of document.querySelectorAll('.usage')) box.replaceChildren(...all.map(([name, w]) => useBox(name, w)));
+  }
+  /** Gọi bao nhiêu lần cũng được, 30 giây mới hỏi máy một lần. Tài khoản không có giới hạn này thì thôi hỏi. */
+  async function usage() {
+    if (use.state === 'none' || performance.now() - useAt < 30_000) return;
+    useAt = performance.now();
+    drawUse();
+    try { use = await call('chat/usage'); } catch { use = { state: 'lost' }; }
+    drawUse();
+  }
+
   async function list() {
     leave();
     const mine = ctl = new AbortController();
@@ -83,6 +111,7 @@ export function createChat({ api, page, el, toast, recall, remember, bare, toggl
     $('chat-list').hidden = false;
     drawList(Date.now() / 1000);
     for (let first = true; ctl === mine; first = false) {
+      usage();
       try { news(await call(`chats?mark=${mark}${first ? '' : '&wait=1'}`, null, { signal: mine.signal })); $('chat-note').textContent = ''; }
       catch (err) { if (mine.signal.aborted) return; $('chat-note').textContent = why(err); await sleep(2000); }
       while (document.hidden && ctl === mine) await sleep(400);
@@ -570,5 +599,5 @@ export function createChat({ api, page, el, toast, recall, remember, bare, toggl
   }
   /** Đang xem màn hình thì thỉnh thoảng hỏi xem có chat nào vừa xong. */
   async function peek() { if ($('claude').hidden) try { news(await call(`chats?mark=${mark}`)); } catch { /* khung hình đã báo mất kết nối */ } }
-  return { show, peek };
+  return { show, peek, usage };
 }

@@ -15,6 +15,7 @@ import { enter, hasDoor } from './bridge.mjs';
 import { ChatError, ID, Logs, MAX_TEXT, SAID, clean, detail, lastPart, question, reason, step } from './chatlog.mjs';
 import { AFTER_START, GO_ON, Keeper } from './keep.mjs';
 import { safeName } from './transfer.mjs';
+import { Usage, claudeEnv } from './usage.mjs';
 import { eachLine } from './wire.mjs';
 
 const CLOSED = 20;               // số chat đã đóng còn hiện trong danh sách
@@ -352,8 +353,7 @@ function launch({ program, chat, cwd, resume, mode, model, effort, inbox, path, 
   if (model && model !== 'default') args.push('--model', model);
   if (effort && effort !== 'default') args.push('--effort', effort);
   if (inbox && existsSync(inbox)) args.push('--add-dir', inbox); // tệp người dùng vừa gửi thì đọc được, khỏi hỏi
-  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('CLAUDE'))), CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' };
-  if (path) env.PATH = path;
+  const env = { ...claudeEnv(path), CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' };
   const [file, ...first] = [program].flat();
   const child = spawn(file, [...first, ...args], { cwd, env, stdio: 'pipe', windowsHide: true, detached: process.platform !== 'win32' });
   return { pid: child.pid, in: child.stdin, out: child.stdout, err: child.stderr, kill: (sig) => child.kill(sig),
@@ -370,12 +370,13 @@ const far = (pid) => new Promise((resolve, reject) => {
 
 export class Chats {
   all = new Map(); models = []; commands = new Map(); #logs; #program; #keep; #inbox; #path; #lock = Promise.resolve(); #notify; #lastSeen; #timer; #quitting = false; #checking = false; #run; #bridged; #tabWait; #skip; #opening = Promise.resolve();
-  #touchedAt; #noticeMs; #quietMs; #was = new Map(); #due = new Map(); // was: các chat mở trên máy ở lần xem trước. due: điều sắp báo về iPhone
+  #usage; #touchedAt; #noticeMs; #quietMs; #was = new Map(); #due = new Map(); // was: các chat mở trên máy ở lần xem trước. due: điều sắp báo về iPhone
   #shown = new Map(); // chat đang chờ đã gửi tới điện thoại: { mark, at }, seen: điện thoại đã hiện nó ra
   constructor({ dir, logs = new Logs(), program = claudePath(), path = async () => process.env.PATH, notify = () => {}, lastSeen = () => 0, run = promisify(execFile), bridged = usesBridge, tabWait = TAB_WAIT, skip = maySkip,
     touchedAt = () => 0, noticeMs = NOTICE, quietMs = QUIET }) {
     this.#touchedAt = touchedAt; this.#noticeMs = noticeMs; this.#quietMs = quietMs;
     this.#logs = logs; this.#program = program; this.#path = path; this.#notify = notify; this.#lastSeen = lastSeen; this.#run = run; this.#bridged = bridged; this.#tabWait = tabWait; this.#skip = skip;
+    this.#usage = new Usage({ program, path });
     this.#keep = new Keeper(dir);
     this.#inbox = join(dir, 'tep-gui-claude');
     this.models = this.#keep.info.models ?? [];
@@ -909,6 +910,7 @@ export class Chats {
       case 'GET /api/chat': return this.#watch(id, Number.isInteger(have) && have > 0 ? have : 0, q.get('mark') ?? '');
       case 'GET /api/chat/step': return this.step(id, q.get('step'));
       case 'GET /api/chat/options': return this.options(id);
+      case 'GET /api/chat/usage': return this.#usage.read();
       case 'GET /api/chat/find': return { files: await this.find(id, q.get('folder') ?? '', (q.get('q') ?? '').slice(0, 200)) };
       case 'POST /api/chat/new': return this.create(said());
       case 'POST /api/chat/say': return this.say({ ...said(), id });

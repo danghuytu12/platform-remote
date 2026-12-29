@@ -472,6 +472,7 @@ function render() {
   }));
   $('heavy').textContent = machine.cpu === null ? (machine.battery >= 0 ? `Pin còn ${machine.battery}%.` : '') : machine.heavy.length
     ? `Chạy nặng nhất: ${machine.heavy.map((p) => `${p.name} ${p.cpu}%`).join(', ')}.` : 'Không có gì chạy nặng.';
+  if (status.can?.chat && $('info').clientHeight) chat.usage(); // chỉ hỏi khi ngăn này đang mở
   notice(noticeForState());
 }
 
