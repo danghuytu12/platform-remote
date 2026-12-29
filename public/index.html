@@ -30,6 +30,7 @@
     <div class="club"><img src="/mu.png" width="40" height="40" alt="">Manchester United</div>
     <h1>Vào máy Mac</h1>
     <p id="pair-help"></p>
+    <button type="button" id="face-in" class="primary" hidden>Vào bằng Face ID</button>
     <form id="pair-form">
       <div id="by-password" class="field">
         <input class="for-keychain" name="username" autocomplete="username" value="Máy Mac" readonly tabindex="-1" aria-hidden="true">
@@ -90,6 +91,8 @@
       <div id="password-row" class="switches"><div class="row"><span>Mật khẩu vào máy</span><span class="actions"><button type="button" id="password-open">Đổi</button></span></div></div>
       <div id="guard" class="switches" hidden></div>
       <p class="hint" id="guard-hint" hidden>Mở trang, rời trang quá 5 phút hoặc máy vừa khóa thì phải nhập lại mật khẩu vào máy. Đã lưu mật khẩu trong iPhone thì chỉ cần Face ID.</p>
+      <div id="face-set" class="switches" hidden></div>
+      <p class="hint" id="face-hint" hidden></p>
       <input type="file" id="file-pick" multiple hidden>
       <div id="transfers" class="switches" aria-live="polite"></div>
     </section>

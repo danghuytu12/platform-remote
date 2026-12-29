@@ -161,7 +161,9 @@ Khác với máy Mac:
 - Ô chữ của vài ứng dụng cũ không nhận chữ trực tiếp thì máy dán hộ, xong trả lại chữ bạn đang chép (nếu đang chép ảnh thì phải chép lại).
 - Biểu tượng điện thoại ở thanh trên cùng: ghép điện thoại mới, gỡ mọi điện thoại, khởi động lại. Khi iPhone đang xem, Ubuntu hiện thêm dấu đang chia sẻ màn hình.
 - Lệnh trong Terminal của Ubuntu: `dieu-khien khoi-dong-lai`, `bat-lai` (khi iPhone nhắc), `nhat-ky`, `go-bo` (gỡ hết). Cập nhật thì chạy lại bộ cài mới, iPhone đã ghép vẫn giữ.
-- Vào từ iPhone bằng chính mật khẩu đăng nhập Ubuntu, không đặt mật khẩu riêng. Đổi mật khẩu Ubuntu thì dùng mật khẩu mới. Mất điện thoại thì vừa gỡ điện thoại, vừa đổi mật khẩu Ubuntu.
+- Vào từ iPhone bằng chính mật khẩu đăng nhập Ubuntu, không đặt mật khẩu riêng. Đổi mật khẩu Ubuntu thì dùng mật khẩu mới. Mất điện thoại thì vừa gỡ điện thoại, vừa đổi mật khẩu Ubuntu. Chỉ đổi mật khẩu thì Face ID đã bật vẫn vào được.
+- **Vào bằng Face ID** (chỉ máy Ubuntu, cần Tailscale): trang `http://100.x.x.x:8442` đưa iPhone sang địa chỉ dạng tên, vì Face ID không chạy ở địa chỉ số. Vào bằng mật khẩu một lần, mở **Ra lệnh**, mục Gửi qua lại, bật **Vào bằng Face ID**. Từ đó trang hỏi thì quét mặt là vào, Safari có khi bắt chạm nút **Vào bằng Face ID** trước. Mật khẩu vẫn dùng được. Gỡ điện thoại thì Face ID của nó cũng hết dùng.
+- iPhone đã dùng từ trước cũng làm theo trang đó một lần: cài thêm chứng chỉ **Face ID**, thêm biểu tượng mới, bật lại thông báo ở biểu tượng mới rồi xóa biểu tượng cũ. Địa chỉ cũ vẫn vào được, chỉ không có Face ID.
 
 **Nếu máy Ubuntu đang dùng bản cũ (platform-remote):** hai bản dùng cổng khác nhau nên chạy song song được. Khi bản mới đã chạy tốt, vào thư mục bản cũ chạy `./server.py bo-tu-chay`, rồi đổi đường dẫn `claude process wrapper` trong VS Code sang đường dẫn mới ở mục Chat Claude Code. Làm xong hai việc đó mới xóa thư mục cũ.
 
