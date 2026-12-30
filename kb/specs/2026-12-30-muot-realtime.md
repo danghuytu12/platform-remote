@@ -43,7 +43,11 @@ Intent: kb/intent/2026-12-30-muot-realtime.md
 6. Chuyển qua lại giữa video và ảnh rời, đổi mức Độ nét lúc đang xem.
 7. Bản giao diện mới gặp máy chủ cũ (Android, Mac chưa cập nhật): vẫn xem và bấm được.
 
-## Cần làm rõ
+## Đã rõ
 
-1. Mac và Windows có làm video luôn không. Đề xuất: chưa. Hai bên cần mã nén riêng, cài lại bản Mac thì phải bật quyền lại, và lúc này không có máy nào để thử. Hai máy đó vẫn được phần gửi thao tác và mũi tên chạy ngay.
-2. iPhone thật giải mã VP8 có mượt không thì chưa thử được từ đây. Mã nguồn WebKit có nhận VP8. Không được thì trang tự về ảnh rời.
+1. Mac và Windows chưa làm video. Người dùng chọn ngày 2026-12-30: "Video cho Ubuntu trước". Hai máy đó vẫn được phần gửi thao tác và mũi tên chạy ngay.
+
+## Còn phải thử
+
+1. iPhone thật giải mã VP8 có mượt không thì chưa thử được từ đây. Mã nguồn WebKit có nhận VP8. Không được thì trang tự về ảnh rời.
+2. Tiêu chí 1 và 2 đạt sát mức (45 đến 50 hình mỗi giây, 97 đến 103 ms). Số đo ở `kb/decisions/2026-12-30-video-cho-ubuntu.md`.

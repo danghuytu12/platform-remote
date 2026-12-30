@@ -69,6 +69,7 @@ const { key, cert } = certs.current();
 const SNICallback = (name, done) => done(null, name.toLowerCase() === named?.host ? named.context : undefined);
 const server = createServer({ key, cert, minVersion: 'TLSv1.2', SNICallback }, app.listener);
 server.requestTimeout = 60 * 60_000; // file lớn qua mạng chậm
+server.keepAliveTimeout = 90_000; // ngừng tay vài giây rồi chạm tiếp thì khỏi phải bắt tay lại từ đầu, đỡ ba lượt đi về
 server.on('error', (err) => { console.error('Không mở được cổng', port, err.message); process.exit(1); });
 server.listen(port, '0.0.0.0', () => {
   send({ t: 'ready', url: `https://${hostname}:${port}`, ca: certs.caPath, devices: auth.deviceCount });
@@ -86,6 +87,7 @@ const guide = OS !== 'mac' ? serveCertificate(certs.caPath, `:${port}`, () => na
 const parser = new FrameParser((type, body) => {
   if (type === 1) return app.onFrame(body.readUInt32BE(0), body.subarray(4));
   if (type === 3) return app.onSound(body);
+  if (type === 4) return app.onVideo(body.readUInt32BE(0), body[4] === 1, body.subarray(5));
   const msg = JSON.parse(body.toString('utf8'));
   if (msg.t === 'pair') send({ t: 'code', ...auth.startPairing() });
   else if (msg.t === 'revoke') {

@@ -4,7 +4,9 @@ import { extname, join } from 'node:path';
 import { ChatError } from './chatlog.mjs';
 import { cleanEvents } from './events.mjs';
 import { isLocalPeer } from './net.mjs';
+import { Order } from './order.mjs';
 import { problemWith } from './password.mjs';
+import { MODES, Videos } from './video.mjs';
 
 const COOKIE = '__Host-dkm';
 const UNLOCK_MS = 30_000; // máy mở trong chừng này sau khi điện thoại gửi mật khẩu thì là do điện thoại mở
@@ -13,7 +15,7 @@ const CURSOR_MS = 60;        // chờ hình mới chừng này rồi mới báo 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const FILES = new Set(['/index.html', '/app.js', '/chat.js', '/sw.js', '/style.css', '/mu.png', '/app.webmanifest',
-  '/stadium.webp', '/stadium-back.webp', '/stadium-mask.webp', '/flag.js', '/keyboard.js', '/theme.css', '/theme.js',
+  '/stadium.webp', '/stadium-back.webp', '/stadium-mask.webp', '/flag.js', '/keyboard.js', '/lead.js', '/live.js', '/theme.css', '/theme.js',
   ...['ha-long', 'ho-sen', 'hoi-an', 'mua-vang'].flatMap((t) => [`/${t}.webp`, `/${t}-dong.webp`]),
   ...['saira-latin-600', 'saira-latin-800', 'saira-vietnamese-600', 'saira-vietnamese-800', 'philosopher-latin-700', 'philosopher-vietnamese-700'].map((f) => `/fonts/${f}.woff2`)]);
 const HEADERS = {
@@ -24,7 +26,7 @@ const HEADERS = {
 };
 
 export function createApp({ auth, password, faces = null, faceGuide = () => null, typing, commands, transfer, push, shortcuts, chats, os, send, machineStats, publicDir, onClients = () => {},
-  frameWaitMs = 20_000, idleMs = 8_000, dragMs = 4_000, relockMs = 120_000 }) {
+  frameWaitMs = 20_000, idleMs = 8_000, dragMs = 4_000, relockMs = 120_000, gapMs = 3_000 }) {
   let seq = 0;
   let mac = null;
   const frames = new Map();   // display -> { seq, jpeg }
@@ -42,6 +44,8 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
   const listeners = new Set();
   let soundSeq = 0;
   let heard = 0;             // lần cuối có người nghe, 0 là đang tắt
+  const videos = new Videos({ send });
+  const order = new Order({ waitMs: gapMs, onGap: () => { if (dragTimer) dropMouse(); } });
 
   let unlockAsked = 0;       // lần cuối điện thoại gửi mật khẩu mở khóa máy
   let openedByPhone = false; // máy đang mở vì điện thoại mở: điện thoại đi thì khóa lại, để người ở bàn không dùng được
@@ -60,13 +64,13 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
   /** Chỉ báo ngay khi thật sự phải đổi độ nét. */
   const syncLight = (display) => { if ((Date.now() - (sharp.get(display) ?? 0) > SHARP_MS) !== lightNow.split(',').includes(String(display))) syncWatch(); };
   const syncViewing = () => {
-    const viewing = Date.now() - lastSeen < idleMs || waiters.size > 0;
+    const viewing = Date.now() - lastSeen < idleMs || waiters.size > 0 || videos.size > 0;
     if (viewing !== clientShown) onClients(clientShown = viewing);
   };
   /** Điện thoại mở khóa rồi rời đi thì khóa lại. Việc ở Ra lệnh còn dở thì chờ, vì khóa là việc đó hỏng. Máy chưa báo đã khóa thì gửi lại. */
   const relock = () => {
     const now = Date.now();
-    if (!openedByPhone || waiters.size || now - lastSeen < relockMs || now - lockSent < 15_000 || commands?.working) return;
+    if (!openedByPhone || waiters.size || videos.size || now - lastSeen < relockMs || now - lockSent < 15_000 || commands?.working) return;
     lockSent = now;
     send({ t: 'lock' });
   };
@@ -95,8 +99,10 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
     if (msg.t === 'cursor') {
       cursor = { display: msg.display, at: `${Number(msg.x).toFixed(4)} ${Number(msg.y).toFixed(4)}` };
       for (const w of waiters) w.nudge?.();
+      videos.cursor(cursorOn);
       return;
     }
+    if (msg.t === 'video-end') return videos.ended(msg.id);
     if (msg.t !== 'status') return;
     if (msg.perms.screen !== mac?.perms.screen || msg.perms.control !== mac?.perms.control) {
       console.error(new Date().toISOString(), `Quyền: xem màn hình ${msg.perms.screen ? 'có' : 'chưa'}, điều khiển ${msg.perms.control ? 'có' : 'chưa'}`);
@@ -105,6 +111,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
     if (!msg.locked && mac?.locked && Date.now() - unlockAsked < UNLOCK_MS) { openedByPhone = true; unlockAsked = 0; }
     mac = msg;
     macAt = Date.now();
+    videos.sweep(); // vừa khóa hoặc rút màn hình thì ngừng gửi ngay
     const f = msg.locked ? { name: null, title: null } : msg.front;
     if (!f) return;
     const now = Date.now();
@@ -231,6 +238,18 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
     res.on('close', () => { clearTimeout(timer); clearTimeout(soon); waiters.delete(w); });
   }
 
+  /** Hình dạng video, gửi liền trong một câu trả lời. Máy nào chưa làm được thì điện thoại dùng ảnh rời ở trên. */
+  function serveVideo(res, url, owner, known) {
+    const display = Number(url.searchParams.get('display'));
+    const mode = url.searchParams.get('mode') ?? 'auto';
+    if (!MODES.includes(mode)) return reply(res, 400, { error: 'bad_request' });
+    if (!mac?.video || !mac.displays.some((d) => d.id === display)) return reply(res, 404, { error: 'no_video' });
+    if (mac.locked || !mac.perms.screen) return reply(res, 409, { error: 'locked' });
+    videos.open(res, { display, mode, owner, headers: HEADERS, cursor: cursorOn(display),
+      allowed: () => Boolean(mac?.video && mac.perms.screen && !mac.locked && mac.displays.some((d) => d.id === display) && known()) });
+    syncViewing();
+  }
+
   /** Tiếng máy đang phát: PCM 16 bit, 48 kHz, hai kênh. after = -1 là nghe từ lúc này trở đi. */
   function serveSound(res, url) {
     let after = Number(url.searchParams.get('after') ?? -1);
@@ -264,6 +283,8 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
     for (const to of [x < 0.5 ? x + 0.01 : x - 0.01, x]) send({ t: 'scroll', display, x: to, y, dx: 0, dy: 0 });
   }
 
+  function dropMouse() { clearTimeout(dragTimer); dragTimer = null; held = false; send({ t: 'up' }); }
+
   function input(events) {
     for (const e of events) {
       if (e.t === 'typing') { if (e.on) typing.touch(); else typing.end(); continue; }
@@ -275,7 +296,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
       if (e.t === 'grab') held = true; else if (['up', 'down', 'tap', 'press'].includes(e.t)) held = false;
       if (e.t === 'down' || e.t === 'drag' || e.t === 'grab' || (e.t === 'move' && held)) {
         clearTimeout(dragTimer);
-        dragTimer = setTimeout(() => { dragTimer = null; held = false; send({ t: 'up' }); }, dragMs);
+        dragTimer = setTimeout(dropMouse, dragMs);
       } else if (e.t === 'up') { clearTimeout(dragTimer); dragTimer = null; }
     }
   }
@@ -336,9 +357,12 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
     lastSeen = Date.now();
 
     if (req.method === 'GET' && path === '/api/frame') return serveFrame(req, res, url);
+    const owner = `${auth.idOf(token)} ${page}`;
+    if (req.method === 'GET' && path === '/api/video') return serveVideo(res, url, owner, () => auth.verify(token) && !(auth.isLocked(token, page, door()) && (door() || password.isSet)));
+    if (req.method === 'POST' && path === '/api/ack') { videos.ack((await readJson(req))?.ack, owner); return reply(res, 204); }
     if (req.method === 'GET' && path === '/api/sound') return serveSound(res, url);
     if (req.method === 'GET' && path === '/api/status') {
-      return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound), guard: true, change: !password.machine }, ask: door() || (password.isSet && auth.asks(token)), ...(door() && { door: true }), machine: await machineStats(), now: Date.now(),
+      return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound), guard: true, order: true, change: !password.machine }, ask: door() || (password.isSet && auth.asks(token)), ...(door() && { door: true }), machine: await machineStats(), now: Date.now(),
         ...(faces?.host && { face: { here: faces.at(req.headers.host), on: faces.has(auth.idOf(token)), guide: faceGuide() } }) },
         { 'Set-Cookie': cookieFor(token) });
     }
@@ -414,10 +438,15 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
       return reply(res, 200, { ok: got });
     }
     if (req.method === 'POST' && path === '/api/input') {
-      const events = cleanEvents((await readJson(req))?.events);
+      const body = await readJson(req);
+      videos.ack(body?.ack, owner); // báo nhận hình đi nhờ gói thao tác
+      const events = cleanEvents(body?.events);
       if (!events) return reply(res, 400, { error: 'bad_events' });
-      if (!mac?.perms.control) return reply(res, 409, { error: 'no_control_permission' });
-      input(events);
+      const ready = () => mac?.perms.control;
+      if (!ready()) return reply(res, 409, { error: 'no_control_permission' });
+      if (body.run === undefined) input(events); // trang bản cũ gửi từng gói một, chờ xong mới gửi tiếp
+      else if (![body.run, body.n].every((n) => Number.isSafeInteger(n) && n > 0)) return reply(res, 400, { error: 'bad_events' });
+      else if (!await order.take(owner, body.run, body.n, () => { if (ready()) input(events); })) return reply(res, 409, { error: 'gap' });
       return reply(res, 204);
     }
     return reply(res, 404, { error: 'not_found' });
@@ -425,10 +454,11 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
 
   return {
     onFrame, onSound, onMac, about, screen,
+    onVideo: (id, key, data) => videos.frame(id, key, data),
     lastSeen: () => lastSeen,
     touchedAt,
     canControl: () => Boolean(mac?.perms.control),
-    close: () => { clearInterval(tick); clearTimeout(dragTimer); },
+    close: () => { clearInterval(tick); clearTimeout(dragTimer); videos.close(); },
     listener: (req, res) => handle(req, res).catch((err) => {
       console.error(new Date().toISOString(), req.method, req.url, err);
       if (!res.headersSent) reply(res, 500, { error: 'server_error' }); else res.destroy();

@@ -156,7 +156,7 @@ input:not([type="range"]):focus { outline: none; border-color: var(--focus); box
 #screen { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; transition: opacity .25s; }
 .stage.stale :is(#screen, .mouse) { opacity: 0.35; }
 /* Chuột của máy, vẽ đè lên con trỏ thật. Đầu mũi tên nằm đúng ở góc trên trái. */
-.mouse { position: absolute; left: 0; top: 0; pointer-events: none; filter: drop-shadow(0 1px 3px #000a); }
+.mouse { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; filter: drop-shadow(0 1px 3px #000a); }
 .mouse svg { display: block; height: 100%; overflow: visible; }
 .mouse path { fill: #ff1024; stroke: #fff; stroke-width: 2.4; stroke-linejoin: round; paint-order: stroke; }
 .map { position: absolute; left: 10px; top: 10px; border-radius: 4px; pointer-events: none; box-shadow: 0 0 0 1px #ffffff55; }

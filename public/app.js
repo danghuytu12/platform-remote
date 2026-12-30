@@ -1,5 +1,7 @@
 import { createChat } from './chat.js';
 import { followKeyboard } from './keyboard.js';
+import { createLead } from './lead.js';
+import { canLive, createAcks, watchLive } from './live.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -234,7 +236,7 @@ function drawFace() {
 // --- Hình trực tiếp ---
 
 function notice(text) {
-  $('notice').textContent = text;
+  if ($('notice').textContent !== text) $('notice').textContent = text;
   stage.classList.toggle('stale', Boolean(text) && !screen.hidden);
 }
 
@@ -275,12 +277,78 @@ clarity.light = clarity.mode === 'light';
 $('clarity').value = clarity.mode;
 $('clarity').onchange = () => clarity.set($('clarity').value);
 
+/** Vẽ một hình vừa giải mã xong đè lên hình cũ. */
+function paint(picture, width, height) {
+  if (screen.width !== width || screen.height !== height) {
+    screen.width = width;
+    screen.height = height;
+    fit();
+  }
+  pen.drawImage(picture, 0, 0);
+  picture.close();
+  screen.hidden = false;
+  if (!map.hidden) drawMap();
+  placeMouse();
+  followCursor();
+  connected();
+  notice('');
+}
+
+/** Đang không ai nhìn hình, hoặc máy chưa có hình để xem. */
+const resting = () => document.hidden || document.body.classList.contains('chatting') || display === null || !status?.mac?.perms.screen || (status.mac.locked && status.mac.unlock);
+
+// Máy gửi được video và điện thoại giải mã được thì xem video: liền hình và nhẹ mạng hơn nhiều. Hỏng ba lần liền thì về ảnh rời.
+const acks = createAcks((ack) => api('/api/ack', { body: { ack }, timeout: 5000 }));
+const live = { can: false, bad: 0 };
+canLive().then((can) => { live.can = can; });
+
+async function showLive() {
+  const mine = display;
+  if (!frameAbort || frameAbort.signal.aborted) frameAbort = new AbortController();
+  const { signal } = frameAbort;
+  const turn = new AbortController(); // dừng riêng lượt này
+  let next = null, drawn = false, heard = performance.now();
+  const draw = () => {
+    const picture = next;
+    next = null;
+    if (!picture) return;
+    if (mine !== display || signal.aborted) return picture.close();
+    drawn = true;
+    paint(picture, picture.displayWidth, picture.displayHeight);
+  };
+  const guard = setInterval(() => { if (resting() || performance.now() - heard > 6000) turn.abort(); }, 300);
+  try {
+    const res = await fetch(`/api/video?display=${mine}&mode=${clarity.mode}`, { headers: PAGE, signal: AbortSignal.any([signal, turn.signal]) });
+    if (res.status === 401) return showPairing();
+    heard = performance.now();
+    const code = await watchLive(res, {
+      acks,
+      onPicture(picture) { if (next) next.close(); else requestAnimationFrame(draw); next = picture; }, // hai hình tới cùng một nhịp thì chỉ vẽ hình mới
+      onMouse(at) { if (mine === display) { tellMouse(at); placeMouse(); followCursor(); } },
+      onAlive() { heard = performance.now(); connected(); },
+    });
+    if (drawn) live.bad = 0; else if (code === 200) live.bad++;
+    await wait(code === 200 ? 100 : 700);
+  } catch (err) {
+    if (signal.aborted || resting()) return; // đổi màn hình, đổi độ nét, sang chỗ khác
+    if (err.broken || (turn.signal.aborted && !drawn)) live.bad++;
+    lost();
+    await wait(turn.signal.aborted || err.broken ? 100 : 1200);
+  } finally {
+    clearInterval(guard);
+    next?.close();
+    next = null;
+    seq = 0;
+  }
+}
+
 async function frameLoop() {
   let ahead = null;  // hình kế tiếp, xin sẵn trong lúc đang tải và vẽ hình này
   let swift = false; // mạng thông thì mới xin sẵn, mạng chậm mà xin dồn sẽ làm hình trễ thêm
   const ask = (id) => api(`/api/frame?display=${id}&after=${seq}&light=${clarity.light ? 1 : 0}&at=${encodeURIComponent(mouseAt)}`, { signal: frameAbort.signal, timeout: 28_000 });
   while (paired) {
-    if (document.hidden || document.body.classList.contains('chatting') || display === null || !status?.mac?.perms.screen || (status.mac.locked && status.mac.unlock)) { ahead = null; await wait(300); continue; }
+    if (resting()) { ahead = null; await wait(300); continue; }
+    if (live.can && live.bad < 3 && status.mac.video) { ahead = null; clarity.again = false; await showLive(); continue; }
     const mine = display;
     if (ahead?.id !== mine || frameAbort.signal.aborted) { ahead = null; frameAbort = new AbortController(); }
     const { signal } = frameAbort;
@@ -292,7 +360,7 @@ async function frameLoop() {
       if (mine !== display) continue;
       if (res.status === 200) {
         seq = Number(res.headers.get('X-Seq'));
-        mouseAt = res.headers.get('X-Cursor') ?? '';
+        tellMouse(res.headers.get('X-Cursor') ?? '');
         if (swift) { ahead = { id: mine, res: ask(mine) }; ahead.res.catch(() => {}); }
         const began = performance.now();
         const data = await res.blob();
@@ -302,21 +370,9 @@ async function frameLoop() {
         // Giải mã xong mới vẽ đè lên hình cũ. Đổi src của thẻ ảnh sẽ làm Safari chớp trống giữa hai hình.
         const picture = await createImageBitmap(data);
         if (mine !== display) { picture.close(); continue; }
-        if (screen.width !== picture.width || screen.height !== picture.height) {
-          screen.width = picture.width;
-          screen.height = picture.height;
-          fit();
-        }
-        pen.drawImage(picture, 0, 0);
-        picture.close();
-        screen.hidden = false;
-        if (!map.hidden) drawMap();
-        placeMouse();
-        followCursor();
-        connected();
-        notice('');
+        paint(picture, picture.width, picture.height);
       } else if (res.status !== 204) await wait(1000);
-      else if (res.headers.has('X-Cursor')) { mouseAt = res.headers.get('X-Cursor'); placeMouse(); followCursor(); } // hình không đổi, chỉ chuột đổi chỗ
+      else if (res.headers.has('X-Cursor')) { tellMouse(res.headers.get('X-Cursor')); placeMouse(); followCursor(); } // hình không đổi, chỉ chuột đổi chỗ
     } catch (err) {
       ahead = null;
       if (clarity.again) { clarity.again = false; continue; } // chỉ đổi độ nét, hình đang hiện vẫn đúng
@@ -335,6 +391,7 @@ function pickDisplay(id) {
   if (id !== null) remember('display', id);
   seq = 0;
   mouseAt = '';
+  lead.drop();
   screen.hidden = true;
   cover();
   notice(noticeForState());
@@ -478,7 +535,9 @@ function render() {
 // --- Gửi thao tác ---
 
 let queue = [];
-let sending = false;
+let flying = 0;      // số gói đang trên đường
+let run = 1, packs = 0; // lượt gửi và số thứ tự gói trong lượt, để máy xếp lại đúng thứ tự
+let slidAt = 0, slideTimer = 0;
 let toastTimer;
 
 function toast(text, offerControl = false) {
@@ -521,6 +580,7 @@ function withHeld(event) {
 function act(event) {
   if (!control) return toast('Đang chỉ xem.', true);
   event = withHeld(event);
+  leadBy(event);
   if (event.t === 'move' || event.t === 'press') following = performance.now();
   if (MOVES_CARET.has(event.t)) newLine();
   send(event);
@@ -535,25 +595,43 @@ function send(event) {
   flush();
 }
 
-function dropQueue() { queue = []; newLine(); dropDrag(); }
+function dropQueue() { queue = []; run++; packs = 0; newLine(); dropDrag(); }
 
-async function flush() {
-  if (sending) return;
-  sending = true;
-  while (queue.length) {
-    const events = queue.splice(0, 200);
-    try {
-      const res = await api('/api/input', { body: { events }, timeout: 5000 });
-      if (res.status === 409) {
-        dropQueue();
-        toast('Máy Mac chưa cho điều khiển. Trên máy, mở Cài đặt hệ thống, Quyền riêng tư & Bảo mật, Trợ năng, rồi bật Điều Khiển Mac.');
-      } else if (!res.ok) { dropQueue(); toast('Máy Mac không nhận thao tác này.'); }
-    } catch {
-      dropQueue(); // không gửi lại thao tác cũ: lúc nối lại màn hình có thể đã khác
-      toast('Thao tác chưa tới máy Mac. Thử lại khi có kết nối.');
+const MOST = 4;       // Safari chỉ mở sáu đường tới một máy, phải chừa cho hình, tiếng và trạng thái
+const SLIDE_MS = 14;  // kéo, cuộn thì gom theo nhịp khung hình
+const SLIDES = new Set(['drag', 'move', 'scroll', 'wheel']);
+
+/** Máy xếp được thứ tự thì gửi nhiều gói cùng lúc, không chờ gói trước về. Máy bản cũ thì từng gói một. */
+function flush() {
+  const ordered = status?.can?.order === true;
+  while (queue.length && flying < (ordered ? MOST : 1)) {
+    if (ordered && queue.length === 1 && SLIDES.has(queue[0].t)) {
+      const early = slidAt + SLIDE_MS - performance.now();
+      if (early > 0) { slideTimer ||= setTimeout(() => { slideTimer = 0; flush(); }, early); return; }
+      slidAt = performance.now();
     }
+    ship(queue.splice(0, 200), ordered);
   }
-  sending = false;
+}
+
+async function ship(events, ordered) {
+  const mine = run;
+  flying++;
+  try {
+    const res = await api('/api/input', { body: { events, ack: acks.take(), ...(ordered && { run, n: ++packs }) }, timeout: 5000 });
+    if (mine !== run || res.ok) return; // lượt cũ đã bỏ và đã báo rồi
+    const missing = res.status === 409 && (await res.json().catch(() => null))?.error !== 'gap';
+    if (mine !== run) return;
+    dropQueue();
+    toast(missing ? 'Máy Mac chưa cho điều khiển. Trên máy, mở Cài đặt hệ thống, Quyền riêng tư & Bảo mật, Trợ năng, rồi bật Điều Khiển Mac.' : 'Máy Mac không nhận thao tác này.');
+  } catch {
+    if (mine !== run) return;
+    dropQueue(); // không gửi lại thao tác cũ: lúc nối lại màn hình có thể đã khác
+    toast('Thao tác chưa tới máy Mac. Thử lại khi có kết nối.');
+  } finally {
+    flying--;
+    flush();
+  }
 }
 
 function setControl(on) {
@@ -1264,11 +1342,7 @@ let filled = true;                                 // hình đang tự lấp đ�
 
 let aimUntil = 0;                                  // bàn phím vừa hiện lên: nhìn vào ô đang gõ, đừng để nó bị che
 /** Chỗ đang làm: nơi chuột đứng, chưa biết thì nơi vừa chạm. */
-function spot() {
-  if (mouse.hidden) return lastAt;
-  const [x, y] = mouseAt.split(' ').map(Number);
-  return { x, y };
-}
+function spot() { return (!mouse.hidden && mousePlace()) || lastAt; }
 
 /** Tính lại cỡ hình khi khung hoặc hình đổi kích thước. */
 function fit() {
@@ -1333,10 +1407,33 @@ function drawMap() {
 const MOUSE_SIZE = 40; // cao bao nhiêu điểm trên điện thoại, dù hình đang thu nhỏ
 const mouse = $('mouse');
 let mouseAt = ''; // máy báo kèm hình: "x y", away nếu chuột ở màn khác, rỗng nếu chưa biết
-function placeMouse() {
+const lead = createLead(() => { placeMouse(); followCursor(); });
+/** Thao tác này đưa chuột tới đâu thì mũi tên tới đó ngay. */
+function leadBy(e) {
+  if (!mouseAt) return; // máy không báo chỗ chuột thì không vẽ
+  if (e.display === display && e.x >= 0) return lead.go(e.x, e.y);
+  const from = e.t === 'move' && (e.dx || e.dy) && mousePlace();
+  const d = from && status?.mac?.displays.find((x) => x.id === display);
+  if (d) lead.go(from.x + e.dx / d.w, from.y + e.dy / d.h);
+}
+/** Máy báo chỗ chuột: "x y", away nếu ở màn khác, rỗng nếu chưa biết. */
+function tellMouse(at) {
+  mouseAt = at;
+  const [x, y] = at.split(' ').map(Number);
+  if (x >= 0 && y >= 0) lead.told(x, y);
+}
+/** Chỗ mũi tên trên màn đang xem, từ 0 đến 1. null nếu không biết hoặc chuột ở màn khác. */
+function mousePlace() {
+  if (lead.at) return lead.at;
   const [x, y] = mouseAt.split(' ').map(Number);
-  mouse.hidden = screen.hidden || Boolean(status?.mac?.locked) || !(x >= 0 && y >= 0);
+  return x >= 0 && y >= 0 ? { x, y } : null;
+}
+
+function placeMouse() {
+  const at = mousePlace();
+  mouse.hidden = screen.hidden || Boolean(status?.mac?.locked) || !at;
   if (mouse.hidden) return;
+  const { x, y } = at;
   const wide = view.w * view.scale;
   const real = 40 * wide / (status?.mac?.displays.find((d) => d.id === display)?.w ?? 1920); // phóng to nhiều thì con trỏ thật cũng to, phải che hết nó
   mouse.style.height = `${Math.max(MOUSE_SIZE, real)}px`;
@@ -1352,7 +1449,7 @@ let following = 0; // lần cuối dùng bàn di
 /** Đang phóng to mà dùng bàn di thì hình đi theo con trỏ. */
 function followCursor() {
   if (mouse.hidden || view.scale <= 1.02 || performance.now() - following > 1500) return;
-  const [x, y] = mouseAt.split(' ').map(Number);
+  const { x, y } = mousePlace();
   const { clientWidth: W, clientHeight: H } = stage;
   const shift = (at, room) => { const edge = room * 0.18; return at < edge ? edge - at : at > room - edge ? room - edge - at : 0; };
   const dx = shift(view.x + x * view.w * view.scale, W);
@@ -1844,7 +1941,7 @@ setInterval(() => { if (paired && !document.hidden && status?.can?.chat) chat.pe
 
 let leftAt = Date.now();
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { leftAt = Date.now(); sound.pause(); endHold(); dropDrag(); g = null; two = null; fingers.clear(); cancelAnimationFrame(glide); drift = 0; return; }
+  if (document.hidden) { leftAt = Date.now(); sound.pause(); frameAbort?.abort(); endHold(); dropDrag(); g = null; two = null; fingers.clear(); cancelAnimationFrame(glide); drift = 0; return; }
   if (paired && status?.ask && Date.now() - leftAt > 5 * 60_000) showPairing(); // cất hình cũ đi ngay, khỏi chờ máy trả lời
   frameAbort?.abort(); // kết nối cũ thường đã chết khi iPhone tạm dừng ứng dụng
   sound.run();

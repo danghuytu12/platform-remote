@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 
 import gi
 gi.require_version('Gst', '1.0')
@@ -86,6 +87,8 @@ class Server:
 class Capture:
     """Quay một màn hình. GNOME chỉ gửi hình khi màn hình có thay đổi."""
 
+    CURSOR = 1  # con trỏ nằm sẵn trong hình
+
     def __init__(self, display, connector, size, on_frame, on_stop, light=False):
         self.display, self.connector, self.on_frame, self.on_stop = display, connector, on_frame, on_stop
         self.light = light  # mạng yếu: hình nhỏ hơn, nén nhiều hơn
@@ -102,7 +105,7 @@ class Capture:
         if self.stopped:
             return self.stop()
         call(CAST, self.session, f'{CAST}.Session', 'RecordMonitor',
-             GLib.Variant('(sa{sv})', (self.connector, {'cursor-mode': GLib.Variant('u', 1)})), self.recorded)
+             GLib.Variant('(sa{sv})', (self.connector, {'cursor-mode': GLib.Variant('u', self.CURSOR)})), self.recorded)
 
     def recorded(self, out):
         if not out:
@@ -111,19 +114,22 @@ class Capture:
                                         lambda *a: self.play(a[5].unpack()[0]))
         call(CAST, self.session, f'{CAST}.Session', 'Start', None, lambda r: r is None and self.fail('không bắt đầu quay được'))
 
+    def begin(self):
+        b = self.pipe.get_bus()
+        b.add_signal_watch()
+        b.connect('message::error', lambda _b, m: self.fail(m.parse_error()[0].message))
+        b.connect('message::eos', lambda *_: self.fail('luồng hình đã đóng'))
+        self.pipe.set_state(Gst.State.PLAYING)
+
     def play(self, node):
         if self.stopped:
             return
         w, h = self.size
         self.pipe = Gst.parse_launch(
             f'pipewiresrc path={node} always-copy=true do-timestamp=true ! video/x-raw,max-framerate=30/1 ! queue leaky=downstream max-size-buffers=2 '
-            f'! videoconvert ! videoscale ! video/x-raw,width={w},height={h},format=I420 ! jpegenc quality={45 if self.light else 65} ! appsink name=out emit-signals=true sync=false max-buffers=2 drop=true')
+            f'! videoconvert ! videoscale ! video/x-raw,width={w},height={h},format=I420,colorimetry=1:4:7:1 ! jpegenc quality={45 if self.light else 65} ! appsink name=out emit-signals=true sync=false max-buffers=2 drop=true')
         self.pipe.get_by_name('out').connect('new-sample', self.sample)
-        b = self.pipe.get_bus()
-        b.add_signal_watch()
-        b.connect('message::error', lambda _b, m: self.fail(m.parse_error()[0].message))
-        b.connect('message::eos', lambda *_: self.fail('luồng hình đã đóng'))
-        self.pipe.set_state(Gst.State.PLAYING)
+        self.begin()
 
     def sample(self, sink):
         buf = sink.emit('pull-sample').get_buffer()
@@ -148,6 +154,89 @@ class Capture:
         if self.session:
             call(CAST, self.session, f'{CAST}.Session', 'Stop', None, lambda _: None)
             self.session = None
+
+
+class Video(Capture):
+    """Quay một màn hình thành video VP8 cho một điện thoại.
+
+    Máy chủ cho phép nén tới khung thứ mấy thì nén tới đó. Lúc phải chờ thì chỉ giữ hình mới nhất, nên hình gửi đi luôn là hình lúc này.
+    Màn hình vừa đứng yên thì nén lại hình cuối vài lần nữa cho chữ rõ dần.
+    """
+    CURSOR = 0  # điện thoại tự vẽ mũi tên, để nó chạy ngay theo ngón tay
+    CLEARER = 10
+
+    def __init__(self, number, display, connector, size, on_piece, on_stop, mode):
+        self.number, self.on_piece, self.sharp = number, on_piece, mode == 'sharp'
+        self.gate = threading.Lock()
+        self.latest = self.source = self.encoder = None
+        self.fresh, self.clearer = False, 0
+        self.made, self.upto, self.rate = 0, 0, 1_000_000 if mode == 'light' else 4_000_000
+        self.timer = GLib.timeout_add(60, self.clear)
+        super().__init__(display, connector, size, None, on_stop, mode == 'light')
+
+    def play(self, node):
+        if self.stopped:
+            return
+        w, h = self.size
+        self.pipe = Gst.parse_launch(
+            f'pipewiresrc path={node} always-copy=true do-timestamp=true ! video/x-raw,max-framerate=60/1 ! appsink name=raw emit-signals=true sync=false async=false max-buffers=1 drop=true '
+            f'appsrc name=in is-live=true format=time ! videoconvert n-threads=2 ! videoscale ! video/x-raw,width={w},height={h},format=I420,colorimetry=bt709 '
+            f'! vp8enc name=enc deadline=1 cpu-used={self.effort()} threads=4 token-partitions=2 lag-in-frames=0 end-usage=cbr target-bitrate={self.rate} '
+            f'min-quantizer=4 max-quantizer={40 if self.sharp else 60} buffer-size=600 buffer-initial-size=400 buffer-optimal-size=500 undershoot=95 '
+            f'dropframe-threshold=0 keyframe-max-dist=1000000 ! appsink name=out emit-signals=true sync=false async=false max-buffers=8')
+        self.source, self.encoder = self.pipe.get_by_name('in'), self.pipe.get_by_name('enc')
+        self.pipe.get_by_name('raw').connect('new-sample', self.grab)
+        self.pipe.get_by_name('out').connect('new-sample', self.piece)
+        self.begin()
+
+    def effort(self):
+        """Mạng yếu thì nén kỹ hơn: tốn thêm khoảng 4 ms nhưng khung hình nhỏ đi một nửa. Số âm là giữ cố định, không tự đổi."""
+        return -4 if self.rate < 3_000_000 else -5
+
+    def grab(self, sink):
+        sample = sink.emit('pull-sample')
+        with self.gate:
+            self.latest, self.fresh, self.clearer = sample, True, self.CLEARER
+            self.feed()
+        return Gst.FlowReturn.OK
+
+    def allow(self, upto, rate):
+        with self.gate:
+            self.upto = upto
+            if rate != self.rate:
+                self.rate = rate
+                if self.encoder:
+                    self.encoder.set_property('target-bitrate', rate)
+                    self.encoder.set_property('cpu-used', self.effort())
+            self.feed()
+
+    def clear(self):
+        with self.gate:
+            if self.latest and not self.fresh and self.clearer:
+                self.clearer -= 1
+                self.feed(True)
+        return not self.stopped
+
+    def feed(self, again=False):
+        if (self.fresh or again) and self.made < self.upto and self.source:
+            self.fresh = False
+            self.made += 1
+            if not self.source.props.caps or not self.source.props.caps.is_equal(self.latest.get_caps()):
+                self.source.props.caps = self.latest.get_caps()
+            old = self.latest.get_buffer()
+            buf = old.copy_region(Gst.BufferCopyFlags.MEMORY | Gst.BufferCopyFlags.META, 0, old.get_size())  # dùng chung vùng nhớ, chỉ đổi giờ
+            buf.pts = time.monotonic_ns()
+            self.source.emit('push-buffer', buf)
+
+    def piece(self, sink):
+        buf = sink.emit('pull-sample').get_buffer()
+        self.on_piece(self.number, not buf.has_flags(Gst.BufferFlags.DELTA_UNIT), buf.extract_dup(0, buf.get_size()))
+        return Gst.FlowReturn.OK
+
+    def stop(self):
+        super().stop()
+        with self.gate:
+            self.latest = self.source = self.encoder = None
 
 
 class Sound:
@@ -185,6 +274,8 @@ class Sound:
 class Agent:
     def __init__(self):
         self.captures = {}
+        self.videos = {}  # số của máy chủ -> Video
+        self.can_video = Gst.ElementFactory.find('vp8enc') is not None
         self.sound = Sound(lambda pcm: self.server.send(3, pcm))
         self.can_hear = Gst.ElementFactory.find('pulsesrc') is not None
         self.displays = {}  # số -> {connector, index, w, h, name}
@@ -229,10 +320,12 @@ class Agent:
             self.locked = s['locked']
             if self.locked:
                 self.watch(set())
+                while self.videos:
+                    self.videos.popitem()[1].stop()
                 self.sound.set(False)
         self.server.json({'t': 'status', 'front': s['front'], 'apps': s['apps'], 'idle': s['idle'], 'locked': s['locked'],
                           'displays': [{'id': i, 'name': v['name'], 'w': v['w'], 'h': v['h']} for i, v in sorted(found.items(), key=lambda x: x[1]['index'])],
-                          'perms': {'screen': True, 'control': True}, 'pad': True, 'sound': self.can_hear, 'unlock': True})
+                          'perms': {'screen': True, 'control': True}, 'pad': True, 'video': self.can_video, 'sound': self.can_hear, 'unlock': True})
 
     # --- Lệnh từ máy chủ ---
 
@@ -250,6 +343,8 @@ class Agent:
             self.menu()
         elif t == 'watch':
             self.watch(set(m['displays']), set(m.get('light', [])))
+        elif t == 'video':
+            self.video(m)
         elif t == 'sound':
             self.sound.set(m['on'] and not self.locked)
         elif t == 'unlock':
@@ -291,6 +386,28 @@ class Agent:
             d = self.displays.get(i)
             if d and i not in self.captures:
                 self.captures[i] = Capture(i, d['connector'], (d['w'], d['h']), self.frame, self.ended, i in light)
+
+    def video(self, m):
+        number = m['id']
+        now = self.videos.get(number)
+        if m.get('off'):
+            if now:
+                self.videos.pop(number).stop()
+        elif 'upto' in m:
+            if now:
+                now.allow(m['upto'], m['rate'])
+        elif self.locked or m['display'] not in self.displays:
+            self.server.json({'t': 'video-end', 'id': number})
+        else:
+            d = self.displays[m['display']]
+            self.videos[number] = Video(number, m['display'], d['connector'], (d['w'], d['h']), self.piece, self.video_ended, m['mode'])
+
+    def piece(self, number, key, data):
+        self.server.send(4, struct.pack('>IB', number, key) + data)
+
+    def video_ended(self, video):
+        if self.videos.pop(video.number, None):
+            self.server.json({'t': 'video-end', 'id': video.number})
 
     def pointer(self, monitor, x, y):
         display = next((i for i, v in self.displays.items() if v['index'] == monitor), None)
