@@ -1,6 +1,6 @@
 // Phần riêng của Ubuntu mà kiểm được ngay trên Mac. Hộp khóa, chuột, gõ chữ phải thử trên Ubuntu thật.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -96,6 +96,48 @@ test('tiện ích cho GNOME 42: nạp được kiểu cũ, và báo lỗi khi g�
   for (const p of ['imports.gi.Clutter', 'imports.ui.main', 'imports.ui.status.keyboard.getInputSourceManager']) assert.ok(seen.includes(p), p);
   assert.throws(() => oldStyle(`import x from './khac.js';\n${source}`), /khac\.js/);
   assert.throws(() => oldStyle('const a = 1;'), /lớp chính/);
+});
+
+test('quay lúc có cửa sổ toàn màn hình: xin GNOME vẽ như thường đúng một lần, trả lại đúng một lần', () => {
+  const source = oldStyle(readFileSync(join(import.meta.dirname, '../ubuntu/tien-ich/extension.js'), 'utf8'));
+  const any = new Proxy({}, { get: () => any });
+  const run = (display, compositor) => {
+    const asked = [];
+    const note = (name) => (at) => asked.push([name, at]);
+    const Meta = { disable_unredirect_for_display: note('cũ: thôi'), enable_unredirect_for_display: note('cũ: lại') };
+    const gi = new Proxy({ Meta }, { get: (t, k) => t[k] ?? any });
+    const global = { display, compositor: compositor && { disable_unredirect: note('mới: thôi'), enable_unredirect: note('mới: lại') } };
+    const Bridge = new Function('imports', 'global', `${source}\nreturn Bridge;`)(new Proxy({ gi }, { get: (t, k) => t[k] ?? any }), global);
+    const bridge = Object.create(Bridge.prototype);
+    for (const on of [false, true, true, false, false, true]) bridge.record(on);
+    return asked;
+  };
+  assert.deepEqual(run('màn', false), [['cũ: thôi', 'màn'], ['cũ: lại', 'màn'], ['cũ: thôi', 'màn']]);
+  assert.deepEqual(run('màn', true).map(([name]) => name), ['mới: thôi', 'mới: lại', 'mới: thôi']);
+});
+
+const canCapture = process.platform === 'linux' && spawnSync('python3', ['-c', "import gi; gi.require_version('Gst', '1.0'); gi.require_version('GstApp', '1.0')"]).status === 0;
+test('GNOME gửi khung rỗng thì bỏ, không nén thành hình xanh', { skip: !canCapture && 'máy này không có GStreamer' }, () => {
+  const out = execFileSync('python3', ['-B', '-c', `
+import sys
+__file__ = sys.argv[1]
+exec(open(sys.argv[1]).read().split('agent = Agent()')[0].replace('Gio.bus_get_sync(Gio.BusType.SESSION)', 'None').replace("Gio.Settings.new('org.gnome.shell')", 'None'))
+seen = []
+c = Capture.__new__(Capture)
+c.stopped, c.display, c.sub, c.session = False, 1, None, None
+c.on_frame = lambda _d, jpeg: seen.append(len(jpeg))
+c.pipe = Gst.parse_launch('appsrc name=cast format=time caps=video/x-raw,format=BGRx,width=64,height=36,framerate=30/1 ! videoconvert ! jpegenc ! appsink name=out emit-signals=true sync=false')
+c.pipe.get_by_name('out').connect('new-sample', c.sample)
+c.begin()
+source = c.pipe.get_by_name('cast')
+for size in (0, 64 * 36 * 4, 0):
+    source.emit('push-buffer', Gst.Buffer.new_wrapped(bytes([90]) * size) if size else Gst.Buffer.new())
+source.emit('end-of-stream')
+c.pipe.get_bus().timed_pop_filtered(5 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+c.pipe.set_state(Gst.State.NULL)
+print(len(seen))
+`, join(import.meta.dirname, '../ubuntu/agent.py')], { encoding: 'utf8', timeout: 20_000 });
+  assert.equal(out.trim(), '1');
 });
 
 test('vào bằng mật khẩu máy: hệ thống nói đúng mới cho vào, chặn dò, không kiểm được thì không cho', async () => {

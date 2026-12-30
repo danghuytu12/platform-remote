@@ -27,6 +27,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Danh sách điện thoại đã đăng nhập, gỡ được từng chiếc (cả ba máy).
 - Ubuntu: vào bằng Face ID ở địa chỉ tên Tailscale (`server/face.mjs`). Đã bật thì mở trang nào cũng phải quét Face ID hoặc nhập mật khẩu máy. Xem `kb/decisions/2026-12-29-face-id-hoac-mat-khau.md`.
 - Ubuntu gửi hình dạng video VP8 (`server/video.mjs`, `Video` trong `ubuntu/agent.py`, `public/live.js`). Xem `kb/decisions/2026-12-30-video-cho-ubuntu.md`.
+- Đang quay thì tiện ích không cho GNOME đưa thẳng cửa sổ toàn màn hình ra màn, vì lúc đó chỉ quay được khung rỗng. Xem `kb/decisions/2026-12-30-toan-man-hinh.md`.
 - Mac, Windows, Android, và iPhone không giải mã được video thì dùng ảnh rời (`/api/frame`).
 - Mac, Ubuntu, Windows: thao tác gửi nhiều gói cùng lúc, máy xếp lại đúng thứ tự (`server/order.mjs`). Mũi tên chuột chạy ngay theo tay (`public/lead.js`).
 - Kéo thả bằng nút **Kéo thả**, hoặc chạm rồi kéo ngay.
@@ -53,6 +54,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 
 ## Chưa thử trên máy thật
 
+- Xem cửa sổ toàn màn hình bằng tiện ích mới trên Ubuntu: mới nạp thử trong GNOME ẩn, nơi không có lỗi này.
 - Video và mũi tên chạy theo tay: đã thử với GNOME thật trên màn hình ẩn và Chrome cỡ iPhone, chưa thử từ iPhone thật (Safari giải mã có mượt không, màu có đúng không).
 - Bốn giao diện mới: đã thử trong Chrome cỡ iPhone, cầm dọc và ngang, chưa xem trên iPhone thật.
 - Đóng bàn phím thì trang cao lại hết màn hình (`public/keyboard.js`): đã thử với bàn phím iPhone giả, chưa thử từ iPhone thật.

@@ -3,6 +3,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -164,6 +165,14 @@ class Bridge {
     });
   }
 
+  /** Cửa sổ mở toàn màn hình thì GNOME đưa thẳng ra màn, và phần quay chỉ nhận được khung rỗng. Đang quay thì bảo GNOME vẽ như thường. */
+  record(on) {
+    if (on === Boolean(this.recording)) return; // GNOME đếm số lần xin, nên phải xin và trả đúng một lần
+    this.recording = on;
+    const ask = on ? 'disable_unredirect' : 'enable_unredirect';
+    if (global.compositor?.[ask]) global.compositor[ask](); else Meta[`${ask}_for_display`](global.display); // GNOME 48 đổi chỗ
+  }
+
   async press(names) {
     const vals = names.map((n) => (typeof n === 'number' ? n : Clutter[`KEY_${n}`]));
     for (const v of vals) this.keyboard.notify_keyval(now(), v, Clutter.KeyState.PRESSED);
@@ -220,6 +229,7 @@ class Bridge {
         if (w && !w.skip_taskbar && e.monitor < global.display.get_n_monitors() && w.get_monitor() !== e.monitor) w.move_to_monitor(e.monitor);
         break;
       }
+      case 'record': this.record(Boolean(e.on)); break;
       case 'lock': Main.screenShield?.lock(true); break;
       case 'wake': this.pointer.notify_relative_motion(now(), 1, 0); this.pointer.notify_relative_motion(now(), -1, 0); break;
       default:
@@ -295,6 +305,7 @@ class Bridge {
     this.raise.forEach((id) => global.display.disconnect(id));
     this.release();
     this.follow(false);
+    this.record(false);
     if (this.telling) GLib.source_remove(this.telling);
     if (this.restore) GLib.source_remove(this.restore.timer);
   }

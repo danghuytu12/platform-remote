@@ -117,6 +117,9 @@ class Capture:
         call(CAST, self.session, f'{CAST}.Session', 'Start', None, lambda r: r is None and self.fail('không bắt đầu quay được'))
 
     def begin(self):
+        # Quay hỏng một khung thì GNOME vẫn gửi khung rỗng. Nén nó sẽ thành hình xanh lá đặc, nên bỏ đi.
+        self.pipe.get_by_name('cast').get_static_pad('src').add_probe(
+            Gst.PadProbeType.BUFFER, lambda _p, i: Gst.PadProbeReturn.OK if i.get_buffer().get_size() else Gst.PadProbeReturn.DROP)
         b = self.pipe.get_bus()
         b.add_signal_watch()
         b.connect('message::error', lambda _b, m: self.fail(m.parse_error()[0].message))
@@ -128,7 +131,7 @@ class Capture:
             return
         w, h = self.size
         self.pipe = Gst.parse_launch(
-            f'pipewiresrc path={node} always-copy=true do-timestamp=true ! video/x-raw,max-framerate=30/1 ! queue leaky=downstream max-size-buffers=2 '
+            f'pipewiresrc name=cast path={node} always-copy=true do-timestamp=true ! video/x-raw,max-framerate=30/1 ! queue leaky=downstream max-size-buffers=2 '
             f'! videoconvert ! videoscale ! video/x-raw,width={w},height={h},format=I420,colorimetry=1:4:7:1 ! jpegenc quality={45 if self.light else 65} ! appsink name=out emit-signals=true sync=false max-buffers=2 drop=true')
         self.pipe.get_by_name('out').connect('new-sample', self.sample)
         self.begin()
@@ -181,7 +184,7 @@ class Video(Capture):
             return
         w, h = self.size
         self.pipe = Gst.parse_launch(
-            f'pipewiresrc path={node} always-copy=true do-timestamp=true ! video/x-raw,max-framerate=60/1 ! appsink name=raw emit-signals=true sync=false async=false max-buffers=1 drop=true '
+            f'pipewiresrc name=cast path={node} always-copy=true do-timestamp=true ! video/x-raw,max-framerate=60/1 ! appsink name=raw emit-signals=true sync=false async=false max-buffers=1 drop=true '
             f'appsrc name=in is-live=true format=time ! videoconvert n-threads=2 ! videoscale ! video/x-raw,width={w},height={h},format=I420,colorimetry=bt709 '
             f'! vp8enc name=enc deadline=1 cpu-used={self.effort()} threads=4 token-partitions=2 lag-in-frames=0 end-usage=cbr target-bitrate={self.rate} '
             f'min-quantizer=4 max-quantizer={40 if self.sharp else 60} buffer-size=600 buffer-initial-size=400 buffer-optimal-size=500 undershoot=95 '
@@ -284,11 +287,12 @@ class Agent:
         self.url = ''
         self.viewing = False
         self.locked = False
+        self.told_recording = False
         self.unlocking = threading.Lock()
         self.server = Server(self.receive)
         bus.signal_subscribe(None, SHELL[2], 'Chosen', SHELL[1], None, Gio.DBusSignalFlags.NONE, lambda *a: self.chosen(a[5].unpack()[0]))
         bus.signal_subscribe(None, SHELL[2], 'Pointer', SHELL[1], None, Gio.DBusSignalFlags.NONE, lambda *a: self.pointer(*a[5].unpack()))
-        Gio.bus_watch_name(Gio.BusType.SESSION, SHELL[0], Gio.BusNameWatcherFlags.NONE, lambda *_: self.menu(), None)
+        Gio.bus_watch_name(Gio.BusType.SESSION, SHELL[0], Gio.BusNameWatcherFlags.NONE, lambda *_: self.shell_back(), None)
         call('org.gnome.SessionManager', '/org/gnome/SessionManager', 'org.gnome.SessionManager', 'Inhibit',
              GLib.Variant('(susu)', ('dieu-khien', 0, 'Chờ iPhone kết nối', 4)), lambda r: r or log('Không giữ được máy thức'))
         self.status()
@@ -305,6 +309,7 @@ class Agent:
             s = json.loads(out[0])
             call(DISPLAY, '/org/gnome/Mutter/DisplayConfig', DISPLAY, 'GetCurrentState', None, lambda d: self.report(s, d))
         shell('Status', None, with_shell)
+        self.recording()
         return True
 
     def report(self, s, d):
@@ -379,6 +384,13 @@ class Agent:
                 self.unlocking.release()
         threading.Thread(target=run, daemon=True).start()
 
+    def recording(self, on=False):
+        """Báo tiện ích trước khi quay và sau khi thôi quay, xem record() trong tien-ich/extension.js."""
+        on = bool(on or self.captures or self.videos)
+        if on != self.told_recording:
+            self.told_recording = on
+            shell('Input', GLib.Variant('(s)', (json.dumps({'t': 'record', 'on': on}),)))
+
     def watch(self, wanted, light=frozenset()):
         for i in [i for i, c in self.captures.items() if i not in wanted or i not in self.displays or c.light != (i in light)]:
             self.captures.pop(i).stop()
@@ -387,6 +399,7 @@ class Agent:
         for i in wanted:
             d = self.displays.get(i)
             if d and i not in self.captures:
+                self.recording(True)
                 self.captures[i] = Capture(i, d['connector'], (d['w'], d['h']), self.frame, self.ended, i in light)
 
     def video(self, m):
@@ -402,6 +415,7 @@ class Agent:
             self.server.json({'t': 'video-end', 'id': number})
         else:
             d = self.displays[m['display']]
+            self.recording(True)
             self.videos[number] = Video(number, m['display'], d['connector'], (d['w'], d['h']), self.piece, self.video_ended, m['mode'])
 
     def piece(self, number, key, data):
@@ -424,6 +438,12 @@ class Agent:
             del self.captures[capture.display]
 
     # --- Biểu tượng ở thanh trên cùng ---
+
+    def shell_back(self):
+        """Tiện ích vừa chạy (lại): nó chưa biết gì."""
+        self.told_recording = False
+        self.recording()
+        self.menu()
 
     def menu(self):
         shell('Menu', GLib.Variant('(s)', (json.dumps({'url': self.url, 'viewing': self.viewing}),)), lambda _: None)
