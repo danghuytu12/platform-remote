@@ -1353,7 +1353,7 @@ let filled = true;                                 // hình đang tự lấp đ�
 
 let aimUntil = 0;                                  // bàn phím vừa hiện lên: nhìn vào ô đang gõ, đừng để nó bị che
 /** Chỗ đang làm: nơi chuột đứng, chưa biết thì nơi vừa chạm. */
-function spot() { return (!mouse.hidden && mousePlace()) || lastAt; }
+function spot() { return (!screen.hidden && mousePlace()) || lastAt; }
 
 /** Tính lại cỡ hình khi khung hoặc hình đổi kích thước. */
 function fit() {
@@ -1442,9 +1442,10 @@ function mousePlace() {
   return x >= 0 && y >= 0 ? { x, y } : null;
 }
 
+/** Mũi tên chỉ hiện khi đang mở bàn di. Chạm thẳng vào hình thì không cần nó, để đỡ che nội dung. */
 function placeMouse() {
   const at = mousePlace();
-  mouse.hidden = screen.hidden || Boolean(status?.mac?.locked) || !at;
+  mouse.hidden = $('pad').hidden || screen.hidden || Boolean(status?.mac?.locked) || !at;
   if (mouse.hidden) return;
   const { x, y } = at;
   const wide = view.w * view.scale;
@@ -1773,6 +1774,7 @@ function drawPad() {
   drawLock();
   $('pad-toggle').setAttribute('aria-pressed', show);
   $('pad').hidden = !show;
+  placeMouse();
   if (!show) dropDrag();
   $('info').hidden = commandOpen || show || !infoOpen;
   document.body.classList.toggle('shut', !full && trayShut());

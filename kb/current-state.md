@@ -20,7 +20,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Cũng cho cả ba: giữ Ctrl/Shift/Alt khi bấm, chuyển cửa sổ sang màn kia, tự giảm độ nét khi mạng yếu, duyệt thư mục, đổi mật khẩu.
 - Đang phóng to mà di hình thì có bản đồ nhỏ ở góc trên trái (cả bốn loại máy, vẽ trong `public/app.js`).
 - Hình chiếm phần lớn iPhone. Bàn di, Ra lệnh, thông tin nằm trong ngăn kéo nhỏ, cỡ do `--tray` (mã ở mục Ngăn kéo trong `public/app.js`).
-- Chuột của máy vẽ thành mũi tên to, đỏ trên điện thoại. Đổi màn thì chuột sang theo (Mac, Ubuntu, Windows). Vì sao làm vậy: `kb/decisions/2026-12-28-chuot-to-do.md`.
+- Mở bàn di thì mới thấy mũi tên chuột to, đỏ trên hình. Đổi màn thì chuột sang theo (Mac, Ubuntu, Windows). Xem `kb/decisions/2026-12-30-chuot-chi-hien-khi-mo-ban-di.md`.
 - Mở trang ra là chạm được ngay vào hình như điện thoại cảm ứng (cả bốn loại máy). Tắt Điều khiển thì chỉ xem, và nhớ là tắt. Vì sao: `kb/decisions/2026-12-28-cham-nhu-dien-thoai.md`.
 - Mở trang thì ngăn kéo cất sẵn, bàn di chỉ hiện khi bấm nút. Đang xem thì iPhone không tự tắt màn hình, 15 phút không chạm thì thôi giữ.
 - Mở trang, rời trang quá 5 phút hoặc máy vừa khóa thì phải nhập lại mật khẩu (bật sẵn, cả ba máy). Xem `kb/decisions/2026-12-29-hoi-mat-khau-moi-lan-mo.md`.

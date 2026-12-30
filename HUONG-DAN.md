@@ -109,7 +109,7 @@ Bấm nút **Bàn di chuột** ở góc hình là bàn di hiện trong ngăn ké
 - Nhanh hơn, như trên laptop: chạm một cái rồi kéo ngay, nhấc ngón là thả.
 - Hoặc giữ **Chuột trái** bằng một ngón và kéo bằng ngón khác.
 
-Chuột của máy hiện trên iPhone là mũi tên to màu đỏ, dù bạn hay người ngồi ở máy đang di. Không thấy nó thì chuột đang ở màn hình khác: bật **Điều khiển** hoặc bấm **Đổi màn** là nó về màn đang xem.
+Mở bàn di thì chuột của máy hiện trên iPhone là mũi tên to màu đỏ, dù bạn hay người ngồi ở máy đang di. Cất bàn di thì mũi tên ẩn đi. Đang mở bàn di mà không thấy nó thì chuột đang ở màn hình khác: bật **Điều khiển** hoặc bấm **Đổi màn** là nó về màn đang xem.
 
 Hình tự đi theo con trỏ khi bạn dùng bàn di.
 
