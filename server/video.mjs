@@ -9,7 +9,7 @@ const AHEAD = 2;           // cho nén trước mấy khung, để bộ nén kh�
 const BEAT_MS = 2000;      // màn hình đứng yên thì chừng này báo một lần là còn nối
 const DEAD_MS = 8000;      // điện thoại im lâu hơn thế thì coi như đã đi
 const JUDGE_MS = 500;      // xem lại tốc độ mỗi chừng này
-const PROBE_MS = 4000;     // suốt chừng này mà lúc nào cũng chậm thì đường truyền đã đổi (Wi-Fi sang 4G), phải đo lại độ trễ gốc
+const PROBE_MS = 3000;     // đã giảm mà suốt chừng này vẫn chậm thì không phải do nghẽn: đường truyền đã đổi (Wi-Fi sang 4G), phải đo lại độ trễ gốc
 /** Bit mỗi giây: ít nhất, lúc đầu, nhiều nhất. */
 const RATES = { auto: [500_000, 4_000_000, 12_000_000], sharp: [1_500_000, 6_000_000, 16_000_000], light: [300_000, 1_000_000, 2_000_000] };
 export const MODES = Object.keys(RATES);
@@ -18,6 +18,7 @@ export const MODES = Object.keys(RATES);
 export class Flow {
   #now; #min; #max; #flying = []; #seq = 0; #alone = 3;
   #from; #bytes = 0; #low = Infinity; #shut = 0; #shutTo = 0; // nửa giây này: đã chở bao nhiêu, lượt đi về nhanh nhất, phải ngừng gửi bao lâu
+  #busy = 0; #busyFrom = 0;                // và đường có hình đang đi trong bao lâu
   #probedAt; #lowest = Infinity;           // như trên, tính từ lần đo độ trễ gốc trước
 
   constructor(mode = 'auto', now = Date.now) {
@@ -28,6 +29,7 @@ export class Flow {
   }
 
   get flying() { return this.#flying.length; }
+  get #slow() { return this.base * 1.15 + 15; }
 
   /** Khung đi lâu hơn chừng này là đang xếp hàng trên đường. */
   get #limit() { return this.base * 1.3 + SLACK_MS; }
@@ -40,6 +42,7 @@ export class Flow {
   }
 
   sent(bytes) {
+    if (!this.#flying.length) this.#busyFrom = this.#now();
     this.#flying.push({ seq: ++this.#seq, bytes, at: this.#now(), clear: !this.#flying.length });
     return this.#seq;
   }
@@ -61,6 +64,8 @@ export class Flow {
     this.#low = Math.min(this.#low, trip);
     if (this.#alone && clear) this.#alone--;
     for (const f of done) this.#bytes += f.bytes;
+    this.#busy += now - this.#busyFrom;
+    this.#busyFrom = now;
     this.#judge(now);
   }
 
@@ -69,16 +74,17 @@ export class Flow {
     if (took < JUDGE_MS) return;
     const carried = this.#bytes * 8000 / took;
     // Hàng đợi không lúc nào cạn, hoặc cứ phải ngừng gửi: mạng chỉ chở được chừng đó, lùi xuống dưới một chút cho hàng tan.
-    if (this.#low > this.base * 1.15 + 15 || this.#shut > took * 0.1) this.rate = Math.max(this.#min, Math.min(this.rate, carried * 0.85));
+    // Lác đác vài khung (gõ chữ, màn hình đứng yên) mà tới chậm thì không nói lên điều gì. Mỗi lần giảm nhiều nhất một nửa, lỡ đoán sai còn lên lại nhanh.
+    if (this.#busy > took * 0.65 && (this.#low > this.#slow || this.#shut > took * 0.1)) this.rate = Math.max(this.#min, this.rate / 2, Math.min(this.rate, carried * 0.85));
     else if (carried > this.rate * 0.8) this.rate = Math.min(this.#max, this.rate * 1.25);
     this.#lowest = Math.min(this.#lowest, this.#low);
     if (now - this.#probedAt > PROBE_MS) {
-      if (this.#lowest > this.base + SLACK_MS) { this.#alone = 3; this.base = Infinity; }
+      if (this.#lowest > this.#slow) { this.#alone = 3; this.base = Infinity; }
       this.#probedAt = now;
       this.#lowest = Infinity;
     }
     this.#from = now;
-    this.#bytes = this.#shut = 0;
+    this.#bytes = this.#shut = this.#busy = 0;
     this.#low = Infinity;
   }
 }
@@ -121,6 +127,7 @@ export class Videos {
     const v = this.#live.get(id);
     if (!v) return;
     v.frames++;
+    v.spoke = this.#now();
     const seq = v.flow.sent(data.length);
     if (this.#write(v, piece(1, u32(seq), Buffer.from([key ? 1 : 0]), data))) this.#pump(v);
   }
@@ -148,9 +155,10 @@ export class Videos {
     this.sweep();
     const now = this.#now();
     for (const v of [...this.#live.values()]) {
-      if (v.flow.flying && now - v.flow.heardAt > DEAD_MS) { this.#close(v); continue; }
+      if (v.flow.flying && now - v.flow.heardAt > DEAD_MS) { this.#close(v); v.res.destroy(); continue; } // không còn ai đọc, khỏi giữ phần chưa gửi
       if (!v.flow.flying) v.flow.heardAt = now;
-      if (now - v.spoke >= BEAT_MS) this.#write(v, piece(3, u32(v.flow.sent(9))));
+      // Tin con trỏ không tính là đã nói: điện thoại lỡ mất một lần báo nhận thì nhờ nhịp này mà báo lại.
+      if (now - v.spoke >= BEAT_MS) { v.spoke = now; this.#write(v, piece(3, u32(v.flow.sent(9)))); }
       this.#pump(v);
     }
   }
@@ -159,7 +167,6 @@ export class Videos {
 
   #write(v, buf) {
     if (!v.allowed()) { this.#close(v); return false; }
-    v.spoke = this.#now();
     v.res.write(buf);
     return true;
   }

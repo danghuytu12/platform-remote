@@ -6,14 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createLead } from '../public/lead.js';
-import { createAcks, cutter } from '../public/live.js';
+import { createAcks, createRuns, cutter } from '../public/live.js';
 import { createApp } from '../server/app.mjs';
 import { Auth } from '../server/auth.mjs';
 import { machineStats } from '../server/machine.mjs';
 import { Order } from '../server/order.mjs';
-import { PasswordGate } from '../server/password.mjs';
+import { PasswordGate, savePassword } from '../server/password.mjs';
 import { Certs } from '../server/tls.mjs';
-import { Flow } from '../server/video.mjs';
+import { Flow, Videos } from '../server/video.mjs';
 
 const STATUS = { t: 'status', front: { name: 'Firefox', title: 'Tin', pid: 9 }, apps: [], idle: 0, locked: false, video: true,
   displays: [{ id: 1, name: 'A', w: 1920, h: 1080 }, { id: 2, name: 'B', w: 1024, h: 768 }], perms: { screen: true, control: true } };
@@ -25,9 +25,9 @@ const origin = () => ({ origin: `https://127.0.0.1:${port}` });
 const phones = {};
 
 /** Gọi máy chủ. Câu trả lời dài thì đọc dần qua .pieces, .ended. */
-function open(path, { method = 'GET', body, headers = {} } = {}) {
+function open(path, { method = 'GET', body, headers = {}, port: at = port, ca: trust = ca } = {}) {
   return new Promise((ok, no) => {
-    const req = request({ host: '127.0.0.1', port, path, method, ca, headers }, (res) => {
+    const req = request({ host: '127.0.0.1', port: at, path, method, ca: trust, headers }, (res) => {
       const got = { status: res.statusCode, headers: res.headers, pieces: [], ended: false, leave: () => req.destroy() };
       const cut = cutter((type, b) => got.pieces.push({ type, body: Buffer.from(b) }));
       const raw = [];
@@ -110,7 +110,60 @@ test('đổi sang đường truyền xa hơn: đo lại độ trễ gốc rồi 
   assert.ok(drive(flow, clock, { bps: 50e6, rtt: 200, ms: 5000 }).fps > 50);
 });
 
+test('mạng vẫn thông, chỉ xa hơn trước một chút: không bị kẹt ở mức mờ nhất', () => {
+  for (const rtt of [25, 35, 54]) {
+    const clock = { t: 1000 }, flow = new Flow('auto', () => clock.t);
+    drive(flow, clock, { bps: 50e6, rtt: 5, ms: 5000 });
+    drive(flow, clock, { bps: 50e6, rtt, ms: 15_000 });
+    assert.equal(flow.rate, 12_000_000, `trễ ${rtt} ms`);
+  }
+});
+
+test('gõ chữ hay để yên mà lác đác vài khung tới chậm: độ nét giữ nguyên', () => {
+  const clock = { t: 1000 }, flow = new Flow('auto', () => clock.t);
+  drive(flow, clock, { bps: 50e6, rtt: 10, ms: 5000 });
+  for (let i = 0; i < 40; i++) { const seq = flow.sent(3000); clock.t += 45; flow.got(seq); clock.t += 205; }
+  assert.equal(flow.rate, 12_000_000);
+});
+
 // --- Luồng video ---
+
+test('lỡ mất một lần báo nhận trong lúc chuột đang chạy: vẫn có nhịp báo còn sống để điện thoại báo lại', () => {
+  let now = 0, over = false;
+  const types = [], res = { writeHead() {}, flushHeaders() {}, on() {}, write: (b) => types.push(b[0]), end: () => { over = true; }, destroy() {} };
+  const videos = new Videos({ send() {}, now: () => now, everyMs: 1e6 });
+  videos.open(res, { display: 1, mode: 'auto', owner: 'an', allowed: () => true });
+  videos.frame(Number(videos.size), true, Buffer.from('x'));
+  for (; now < 5000; now += 100) { videos.cursor(() => '0.5 0.5'); if (now % 1000 === 0) videos.tick(); }
+  assert.ok(types.includes(3));
+  assert.equal(over, false);
+  for (; now < 20_000; now += 1000) videos.tick(); // im hẳn thì mới coi là đã đi
+  assert.equal(over, true);
+  videos.close();
+});
+
+test('trang đang bị hỏi lại mật khẩu: không mở được luồng, không báo nhận được', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dkm-'));
+  await savePassword(dir, 'mat-khau-1');
+  const own = new Auth(dir), out = [];
+  const guarded = createApp({ auth: own, password: new PasswordGate(dir), typing: { touch() {}, end() {} }, send: (m) => out.push(m), machineStats, publicDir: join(import.meta.dirname, '../public') });
+  const door = createServer(new Certs(dir, 'may-thu.local').current(), guarded.listener);
+  await new Promise((r) => door.listen(0, '127.0.0.1', r));
+  const to = { port: door.address().port, ca: readFileSync(new Certs(dir, 'may-thu.local').caPath) };
+  guarded.onMac(STATUS);
+  const cookie = `__Host-dkm=${own.welcome('an', undefined, 'an')}`;
+  const ask = (path, page, body) => open(path, { ...to, method: body ? 'POST' : 'GET', body, headers: { origin: `https://127.0.0.1:${to.port}`, cookie, 'x-page': page } });
+  try {
+    assert.equal((await ask('/api/video?display=1', 'trang-khac')).status, 401);
+    assert.equal((await ask('/api/ack', 'trang-khac', { ack: [1, 1, 0] })).status, 401);
+    const v = await ask('/api/video?display=1', 'an');
+    assert.equal(v.status, 200);
+    own.lockAll();
+    guarded.onVideo(idOf(v), true, Buffer.from('bi mat'));
+    await until(() => v.ended);
+    assert.deepEqual(frames(v), []);
+  } finally { guarded.close(); door.close(); door.closeAllConnections(); }
+});
 
 test('chưa đăng nhập, máy khóa, màn lạ, máy không làm được video: không mở luồng nào', async () => {
   sent = [];
@@ -230,6 +283,28 @@ test('hai điện thoại đánh số riêng, trang bản cũ không đánh số
   assert.equal((await act('binh', { run: 1, n: 1, events: move })).status, 204);
   assert.equal((await act('binh', { events: move })).status, 204);
   for (const [run, n] of [[1, 0], [0, 1], ['1', 1], [1, null], [1.5, 1]]) assert.equal((await act('binh', { run, n, events: move })).status, 400);
+});
+
+test('một điện thoại mất gói thì không làm điện thoại khác nhả chuột đang kéo', async () => {
+  sent = [];
+  assert.equal((await act('an', { run: 900, n: 1, events: [{ t: 'down', display: 1, x: 0.1, y: 0.1 }] })).status, 204);
+  assert.equal((await act('binh', { run: 900, n: 2, events: [{ t: 'move', dx: 1, dy: 1 }] })).status, 409);
+  assert.deepEqual(sent.filter((m) => m.t === 'up'), []);
+  assert.equal((await act('an', { run: 900, n: 3, events: [{ t: 'drag', display: 1, x: 0.2, y: 0.1 }] })).status, 409); // chính nó mất gói thì nhả
+  assert.equal(sent.filter((m) => m.t === 'up').length, 1);
+});
+
+test('để yên lâu tới mức máy quên trang này, hay máy vừa khởi động lại: gói đầu tiên vẫn được nhận', async () => {
+  let now = 0;
+  const runs = createRuns(), did = [];
+  let order = new Order({ waitMs: 20, now: () => now });
+  const send = (alone) => { const { run, n } = runs.next(alone); return order.take('an', run, n, () => did.push(`${run}.${n}`)); };
+  assert.deepEqual(await Promise.all([send(true), send(false), send(false)]), [true, true, true]);
+  now += 11 * 60_000;
+  assert.equal(await send(true), true);
+  order = new Order({ waitMs: 20, now: () => now });
+  assert.equal(await send(true), true);
+  assert.equal(did.length, 5);
 });
 
 test('dồn quá nhiều gói mà thiếu gói đầu thì bỏ, không giữ mãi trong bộ nhớ', async () => {

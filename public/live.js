@@ -62,10 +62,24 @@ export function createAcks(post) {
 }
 
 /**
- * Xem một luồng tới khi nó dừng. onPicture nhận VideoFrame và phải tự đóng. Trả về mã trả lời của máy.
- * Ném lỗi khi mất mạng hoặc không giải mã được (err.broken).
+ * Đánh số gói thao tác để máy xếp lại đúng thứ tự (server/order.mjs). Không còn gói nào trên đường thì mở lượt mới:
+ * máy vừa khởi động lại, hay đã quên trang này vì để yên lâu, thì vẫn nhận ngay.
  */
-export async function watchLive(res, { acks, onPicture, onMouse, onAlive }) {
+export function createRuns() {
+  let run = 1, n = 0;
+  const drop = () => { run++; n = 0; };
+  return {
+    drop,
+    get now() { return run; },
+    next(alone) { if (alone) drop(); return { run, n: ++n }; },
+  };
+}
+
+/**
+ * Xem một luồng tới khi nó dừng. onPicture nhận VideoFrame và phải tự đóng. Trả về mã trả lời của máy.
+ * onDue(true) là có khung sắp giải mã, onDue(false) là máy còn nối nhưng không có khung nào mới. Ném lỗi khi mất mạng hoặc không giải mã được (err.broken).
+ */
+export async function watchLive(res, { acks, onDue, onPicture, onMouse, onAlive }) {
   if (res.status !== 200) return res.status;
   const id = Number(res.headers.get('X-Video'));
   const reader = res.body.getReader();
@@ -76,9 +90,9 @@ export async function watchLive(res, { acks, onPicture, onMouse, onAlive }) {
   acks.start(id);
   const cut = cutter((type, body) => {
     const head = new DataView(body.buffer, body.byteOffset);
-    if (type === 1) decoder.decode(new EncodedVideoChunk({ type: body[4] ? 'key' : 'delta', timestamp: head.getUint32(0), data: body.subarray(5) }));
+    if (type === 1) { onDue(true); decoder.decode(new EncodedVideoChunk({ type: body[4] ? 'key' : 'delta', timestamp: head.getUint32(0), data: body.subarray(5) })); }
     else if (type === 2) onMouse(new TextDecoder().decode(body));
-    else if (type === 3) acks.got(id, head.getUint32(0));
+    else if (type === 3) { onDue(false); acks.got(id, head.getUint32(0)); }
   });
   try {
     for (;;) {

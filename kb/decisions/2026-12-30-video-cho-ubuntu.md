@@ -11,7 +11,7 @@
 - **Chỉ quay màn đang xem.** Lần nào đổi màn cũng mất khoảng 0,25 giây. Ảnh rời lần đầu mất 0,4 giây, nhưng quay lại màn vừa xem chỉ 0,02 giây vì màn đó
   vẫn còn được quay. Giữ sẵn cả hai màn thì phải nén gấp đôi.
 - **Thao tác gửi nhiều gói cùng lúc, có đánh số, máy xếp lại.** Mất một gói thì bỏ hết phần sau của lượt đó và nhả chuột: bấm muộn dễ trúng nhầm chỗ.
-- **Hỏng ba lần liền thì trang tự về ảnh rời** cho tới khi mở lại trang.
+- **Hỏng ba lần liền thì trang tự về ảnh rời** cho tới khi mở lại trang. Vẫn nối mà 5 giây không ra hình thì về ngay. Mất mạng không tính là hỏng.
 - **Ghi rõ chuẩn màu ở cả hai đầu.** VP8 không mang theo chuẩn màu. Ảnh rời trên Ubuntu trước đây bị nhạt màu cũng vì thiếu chỗ này, nay đã đúng.
 
 ## Đo trên màn hình ẩn, xem bằng Chrome cỡ iPhone
@@ -20,9 +20,9 @@
 |---|---|---|
 | Cuộn, mạng trễ 20 ms | 23 hình/giây | 45 đến 50 hình/giây |
 | Cuộn, 20 Mbit/s, trễ 100 ms | 8 hình/giây | 47 hình/giây |
-| Cuộn, 5 Mbit/s, trễ 100 ms | 3 hình/giây, trễ 350 ms | 31 đến 33 hình/giây, trễ 150 ms |
-| Chạm tới lúc hình đổi, trễ 20 ms | 103 đến 106 ms | 97 đến 103 ms |
+| Cuộn, 5 Mbit/s, trễ 100 ms | 3 hình/giây, trễ 350 ms | 31 đến 34 hình/giây, trễ 150 ms |
+| Chạm tới lúc hình đổi, trễ 20 ms | 103 đến 106 ms | 97 đến 104 ms |
 | Chạm tới lúc hình đổi, 5 Mbit/s, trễ 100 ms | 770 ms | 186 ms |
-| Kéo, trễ 100 ms | 10 lần cập nhật/giây | 31 lần cập nhật/giây |
+| Kéo, trễ 100 ms | 10 lần cập nhật/giây | 22 đến 32 lần cập nhật/giây (ngón tay giả chỉ di được 25 đến 37 lần/giây) |
 
 Mạng tốt thì chạm không nhanh hơn trước bao nhiêu: khoảng 15 ms là do tiện ích GNOME cố ý chờ giữa lúc đưa chuột tới và lúc bấm, chưa đụng vào.

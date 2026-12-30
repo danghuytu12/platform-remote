@@ -7,7 +7,7 @@ const FORGET_MS = 10 * 60_000;
 export class Order {
   #pages = new Map(); #waitMs; #onGap; #now;
 
-  /** onGap chạy khi phải bỏ dở một lượt, để nhả chuột đang giữ. */
+  /** onGap(trang) chạy khi phải bỏ dở một lượt, để nhả chuột trang đó đang giữ. */
   constructor({ waitMs = 3000, onGap = () => {}, now = Date.now } = {}) { this.#waitMs = waitMs; this.#onGap = onGap; this.#now = now; }
 
   /** Gọi go() đúng lúc tới lượt. Trả về true nếu đã làm, false nếu gói này bị bỏ. */
@@ -17,7 +17,7 @@ export class Order {
     let p = this.#pages.get(page);
     if (!p || run > p.run) {
       if (p) this.#drop(p);
-      p = { run, next: 1, held: new Map(), timer: null, broken: false };
+      p = { page, run, next: 1, held: new Map(), timer: null, broken: false };
       this.#pages.set(page, p);
     }
     p.seen = now;
@@ -45,6 +45,6 @@ export class Order {
     if (!p.held.size) return;
     for (const h of p.held.values()) h.done(false);
     p.held.clear();
-    this.#onGap();
+    this.#onGap(p.page);
   }
 }

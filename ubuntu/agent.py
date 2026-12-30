@@ -108,6 +108,8 @@ class Capture:
              GLib.Variant('(sa{sv})', (self.connector, {'cursor-mode': GLib.Variant('u', self.CURSOR)})), self.recorded)
 
     def recorded(self, out):
+        if self.stopped:
+            return
         if not out:
             return self.fail('không quay được màn hình này')
         self.sub = bus.signal_subscribe(CAST, f'{CAST}.Stream', 'PipeWireStreamAdded', out[0], None, Gio.DBusSignalFlags.NONE,
@@ -212,7 +214,7 @@ class Video(Capture):
 
     def clear(self):
         with self.gate:
-            if self.latest and not self.fresh and self.clearer:
+            if self.latest and not self.fresh and self.clearer and self.made < self.upto:  # chưa được gửi thì để dành
                 self.clearer -= 1
                 self.feed(True)
         return not self.stopped

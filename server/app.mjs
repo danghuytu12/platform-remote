@@ -40,12 +40,13 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
   let clientShown = false;
   let dragTimer = null;
   let held = false; // đang giữ chuột trái từ bàn di
+  let dragger = null;        // trang đang giữ chuột
   const sounds = [];         // vài mẩu tiếng gần nhất, mỗi mẩu khoảng 20 ms
   const listeners = new Set();
   let soundSeq = 0;
   let heard = 0;             // lần cuối có người nghe, 0 là đang tắt
   const videos = new Videos({ send });
-  const order = new Order({ waitMs: gapMs, onGap: () => { if (dragTimer) dropMouse(); } });
+  const order = new Order({ waitMs: gapMs, onGap: (page) => { if (dragTimer && dragger === page) dropMouse(); } });
 
   let unlockAsked = 0;       // lần cuối điện thoại gửi mật khẩu mở khóa máy
   let openedByPhone = false; // máy đang mở vì điện thoại mở: điện thoại đi thì khóa lại, để người ở bàn không dùng được
@@ -285,7 +286,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
 
   function dropMouse() { clearTimeout(dragTimer); dragTimer = null; held = false; send({ t: 'up' }); }
 
-  function input(events) {
+  function input(events, owner) {
     for (const e of events) {
       if (e.t === 'typing') { if (e.on) typing.touch(); else typing.end(); continue; }
       if (e.t === 'text') typing.touch();
@@ -297,6 +298,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
       if (e.t === 'down' || e.t === 'drag' || e.t === 'grab' || (e.t === 'move' && held)) {
         clearTimeout(dragTimer);
         dragTimer = setTimeout(dropMouse, dragMs);
+        dragger = owner;
       } else if (e.t === 'up') { clearTimeout(dragTimer); dragTimer = null; }
     }
   }
@@ -444,9 +446,9 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
       if (!events) return reply(res, 400, { error: 'bad_events' });
       const ready = () => mac?.perms.control;
       if (!ready()) return reply(res, 409, { error: 'no_control_permission' });
-      if (body.run === undefined) input(events); // trang bản cũ gửi từng gói một, chờ xong mới gửi tiếp
+      if (body.run === undefined) input(events, owner); // trang bản cũ gửi từng gói một, chờ xong mới gửi tiếp
       else if (![body.run, body.n].every((n) => Number.isSafeInteger(n) && n > 0)) return reply(res, 400, { error: 'bad_events' });
-      else if (!await order.take(owner, body.run, body.n, () => { if (ready()) input(events); })) return reply(res, 409, { error: 'gap' });
+      else if (!await order.take(owner, body.run, body.n, () => { if (ready()) input(events, owner); })) return reply(res, 409, { error: 'gap' });
       return reply(res, 204);
     }
     return reply(res, 404, { error: 'not_found' });

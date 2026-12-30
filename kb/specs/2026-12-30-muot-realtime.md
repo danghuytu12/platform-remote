@@ -50,4 +50,4 @@ Intent: kb/intent/2026-12-30-muot-realtime.md
 ## Còn phải thử
 
 1. iPhone thật giải mã VP8 có mượt không thì chưa thử được từ đây. Mã nguồn WebKit có nhận VP8. Không được thì trang tự về ảnh rời.
-2. Tiêu chí 1 và 2 đạt sát mức (45 đến 50 hình mỗi giây, 97 đến 103 ms). Số đo ở `kb/decisions/2026-12-30-video-cho-ubuntu.md`.
+2. Tiêu chí 1, 2 và 6 sát mức, có lúc hụt khi máy bận (45 đến 50 hình mỗi giây, chạm 97 đến 104 ms, kéo 22 đến 32 lần mỗi giây). Số đo ở `kb/decisions/2026-12-30-video-cho-ubuntu.md`.
