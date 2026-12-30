@@ -40,7 +40,7 @@ export function cutter(on) {
  * mỗi lúc nhiều nhất hai gói để còn đường cho thao tác.
  */
 export function createAcks(post) {
-  let stream = 0, seq = 0, at = 0, told = 0, flying = 0;
+  let stream = 0, seq = 0, at = 0, told = 0, flying = 0, turn = 0;
   const take = () => {
     if (seq <= told) return undefined;
     told = seq;
@@ -51,12 +51,13 @@ export function createAcks(post) {
       const ack = take();
       if (!ack) return;
       flying++;
-      post(ack).catch(() => {}).finally(() => { flying--; push(); });
+      const mine = turn;
+      post(ack).catch(() => {}).finally(() => { if (mine === turn) { flying--; push(); } });
     }
   }
   return {
     take,
-    start(id) { stream = id; seq = told = 0; },
+    start(id) { stream = id; seq = told = flying = 0; turn++; }, // gói của luồng cũ có thể kẹt ở kết nối đã chết, đừng chờ
     got(id, n) { if (id !== stream || n <= seq) return; seq = n; at = performance.now(); push(); },
   };
 }
@@ -106,4 +107,35 @@ export async function watchLive(res, { acks, onDue, onPicture, onMouse, onAlive 
     if (decoder.state !== 'closed') decoder.close();
     reader.cancel().catch(() => {});
   }
+}
+
+/**
+ * Hỏi máy mà không kẹt ở kết nối đã chết. iPhone tắt màn hay đổi mạng thì các kết nối cũ chết mà không ai báo, trình duyệt vẫn dùng lại
+ * và chờ mãi. Nên hỏi wide lượt cùng lúc, mỗi lượt một kết nối, sau mỗi nhịp gaps chưa thấy trả lời thì hỏi thêm một lượt.
+ * Lượt nào xong trước thì lấy. Các lượt kia bị bỏ, và trình duyệt đóng luôn kết nối chết của chúng.
+ * ask(signal) gửi một lượt. Chỉ dùng cho câu hỏi gửi lặp lại cũng không sao.
+ */
+export function askWide(ask, { wide = 1, gaps = [1500, 1500, 2500], most = 5 } = {}) {
+  return new Promise((ok, no) => {
+    const turns = new Set(), left = [...gaps];
+    let timer = 0, over = false;
+    const finish = (tell, what) => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      for (const t of turns) t.abort();
+      tell(what);
+    };
+    const go = () => {
+      if (turns.size >= most) { const [oldest] = turns; turns.delete(oldest); oldest.abort(); } // trình duyệt chỉ mở được vài kết nối một lúc
+      const turn = new AbortController();
+      turns.add(turn);
+      ask(turn.signal).then(
+        (got) => { turns.delete(turn); finish(ok, got); },
+        (err) => { if (turns.delete(turn) && !turns.size) finish(no, err); });
+    };
+    const later = () => { if (!over && left.length) timer = setTimeout(() => { go(); later(); }, left.shift()); };
+    for (let i = 0; i < wide; i++) go();
+    later();
+  });
 }

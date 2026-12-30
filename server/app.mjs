@@ -361,7 +361,12 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
     if (req.method === 'GET' && path === '/api/frame') return serveFrame(req, res, url);
     const owner = `${auth.idOf(token)} ${page}`;
     if (req.method === 'GET' && path === '/api/video') return serveVideo(res, url, owner, () => auth.verify(token) && !(auth.isLocked(token, page, door()) && (door() || password.isSet)));
-    if (req.method === 'POST' && path === '/api/ack') { videos.ack((await readJson(req))?.ack, owner); return reply(res, 204); }
+    if (req.method === 'POST' && path === '/api/ack') {
+      const { ack, shown } = (await readJson(req)) ?? {};
+      videos.ack(ack, owner);
+      if (Number.isFinite(shown)) console.error(`Điện thoại chờ ${(shown / 1000).toFixed(1)} giây thì có hình`);
+      return reply(res, 204);
+    }
     if (req.method === 'GET' && path === '/api/sound') return serveSound(res, url);
     if (req.method === 'GET' && path === '/api/status') {
       return reply(res, 200, { mac, history, os, can: { chat: Boolean(chats), pad: Boolean(mac?.pad), sound: Boolean(mac?.sound), guard: true, order: true, change: !password.machine }, ask: door() || (password.isSet && auth.asks(token)), ...(door() && { door: true }), machine: await machineStats(), now: Date.now(),

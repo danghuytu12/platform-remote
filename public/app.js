@@ -1,7 +1,7 @@
 import { createChat } from './chat.js';
 import { followKeyboard } from './keyboard.js';
 import { createLead } from './lead.js';
-import { canLive, createAcks, createRuns, watchLive } from './live.js';
+import { askWide, canLive, createAcks, createRuns, watchLive } from './live.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -50,6 +50,7 @@ async function api(path, { body, signal, timeout = 10_000 } = {}) {
     headers: { ...PAGE, ...(body && { 'Content-Type': 'application/json' }) },
     body: body && JSON.stringify(body),
     signal: signal ? AbortSignal.any([signal, limit]) : limit,
+    cache: 'no-store', // không thì trình duyệt bắt hai câu hỏi giống nhau chờ nhau
   });
   if (res.status === 401) showPairing();
   return res;
@@ -95,6 +96,7 @@ function showDesk() {
   paired = true;
   $('pair').hidden = true;
   $('desk').hidden = false;
+  since = performance.now();
   frameLoop();
   resumeJob();
   loadShortcuts();
@@ -277,6 +279,7 @@ clarity.light = clarity.mode === 'light';
 $('clarity').value = clarity.mode;
 $('clarity').onchange = () => clarity.set($('clarity').value);
 
+let since = 0; // lúc vừa vào hay vừa mở lại trang, để báo cho máy biết phải chờ bao lâu mới có hình
 /** Vẽ một hình vừa giải mã xong đè lên hình cũ. */
 function paint(picture, width, height) {
   if (screen.width !== width || screen.height !== height) {
@@ -287,6 +290,7 @@ function paint(picture, width, height) {
   pen.drawImage(picture, 0, 0);
   picture.close();
   screen.hidden = false;
+  if (since) { api('/api/ack', { body: { shown: Math.round(performance.now() - since) }, timeout: 5000 }).catch(() => {}); since = 0; }
   if (!map.hidden) drawMap();
   placeMouse();
   followCursor();
@@ -302,6 +306,10 @@ const resting = () => document.hidden || document.body.classList.contains('chatt
 const acks = createAcks((ack) => api('/api/ack', { body: { ack }, timeout: 5000 }));
 const live = { can: false, bad: 0 };
 canLive().then((can) => { live.can = can; });
+
+/** Vòng xin hình nghỉ một nhịp, có tin mới (trạng thái, đổi màn, mở lại trang) thì dậy ngay. */
+let nudge = () => {};
+const nap = (ms) => new Promise((r) => { nudge = r; setTimeout(r, ms); });
 
 async function showLive() {
   const mine = display;
@@ -322,10 +330,10 @@ async function showLive() {
   const guard = setInterval(() => {
     const now = performance.now();
     if (waiting && now - waiting > 5000 && now - heard < 3000) { live.bad = 3; turn.abort(); } // vẫn nối mà chờ mãi không ra hình: về ảnh rời luôn
-    else if (resting() || now - heard > 6000) turn.abort();
+    else if (resting() || now - heard > 4500) turn.abort(); // máy đứng yên thì cứ 2 đến 3 giây cũng báo một lần, im lâu hơn là kết nối đã chết
   }, 300);
   try {
-    const res = await fetch(`/api/video?display=${mine}&mode=${clarity.mode}`, { headers: PAGE, signal: AbortSignal.any([signal, turn.signal]) });
+    const res = await askWide((one) => fetch(`/api/video?display=${mine}&mode=${clarity.mode}`, { headers: PAGE, cache: 'no-store', signal: AbortSignal.any([signal, turn.signal, one]) }));
     if (res.status === 401) return showPairing();
     heard = performance.now();
     const code = await watchLive(res, {
@@ -341,7 +349,8 @@ async function showLive() {
     if (signal.aborted || resting()) return; // đổi màn hình, đổi độ nét, sang chỗ khác
     failed = Boolean(err.broken);
     lost();
-    await wait(turn.signal.aborted || err.broken ? 100 : 1200);
+    if (turn.signal.aborted && !failed) woke = refresh(true); // tự dưng im: các kết nối khác chắc cũng chết theo
+    else await wait(failed ? 100 : 1200);
   } finally {
     clearInterval(guard);
     if (drawn && live.bad < 3 && (!failed || performance.now() - began > 10_000)) live.bad = 0;
@@ -352,12 +361,17 @@ async function showLive() {
   }
 }
 
+let loops = 0;
 async function frameLoop() {
+  const me = ++loops; // bị đẩy ra màn đăng nhập rồi vào lại nhanh thì vòng cũ phải thôi
   let ahead = null;  // hình kế tiếp, xin sẵn trong lúc đang tải và vẽ hình này
   let swift = false; // mạng thông thì mới xin sẵn, mạng chậm mà xin dồn sẽ làm hình trễ thêm
   const ask = (id) => api(`/api/frame?display=${id}&after=${seq}&light=${clarity.light ? 1 : 0}&at=${encodeURIComponent(mouseAt)}`, { signal: frameAbort.signal, timeout: 28_000 });
-  while (paired) {
-    if (resting()) { ahead = null; await wait(300); continue; }
+  while (paired && me === loops) {
+    const asked = woke;
+    await Promise.race([asked, nap(3000)]); // vừa mở lại trang thì bỏ hết kết nối chết đã, không thì lại xin hình qua đúng kết nối đó
+    if (asked !== woke || !paired) continue;
+    if (resting()) { ahead = null; await nap(300); continue; }
     if (live.can && live.bad < 3 && status.mac.video) { ahead = null; clarity.again = false; await showLive(); continue; }
     const mine = display;
     if (ahead?.id !== mine || frameAbort.signal.aborted) { ahead = null; frameAbort = new AbortController(); }
@@ -406,20 +420,24 @@ function pickDisplay(id) {
   cover();
   notice(noticeForState());
   frameAbort?.abort();
+  nudge();
   render();
 }
 
 // --- Trạng thái ---
 
-async function refresh() {
+let woke = Promise.resolve(); // lần hỏi lại gần nhất sau khi mở lại trang hay đổi mạng
+/** fresh: các kết nối đang có dễ đã chết, hỏi qua nhiều kết nối cùng lúc để bỏ hết những cái chết. */
+async function refresh(fresh = false) {
   try {
-    const res = await api('/api/status');
+    const res = await askWide((signal) => api('/api/status', { signal }), fresh ? { wide: 5, gaps: [800, 800, 1200, 2000, 3000] } : {});
     if (!res.ok) return;
     status = await res.json();
     if (!online) seq = 0;
     connected();
     showDesk();
     render();
+    nudge();
   } catch {
     if (!paired && $('pair').hidden) { $('desk').hidden = false; }
     lost();
@@ -1961,8 +1979,8 @@ document.addEventListener('visibilitychange', () => {
   wake();
 });
 /** Mở lại trang hoặc có mạng lại. Đang ở màn vào thì hỏi lại cách vào, vì Face ID có thể vừa được bật hay tắt ở máy khác. */
-function wake() { refresh(); if (!$('pair').hidden) keepAsking(); }
-addEventListener('online', wake);
+function wake() { since = paired ? performance.now() : 0; woke = refresh(true); nudge(); woke.then(() => { if (!$('pair').hidden) keepAsking(); }); }
+addEventListener('online', () => { frameAbort?.abort(); wake(); }); // đổi mạng: hình đang xem đi qua kết nối cũ
 
 // --- Giữ iPhone sáng khi đang xem. Để đó quá lâu không chạm thì thôi, cho đỡ tốn pin ---
 

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createLead } from '../public/lead.js';
-import { createAcks, createRuns, cutter } from '../public/live.js';
+import { askWide, createAcks, createRuns, cutter } from '../public/live.js';
 import { createApp } from '../server/app.mjs';
 import { Auth } from '../server/auth.mjs';
 import { machineStats } from '../server/machine.mjs';
@@ -345,6 +345,54 @@ test('báo nhận: nhiều nhất hai gói cùng lúc, gói sau gộp mọi khun
   assert.equal(acks.take(), undefined);
 });
 
+test('hai gói báo nhận kẹt ở kết nối đã chết thì luồng mới vẫn báo nhận được ngay', async () => {
+  const out = [], free = [];
+  const acks = createAcks((ack) => { out.push(ack.slice(0, 2)); return new Promise((_, no) => free.push(no)); });
+  acks.start(1);
+  acks.got(1, 1);
+  acks.got(1, 2);
+  acks.start(2);
+  acks.got(2, 1);
+  assert.deepEqual(out.at(-1), [2, 1]);
+  free[0](new Error('hết giờ')); // gói cũ báo hỏng muộn thì không được tính nhầm sang luồng mới
+  free[1](new Error('hết giờ'));
+  await sleep(1);
+  acks.got(2, 2);
+  acks.got(2, 3);
+  assert.deepEqual(out.slice(2), [[2, 1], [2, 2]]);
+});
+
+/** Các lượt hỏi giả: dead lượt đầu rơi vào kết nối chết nên im mãi, lượt sau trả lời ngay. */
+function pool(dead) {
+  const seen = { asked: 0, dropped: 0 };
+  return { seen, ask: (signal) => new Promise((ok, no) => {
+    const n = ++seen.asked;
+    signal.addEventListener('abort', () => { seen.dropped++; no(signal.reason); });
+    if (n > dead) ok(n);
+  }) };
+}
+
+test('hỏi nhiều đường cùng lúc: đường sống trả lời thì lấy, và bỏ hết các đường chết', async () => {
+  const { seen, ask } = pool(3);
+  assert.equal(await askWide(ask, { wide: 5, gaps: [] }), 4);
+  assert.deepEqual(seen, { asked: 5, dropped: 4 });
+});
+
+test('mọi đường đang có đều chết thì hỏi thêm, bỏ đường cũ nhất để luôn còn chỗ mở đường mới', async () => {
+  const { seen, ask } = pool(6);
+  assert.equal(await askWide(ask, { wide: 5, gaps: [10, 10, 10] }), 7);
+  assert.deepEqual(seen, { asked: 7, dropped: 6 });
+});
+
+test('đường thông thì chỉ hỏi một lượt, mất mạng thì báo lỗi ngay chứ không hỏi tiếp', async () => {
+  const good = pool(0);
+  assert.equal(await askWide(good.ask, { gaps: [5] }), 1);
+  let asked = 0;
+  await assert.rejects(askWide(async () => { asked++; throw new Error('mất mạng'); }, { gaps: [5, 5] }), /mất mạng/);
+  await sleep(30);
+  assert.deepEqual([good.seen.asked, asked], [1, 1]);
+});
+
 test('mũi tên: chạy ngay theo tay, máy báo chỗ đã đi qua thì không giật lùi', () => {
   let drawn = 0;
   const lead = createLead(() => drawn++);
@@ -368,4 +416,12 @@ test('mũi tên: ngừng tay thì về đúng chỗ máy báo', async () => {
   await sleep(50);
   assert.equal(lead.at, null);
   assert.equal(drawn, 2);
+});
+
+test('điện thoại báo chờ bao lâu thì chỉ ghi nhật ký, không in ra đường gửi lệnh cho máy', async (t) => {
+  const out = t.mock.method(console, 'log', () => {}), log = t.mock.method(console, 'error', () => {});
+  const got = await open('/api/ack', { method: 'POST', body: { shown: 1234 }, headers: as('an') });
+  assert.equal(got.status, 204);
+  assert.equal(out.mock.callCount(), 0);
+  assert.deepEqual(log.mock.calls.map((c) => c.arguments), [['Điện thoại chờ 1.2 giây thì có hình']]);
 });

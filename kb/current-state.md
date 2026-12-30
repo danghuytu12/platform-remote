@@ -28,6 +28,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Ubuntu: vào bằng Face ID ở địa chỉ tên Tailscale (`server/face.mjs`). Đã bật thì mở trang nào cũng phải quét Face ID hoặc nhập mật khẩu máy. Xem `kb/decisions/2026-12-29-face-id-hoac-mat-khau.md`.
 - Ubuntu gửi hình dạng video VP8 (`server/video.mjs`, `Video` trong `ubuntu/agent.py`, `public/live.js`). Xem `kb/decisions/2026-12-30-video-cho-ubuntu.md`.
 - Mac, Windows, Android, và iPhone không giải mã được video thì dùng ảnh rời (`/api/frame`).
+- Mở lại trang hay đổi mạng thì bỏ hết kết nối đã chết rồi mới xin hình. Xem `kb/decisions/2026-12-30-bo-ket-noi-chet.md`.
 - Mac, Ubuntu, Windows: thao tác gửi nhiều gói cùng lúc, máy xếp lại đúng thứ tự (`server/order.mjs`). Mũi tên chuột chạy ngay theo tay (`public/lead.js`).
 - Kéo thả bằng nút **Kéo thả**, hoặc chạm rồi kéo ngay.
 - Đọc bằng giọng nói ở ô ra lệnh và khung chat Claude (cả ba máy). Chung một bộ nghe trong `public/app.js`.
@@ -53,6 +54,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 
 ## Chưa thử trên máy thật
 
+- Mở lại trang có hình sau một đến hai giây: mới thử trong Chrome cỡ iPhone. Số giây điện thoại phải chờ có trong `journalctl --user -u dieu-khien`.
 - Video và mũi tên chạy theo tay: đã thử với GNOME thật trên màn hình ẩn và Chrome cỡ iPhone, chưa thử từ iPhone thật (Safari giải mã có mượt không, màu có đúng không).
 - Bốn giao diện mới: đã thử trong Chrome cỡ iPhone, cầm dọc và ngang, chưa xem trên iPhone thật.
 - Đóng bàn phím thì trang cao lại hết màn hình (`public/keyboard.js`): đã thử với bàn phím iPhone giả, chưa thử từ iPhone thật.
