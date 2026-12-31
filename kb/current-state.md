@@ -30,6 +30,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 - Mac, Windows, Android, và iPhone không giải mã được video thì dùng ảnh rời (`/api/frame`).
 - Mac, Ubuntu, Windows: thao tác gửi nhiều gói cùng lúc, máy xếp lại đúng thứ tự (`server/order.mjs`). Mũi tên chuột chạy ngay theo tay (`public/lead.js`).
 - Kéo thả bằng nút **Kéo thả**, hoặc chạm rồi kéo ngay.
+- Ra lệnh thì máy làm luôn tới khi xong, không hỏi đồng ý ở bước nào (cả ba máy). Xem `kb/decisions/2026-12-31-ra-lenh-khong-hoi.md`.
 - Đọc bằng giọng nói ở ô ra lệnh và khung chat Claude (cả ba máy). Chung một bộ nghe trong `public/app.js`.
 - Dùng chung một chat với VS Code: `server/bridge.mjs`, gọi qua `server/cau-noi` (Mac, Ubuntu) hoặc `cau-noi.exe` (Windows).
 - Claude ở VS Code xin phép thì điện thoại hiện khung giống vậy và báo về iPhone, kể cả khi chưa mở chat đó. Xem `kb/decisions/2026-12-29-xin-phep-nhu-vs-code.md`.
@@ -77,7 +78,7 @@ Xem và điều khiển máy Mac, Ubuntu, Windows và điện thoại Android t�
 ## Chưa có
 
 - Windows: lấy chat từ VS Code về mà tab ở đó không báo lỗi (Windows không có tín hiệu cho thoát êm). Dùng chung qua cầu nối thì không gặp.
-- Windows: hộp khóa cho lệnh (nên lệnh nào cũng hỏi trước).
+- Windows: hộp khóa cho lệnh (nên lệnh nào cũng chạy thẳng bằng quyền của người dùng).
 - Android: bàn di, nghe tiếng, ra lệnh, chat Claude, gửi file, hỏi lại mật khẩu, danh sách điện thoại.
 - Từ bản Ubuntu cũ chưa mang sang: hỏi mật khẩu máy trước khi cho chat Claude lúc máy khóa.
 

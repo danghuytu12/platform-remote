@@ -897,12 +897,12 @@ async function longOrder(path, body, draw, asked) {
   const id = r.job ?? body.job;
   let shown = null;
   if (r.job) remember('job', JSON.stringify([id, asked]));
-  for (let lost = 0; id && !r.proposal && (r.job || (r.lost && ++lost < 200));) {
+  for (let lost = 0; id && (r.job || (r.lost && ++lost < 200));) {
     if (r.job) { lost = 0; if (r.say !== shown) draw({ ok: true, wait: true, say: shown = r.say, job: id }); }
     else await new Promise((done) => setTimeout(done, 2000));
     r = await order('/api/answer', { id });
   }
-  if (!r.proposal && !r.lost) remember('job', '');
+  if (!r.lost) remember('job', '');
   draw(r);
 }
 
@@ -959,7 +959,7 @@ function drawApps() {
 }
 $('app-filter').addEventListener('input', drawApps);
 
-/** Một câu trả lời: lời nói, lệnh chờ duyệt, các lựa chọn hoặc kết quả. */
+/** Một câu trả lời: lời nói, các lựa chọn hoặc kết quả. */
 function reply(asked, first) {
   const card = el('li');
   const draw = (r) => {
@@ -967,12 +967,6 @@ function reply(asked, first) {
     const actions = [];
     const button = (text, cls, run) => actions.push(el('button', { type: 'button', textContent: text, className: cls, onclick: run }));
     const follow = (say, path, body) => () => { draw({ ok: true, wait: true, say }); return longOrder(path, body, draw, asked); };
-    if (r.proposal) {
-      const { id, command } = r.proposal;
-      parts.push(el('pre', { textContent: command }));
-      button('Đồng ý', 'go', follow('Đang làm', '/api/run', { id, job: r.job }));
-      button('Thôi', '', follow('Đang dừng', '/api/stop', { id: r.job }));
-    }
     if (r.wait && r.job) button('Dừng', '', () => order('/api/stop', { id: r.job })); // vòng hỏi lại sẽ tự hiện kết quả
     for (const c of r.choices ?? []) button(c.name, 'go', follow('Đang làm', '/api/app', { path: c.path, on: c.on }));
     if (r.stuck) button('Buộc tắt', 'danger', follow('Đang tắt', '/api/app', { path: r.stuck, on: false, force: true }));

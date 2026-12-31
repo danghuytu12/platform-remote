@@ -1,5 +1,7 @@
 # Claude viết lệnh, người dùng duyệt rồi mới chạy
 
+(Không còn đúng từ 2026-12-31, xem `2026-12-31-ra-lenh-khong-hoi.md`.)
+
 **Claude tự quyết khi làm, người dùng chưa xác nhận:**
 
 - Việc quen thuộc và vô hại (mở ứng dụng, âm lượng, chụp màn hình...) làm ngay, không gửi tới Claude.

@@ -32,7 +32,7 @@ function setup(steps = [], net = { wifi: false }) {
     look: async (command) => { ran.push(command); return 'thấy rồi'; },
     shell: async (command, _t, boxed) => { ran.push([command, boxed]); return { ok: true, output: '' }; },
     brain: () => ({ ask: async () => steps.shift(), close: () => {} }) });
-  return { commands, calls, ran, ask: (text) => commands.handle('/api/command', { text }), yes: (r) => commands.handle('/api/run', { id: r.proposal.id }) };
+  return { commands, calls, ran, ask: (text) => commands.handle('/api/command', { text }) };
 }
 
 test('bảng bật tắt trên Windows: máy không có Wi-Fi thì ẩn, chưa có số liệu thì lấy ứng dụng đang mở', async () => {
@@ -76,23 +76,13 @@ test('ứng dụng hay dùng: theo số lần mở, bỏ thứ ít mở hoặc l
   assert.equal((await windows('T').often(many)).length, 12);
 });
 
-test('Windows không có hộp khóa: xem hay chạy gì cũng phải được duyệt trước', async () => {
+test('Windows không có hộp khóa: xem hay chạy gì cũng chạy thẳng, không hỏi', async () => {
   for (const [kind, command] of [['look', 'Get-Process'], ['run', "New-Item 'a.txt'"], ['run', "may open 'C:\\Users\\a\\b.pdf'"]]) {
-    const { ask, yes, ran, calls } = setup([{ kind, text: 'x', danger: false, command }, { kind: 'answer', text: 'xong', danger: false }]);
-    const r = await ask('làm giúp việc này');
-    assert.equal(r.proposal?.command, command);
-    assert.equal(ran.length + calls.filter((c) => c.startsWith('T open')).length, 0, 'chưa duyệt thì chưa chạy');
-    assert.equal((await yes(r)).say, 'xong');
+    const { ask, ran, calls } = setup([{ kind, text: 'x', danger: false, command }, { kind: 'answer', text: 'xong', danger: false }]);
+    assert.equal((await ask('làm giúp việc này')).say, 'xong');
     if (command.startsWith('may')) assert.ok(calls.includes('T open C:\\Users\\a\\b.pdf'));
     else assert.deepEqual(ran, [kind === 'look' ? command : [command, false]]);
   }
-});
-
-test('bấm Thôi thì lệnh xem cũng không chạy', async () => {
-  const { ask, ran, commands } = setup([{ kind: 'look', text: 'x', danger: false, command: 'Get-Process' }, { kind: 'answer', text: 'xong', danger: false }]);
-  const r = await ask('làm giúp việc này');
-  assert.match((await commands.handle('/api/stop', { id: r.job })).say, /chưa chạy/);
-  assert.deepEqual(ran, []);
 });
 
 test('lời dặn cho Claude nói thật là không có hộp khóa, và chỉ riêng Windows nói vậy', () => {
@@ -100,6 +90,7 @@ test('lời dặn cho Claude nói thật là không có hộp khóa, và chỉ r
   assert.match(w, /KHÔNG có hộp khóa/);
   assert.doesNotMatch(w, /lệnh chạy trong hộp khóa/);
   for (const os of ['mac', 'ubuntu']) assert.match(promptFor(os, 'T'), /lệnh chạy trong hộp khóa/);
+  for (const os of ['mac', 'ubuntu', 'windows']) assert.doesNotMatch(promptFor(os, 'T'), /được hỏi trước|bấm đồng ý/);
   assert.ok(w.length < 20_000, 'Windows giới hạn độ dài dòng lệnh');
 });
 

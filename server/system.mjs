@@ -77,7 +77,7 @@ export function routeOf({ best, links = [] }) {
   return (used ?? real[0])?.id;
 }
 
-/** noBox: Windows chưa có hộp khóa cho lệnh, nên mọi lệnh Claude viết đều phải được chủ máy duyệt trước. */
+/** noBox: Windows chưa có hộp khóa cho lệnh, nên lệnh Claude viết chạy thẳng bằng quyền của chủ máy. */
 export const windows = (tools, run) => {
   const wifi = async () => { try { return JSON.parse((await run(tools, ['wifi'])).stdout); } catch { return {}; } };
   return {

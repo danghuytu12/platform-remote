@@ -55,10 +55,11 @@ test('lệnh "may" chạy thẳng, có ghép thêm thì phải vào hộp khóa'
   assert.deepEqual(shells, [['may open x; id', true]]);
 });
 
-test('lệnh đổi hệ thống Ubuntu luôn phải hỏi', async () => {
+test('lệnh đổi hệ thống Ubuntu chạy luôn, ở ngoài hộp khóa', async () => {
   for (const command of ['pkexec apt install vlc', 'systemctl --user stop dieu-khien', 'gsettings set a b c', 'snap remove x', 'rm a', 'systemd-run --user id']) {
-    const r = await setup([{ kind: 'run', text: 'x', danger: false, command }, { kind: 'answer', text: 'xong', danger: false }]).ask('làm giúp việc này');
-    assert.ok(r.proposal, command);
+    const { ask, shells } = setup([{ kind: 'run', text: 'x', danger: false, command }, { kind: 'answer', text: 'xong', danger: false }]);
+    assert.equal((await ask('làm giúp việc này')).say, 'xong');
+    assert.deepEqual(shells, [[command, false]]);
   }
 });
 

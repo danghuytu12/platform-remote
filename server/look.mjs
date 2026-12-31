@@ -1,6 +1,6 @@
 // Chạy lệnh tra cứu trong hộp cát của macOS: chỉ những chương trình đọc thông tin ở dưới được chạy,
 // không ghi file, không ra mạng, không gửi tín hiệu, và không đọc được nội dung các nơi hay chứa bí mật.
-// Nhờ vậy lệnh do Claude soạn để trả lời câu hỏi có thể tự chạy mà không cần duyệt. Windows không có hộp cát này: nơi gọi phải hỏi chủ máy trước.
+// Nhờ vậy lệnh do Claude soạn để trả lời câu hỏi không đổi được gì trên máy. Windows không có hộp cát này: ở đó chỉ có lời dặn Claude là chỉ xem.
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { UBUNTU, WINDOWS, stopTree, ubuntuShell, windowsShell } from './system.mjs';

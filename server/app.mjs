@@ -133,7 +133,6 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
   const screen = {
     list: () => mac?.displays ?? [],
     front: () => mac?.front?.name ?? null,
-    terminal: () => mac?.front?.terminal === true,
     async shot(display, waitMs = 6000) {
       if (!mac?.perms.screen || mac.locked || !mac.displays.some((d) => d.id === display)) return null;
       const blurry = lightNow.split(',').includes(String(display));
@@ -405,7 +404,7 @@ export function createApp({ auth, password, faces = null, faceGuide = () => null
       return reply(res, 200, { ok: true, say: 'Đã bật. Từ giờ mở trang bằng Face ID, hoặc nhập mật khẩu máy.' });
     }
     if (req.method === 'GET' && path === '/api/switches') return reply(res, 200, await commands.state());
-    if (req.method === 'POST' && ['/api/command', '/api/answer', '/api/stop', '/api/run', '/api/app', '/api/switch'].includes(path)) {
+    if (req.method === 'POST' && ['/api/command', '/api/answer', '/api/stop', '/api/app', '/api/switch'].includes(path)) {
       const result = await commands.handle(path, await readJson(req));
       return result ? reply(res, 200, result) : reply(res, 400, { error: 'bad_command' });
     }

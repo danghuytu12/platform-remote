@@ -60,19 +60,19 @@ Nói việc cần làm bằng lời thường, máy tự làm từng bước t�
 - Câu quen làm ngay: "tắt Zalo", "mở ghi chú", "âm lượng 30", "tắt tiếng", "bật chế độ tối", "mở youtube.com", "khóa máy", "chụp màn hình" (lưu vào thư mục Ảnh và tải về iPhone được), "gõ chào bạn". Gõ không dấu cũng được.
 - Hỏi: "file mới tải về là gì", "cái gì đang làm máy chậm", "nãy giờ tôi dùng gì". Hỏi nối tiếp được trong 10 phút.
 - Việc khác: Claude trên máy Mac tự tra cứu, tìm trên mạng, chạy lệnh, nhìn màn hình và dùng chuột, bàn phím. Bấm **Dừng** để ngắt bất cứ lúc nào. Mỗi lúc chỉ làm một việc.
-- Máy **hỏi trước** khi xóa, ghi đè, di chuyển file, gửi tin hay đăng bài, trả tiền, cài hay gỡ phần mềm, đổi cài đặt hệ thống, tắt máy. Đọc rồi bấm **Đồng ý** hoặc **Thôi**, sau 15 phút không bấm thì việc tự dừng.
-- Lệnh máy tự chạy nằm trong hộp khóa của macOS: tạo mới được, nhưng không xóa hay đổi tên được file. Riêng thao tác bằng chuột và bàn phím thì hộp khóa không chặn được, máy chỉ hỏi trước khi Claude nhận ra đó là việc khó hoàn tác. Việc quan trọng thì nên nhìn màn hình trong lúc nó làm.
+- Gửi là máy **làm luôn tới khi xong, không hỏi lại**, kể cả xóa, ghi đè, gửi tin, trả tiền, cài hay gỡ phần mềm, tắt máy. Vì vậy hãy nói rõ xóa cái nào, gửi cho ai. Xong việc, bấm **Đã làm những gì** để xem lại từng bước.
+- Lệnh thường chạy trong hộp khóa: tạo mới được, nhưng không xóa hay đổi tên được file, để lỡ tay cũng không mất gì. Việc cần xóa, gửi hay cài đặt thì chạy ngoài hộp, và thao tác bằng chuột, bàn phím thì hộp không chặn được. Việc quan trọng thì nên nhìn màn hình trong lúc nó làm.
 - Không làm được: việc cần mật khẩu máy (`sudo`), nhập mật khẩu, mã OTP hay số thẻ thay bạn, dùng chuột khi máy đang khóa, tắt Tailscale hoặc ứng dụng này.
 - Khi Claude làm việc, câu của bạn, ảnh màn hình, ứng dụng và cửa sổ đang mở hoặc vừa dùng, và những gì máy tra được (có thể gồm nội dung file) được gửi tới Anthropic, tính vào tài khoản Claude trên máy.
 - Lần đầu đụng tới Desktop, Documents hay Downloads, macOS có thể hiện bảng xin quyền trên máy Mac. Chọn cho phép.
-- Gõ `$` rồi tới lệnh để dùng thẳng lệnh Terminal. Lệnh bị dừng sau 60 giây.
+- Gõ `$` rồi tới lệnh để dùng thẳng lệnh Terminal. Lệnh chạy ngay khi gửi, và bị dừng sau 60 giây.
 
 ### Nút lệnh, thông báo, gửi qua lại
 
 Cả ba nằm trong **Ra lệnh**.
 
 - **Nút lệnh:** bấm **Thêm nút**, đặt tên và ghi việc cần làm, ví dụ "mở Chrome, mở Code, âm lượng 30". Sau đó bấm một cái là chạy. **Sửa nút** để đổi hoặc xóa.
-- **Báo về iPhone:** bật một lần, máy sẽ báo khi làm xong việc hoặc cần bạn đồng ý mà bạn không mở trang. Riêng chat Claude đang chờ bạn trả lời thì trang đang mở cũng báo, trừ khi bạn đang mở đúng chat đó. Phải mở trang từ biểu tượng trên màn hình chính, iOS 16.4 trở lên. Thông báo đi qua Apple nhưng đã mã hóa, Apple không đọc được. Nội dung có thể hiện trên màn hình khóa.
+- **Báo về iPhone:** bật một lần, máy sẽ báo khi làm xong việc, hoặc chat Claude cần bạn đồng ý, mà bạn không mở trang. Riêng chat Claude đang chờ bạn trả lời thì trang đang mở cũng báo, trừ khi bạn đang mở đúng chat đó. Phải mở trang từ biểu tượng trên màn hình chính, iOS 16.4 trở lên. Thông báo đi qua Apple nhưng đã mã hóa, Apple không đọc được. Nội dung có thể hiện trên màn hình khóa.
 - **Ảnh, file:** bấm **Sang Mac** thì file từ iPhone vào thư mục "Từ iPhone" trong thư mục nhà của máy Mac. Bấm **Về iPhone** thì chọn trong 12 file mới nhất ở Desktop, Downloads, Documents, hoặc ra lệnh "gửi file ... về điện thoại". Bấm **Tải**, xong bấm **Lưu**. Giữ trang mở trong lúc gửi.
 - **Chữ đã chép:** đưa chữ vừa chép từ máy này sang máy kia rồi dán.
 - **File bất kỳ:** bấm **Về iPhone**, rồi **Tìm trong các thư mục** để mở từng thư mục của bạn trên máy. Mục ẩn và file chứa khóa, mật khẩu thì không hiện.
@@ -190,7 +190,7 @@ Khác với máy Mac:
 - Mở khóa từ iPhone: nhập đúng thứ màn hình khóa đang hỏi, mật khẩu hoặc mã PIN. Sai nhiều lần thì Windows tạm chặn như khi gõ tại máy. Phần này là một dịch vụ riêng chạy bằng quyền hệ thống, chỉ có khi bạn đồng ý lúc cài.
 - Đang hiện bảng hỏi quyền quản trị thì iPhone không xem và không bấm được. Phải làm tại máy.
 - Cửa sổ chạy bằng quyền quản trị, ví dụ Task Manager, có thể không nhận chuột và phím từ iPhone.
-- Trong mục Ra lệnh, Claude muốn xem hay chạy lệnh gì đều hỏi bạn trước, vì Windows chưa có phần khóa an toàn như Mac và Ubuntu. Đọc lệnh rồi mới bấm **Đồng ý**.
+- Trong mục Ra lệnh, mọi lệnh chạy thẳng bằng quyền của bạn, vì Windows chưa có hộp khóa như Mac và Ubuntu. Việc xóa hay ghi đè thì nói thật rõ.
 - Bật tắt Wi-Fi: đang vào mạng bằng Wi-Fi, hoặc không chắc, thì máy không cho tắt để iPhone khỏi mất kết nối.
 - Nếu dùng chung Wi-Fi mà không qua Tailscale, mạng đó phải được Windows đặt là **Mạng riêng tư**.
 - Cập nhật: chạy bộ cài mới, mật khẩu và iPhone đã ghép vẫn giữ. Gỡ: xóa dòng `claude process wrapper` trong VS Code (nếu đã đặt) và đóng VS Code, rồi vào Cài đặt, Ứng dụng, chọn **Điều Khiển Windows**, Gỡ cài đặt.

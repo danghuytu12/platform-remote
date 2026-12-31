@@ -1,6 +1,6 @@
 // Mục Ra lệnh: bật tắt nhanh và hiểu câu quen. Câu khác thì giao cho Claude tự làm từng bước: tra cứu, chạy lệnh, nhìn màn hình,
-// dùng chuột và bàn phím. Lệnh tự chạy nằm trong hộp khóa không xóa được gì; bước khó hoàn tác thì hỏi người dùng trước.
-// Windows không có hộp khóa, nên ở đó lệnh nào cũng hỏi trước.
+// dùng chuột và bàn phím. Không bước nào hỏi lại người dùng: họ gửi là đã đồng ý, muốn ngắt thì bấm Dừng.
+// Lệnh thường chạy trong hộp khóa không xóa được gì, để lỡ tay cũng không mất; việc cần xóa, gửi, cài đặt thì chạy ngoài hộp. Windows không có hộp khóa.
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -10,7 +10,6 @@ import { look, workProfile } from './look.mjs';
 import { OS, UBUNTU, WINDOWS, mac, stopTree, ubuntu, ubuntuShell, windows, windowsShell } from './system.mjs';
 import { understand } from './understand.mjs';
 
-const PROPOSAL_MS = 15 * 60_000;
 const RUN_MS = 60_000;
 const STEPS = 60;
 const WORK_MS = 12 * 60_000;
@@ -33,9 +32,9 @@ let userPath;
 /** Các thư mục chương trình của người dùng (node, brew), hỏi một lần từ ngoài hộp khóa. */
 export const loginPath = () => (userPath ??= WINDOWS ? Promise.resolve(process.env.PATH) : run(UBUNTU ? '/bin/bash' : '/bin/zsh', ['-lc', 'printf %s "$PATH"']).then((r) => r.stdout.split('\n').at(-1) || process.env.PATH));
 
-/** Chạy lệnh đã duyệt, hoặc lệnh Claude tự chạy (boxed: trong hộp khóa, không xóa hay ghi đè được). Quá giờ thì dừng cả nhóm tiến trình, chỉ giữ phần cuối của kết quả. */
+/** Chạy một lệnh. boxed: trong hộp khóa, không xóa hay ghi đè được. Quá giờ thì dừng cả nhóm tiến trình, chỉ giữ phần cuối của kết quả. */
 export async function runShell(command, timeout = RUN_MS, boxed = false, signal = undefined) {
-  if (WINDOWS && boxed) throw new Error('Windows chưa có hộp khóa, lệnh này phải được duyệt trước');
+  if (WINDOWS && boxed) throw new Error('Windows chưa có hộp khóa');
   const PATH = boxed ? await loginPath() : process.env.PATH;
   return new Promise((resolve) => {
     const child = spawn(...(WINDOWS ? windowsShell(command) : UBUNTU ? ubuntuShell(command, boxed && 'work') : boxed ? ['/usr/bin/sandbox-exec', ['-p', workProfile(), '/bin/zsh', '-f', '-o', 'noclobber', '-c', command]] : ['/bin/zsh', ['-lc', command]]), { cwd: homedir(), detached: !WINDOWS, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH } });
@@ -53,9 +52,8 @@ export async function runShell(command, timeout = RUN_MS, boxed = false, signal 
   });
 }
 
-/** Những việc luôn phải hỏi trước dù Claude quên đánh dấu. */
-const ASK = /\b(rm|rmdir|unlink|sudo|su|dd|mkfs\S*|diskutil|shutdown|reboot|halt|kill|killall|pkill|launchctl|csrutil|nvram|chmod|chown|mv|truncate|tee|tailscale|networksetup|ifconfig|pfctl|fdesetup|dscl|tccutil|crontab|security|scutil|pmset|systemsetup|spctl|xattr|systemctl|systemd-run|loginctl|poweroff|pkexec|apt|apt-get|dpkg|snap|flatpak|nmcli|dconf|gdbus|busctl|dbus-send|at|scp|sftp|ssh|rsync|nc|telnet|ftp|mail|sendmail|eval|base64|gh|sleepnow)\b|-delete\b|--force|\|\s*(\S*\/)?(ba|z|da)?sh\b|\bgit\b.*\b(push|reset|clean|checkout|restore|rebase)\b|\b(curl|wget)\b.*(\s-(d|F|T|X)|--data|--form|--upload|--post|--request|--json)|\b(brew|npm|npx|pnpm|yarn|pip3?|gem|cargo|mas|softwareupdate|installer|code)\b.*\b(install|uninstall|upgrade|update|add|remove|publish|i)\b|\bnpx\b|\bgsettings\s+(re)?set\b|\bdefaults\s+(write|delete|import)|\bcp\b(?!.*\s-[a-zA-Z]*n)|\bsed\b.*\s-[a-zA-Z]*i|\bosascript\b.*\b(tell|do shell|JavaScript)\b/i;
-const TERMINALS = /^(Terminal|iTerm2?|Warp|Ghostty|kitty|Alacritty|WezTerm|Hyper|Code|Visual Studio Code|Cursor)$/i;
+/** Những việc hộp khóa chặn, nên chạy thẳng ở ngoài dù Claude quên đánh dấu. */
+const OUTSIDE = /\b(rm|rmdir|unlink|sudo|su|dd|mkfs\S*|diskutil|shutdown|reboot|halt|kill|killall|pkill|launchctl|csrutil|nvram|chmod|chown|mv|truncate|tee|tailscale|networksetup|ifconfig|pfctl|fdesetup|dscl|tccutil|crontab|security|scutil|pmset|systemsetup|spctl|xattr|systemctl|systemd-run|loginctl|poweroff|pkexec|apt|apt-get|dpkg|snap|flatpak|nmcli|dconf|gdbus|busctl|dbus-send|at|scp|sftp|ssh|rsync|nc|telnet|ftp|mail|sendmail|eval|base64|gh|sleepnow)\b|-delete\b|--force|\|\s*(\S*\/)?(ba|z|da)?sh\b|\bgit\b.*\b(push|reset|clean|checkout|restore|rebase)\b|\b(curl|wget)\b.*(\s-(d|F|T|X)|--data|--form|--upload|--post|--request|--json)|\b(brew|npm|npx|pnpm|yarn|pip3?|gem|cargo|mas|softwareupdate|installer|code)\b.*\b(install|uninstall|upgrade|update|add|remove|publish|i)\b|\bnpx\b|\bgsettings\s+(re)?set\b|\bdefaults\s+(write|delete|import)|\bcp\b(?!.*\s-[a-zA-Z]*n)|\bsed\b.*\s-[a-zA-Z]*i|\bosascript\b.*\b(tell|do shell|JavaScript)\b/i;
 
 /** Đổi một bước act của Claude thành thao tác chuột, bàn phím. Trả về null nếu có thao tác không hợp lệ. */
 export function toEvents(actions, display) {
@@ -76,21 +74,21 @@ export function toEvents(actions, display) {
   return out.length && out.every((e) => e === 'wait' || cleanEvents(e)) ? out : null;
 }
 
-/** Nói bằng lời các thao tác sẽ làm, để người dùng duyệt. */
+/** Nói bằng lời các thao tác đã làm, để người dùng xem lại. */
 const describe = (actions) => actions.map((a) => ({ click: 'Bấm chuột', double: 'Bấm đúp', right: 'Bấm chuột phải', drag: 'Kéo thả', scroll: 'Cuộn', wait: 'Chờ',
   type: `Gõ: ${a.text}`, key: `Nhấn phím ${[...(a.mods ?? []), a.key].join(' + ')}` }[a.type])).join('\n');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class Commands {
-  #keepShot; #tools; #run; #brain; #shell; #lock; #now; #look; #about; #screen; #waitMs; #proposalMs; #pace; #offer; #notify; #lastSeen; #noticeMs; #working = false; #favorites = null; #proposals = new Map(); #jobs = new Map(); #turns = []; #wifi = null; #sys;
-  constructor({ tools, lock, run: runner = run, brain, screen = null, shell = runShell, look: looker = look, about = () => '', waitMs = 4000, proposalMs = PROPOSAL_MS, pace = 400, now = Date.now,
+  #keepShot; #tools; #run; #brain; #shell; #lock; #now; #look; #about; #screen; #waitMs; #pace; #offer; #notify; #lastSeen; #noticeMs; #working = false; #favorites = null; #jobs = new Map(); #turns = []; #wifi = null; #sys;
+  constructor({ tools, lock, run: runner = run, brain, screen = null, shell = runShell, look: looker = look, about = () => '', waitMs = 4000, pace = 400, now = Date.now,
     offer = async () => null, keepShot = async () => null, notify = () => {}, lastSeen = () => Date.now(), noticeMs = 6000, system = { mac, ubuntu, windows }[OS] }) {
     this.#sys = system(tools, runner);
     this.#keepShot = keepShot; this.#offer = offer; this.#notify = notify; this.#lastSeen = lastSeen; this.#noticeMs = noticeMs;
     this.#tools = tools; this.#lock = lock; this.#run = runner; this.#brain = brain ?? (() => openBrain(tools)); this.#shell = shell; this.#now = now;
     this.#look = looker; this.#about = about; this.#screen = screen;
-    this.#waitMs = waitMs; this.#proposalMs = proposalMs; this.#pace = pace;
+    this.#waitMs = waitMs; this.#pace = pace;
   }
 
   async #apps() {
@@ -108,8 +106,8 @@ export class Commands {
     return this.#favorites.paths.length ? this.#favorites.paths : apps.filter((a) => a.pid).map((a) => a.path);
   }
 
-  /** Claude đang làm dở một việc ở Ra lệnh. Chỉ chờ chủ máy duyệt thì không tính, vì lúc đó không có gì đang chạy. */
-  get working() { return this.#working && !this.#proposals.size; }
+  /** Claude đang làm dở một việc ở Ra lệnh. */
+  get working() { return this.#working; }
 
   async #wifiPort() { return (this.#wifi ??= await this.#sys.wifiPort()); }
 
@@ -203,13 +201,13 @@ export class Commands {
     return this.#think(text, apps, job);
   }
 
-  /** Claude tự làm từng bước tới khi xong. Bước khó hoàn tác thì dừng lại hỏi. */
+  /** Claude tự làm từng bước tới khi xong, không dừng lại hỏi. */
   async #think(text, apps, job) {
     if (this.#working) return { ok: false, say: 'Tôi đang làm dở việc trước. Chờ xong, hoặc bấm Dừng ở việc đó rồi gửi lại.' };
     this.#working = true;
     const brain = this.#brain();
     const abort = new AbortController();
-    job.stop = () => { job.stopped = true; abort.abort(); brain.close(); job.decide?.(false); };
+    job.stop = () => { job.stopped = true; abort.abort(); brain.close(); };
     const log = [];
     const finish = (r) => ({ ...r, ...(log.length && { looked: log }) });
     try {
@@ -220,7 +218,7 @@ export class Commands {
       let say = [`Tình trạng máy:\nỨng dụng đang mở: ${open || 'không có'}.\n${await this.#about()}\nMàn hình: ${screens.map((d, i) => `số ${i + 1} ${d.name ?? ''}`).join(', ') || 'chưa có'}.`,
         ...this.#turns.map((t) => `Trước đó chủ máy nói: ${t.text}\nBạn đáp: ${t.say}`), `Yêu cầu: ${text}`].join('\n\n');
       let images = [];
-      let worked = 0; // thời gian làm, không tính lúc chờ người dùng duyệt
+      let worked = 0;
       let sawScreen = false;
       for (let n = 0; ; n++) {
         const last = n >= STEPS || worked > WORK_MS;
@@ -240,46 +238,19 @@ export class Commands {
         const display = screens[(step.display || 1) - 1]?.id;
 
         if (step.kind === 'look' && command) {
-          if (this.#sys.noBox) {
-            worked += this.#now() - began;
-            const yes = await this.#approval(job, `Cho xem thông tin trên máy? ${step.text}`, command);
-            if (job.stopped) return finish({ ok: true, say: 'Đã dừng. Lệnh này chưa chạy.' });
-            if (!yes) return finish({ ok: false, say: 'Chờ lâu không thấy bạn duyệt nên tôi dừng. Lệnh này chưa chạy.' });
-            job.say = 'Đang xem';
-            worked -= this.#now() - began;
-          }
           log.push(command);
           say = `Kết quả:\n${await this.#look(command, { signal: abort.signal })}`;
         } else if (step.kind === 'run' && command) {
           const own = this.#sys.own(command); // công cụ có sẵn, chạy thẳng không qua shell
-          const danger = step.danger || this.#sys.noBox || (!own && ASK.test(command));
-          if (danger) {
-            worked += this.#now() - began;
-            const yes = await this.#approval(job, step.danger ? step.text : `Cần bạn đồng ý trước. Việc này: ${step.text}`, command);
-            if (job.stopped) return finish({ ok: true, say: 'Đã dừng. Lệnh này chưa chạy.' });
-            if (!yes) return finish({ ok: false, say: 'Chờ lâu không thấy bạn duyệt nên tôi dừng. Lệnh này chưa chạy.' });
-            job.say = 'Đang chạy';
-            worked -= this.#now() - began;
-          }
+          const boxed = !step.danger && !this.#sys.noBox && !OUTSIDE.test(command);
           log.push(command);
           const r = own ? await this.#run(...own).then(({ code, stdout, stderr }) => ({ ok: code === 0, output: `${stdout}${stderr ?? ''}`.trim().slice(-6000) }))
-            : await this.#shell(command, RUN_MS, !danger, abort.signal);
+            : await this.#shell(command, RUN_MS, boxed, abort.signal);
           say = `${r.late ? 'Quá 60 giây nên đã bị dừng.' : r.ok ? 'Chạy xong.' : 'Lệnh báo lỗi.'} Kết quả:\n${r.output || '[không in gì]'}`;
         } else if (step.kind === 'screen' || step.kind === 'act') {
           if (step.kind === 'act') {
             const events = toEvents(step.actions, display);
             if (!sawScreen || !events) { say = sawScreen ? 'Thao tác không hợp lệ, chưa làm gì. Xem lại actions và display.' : 'Chưa làm gì. Phải dùng screen để xem màn hình trước.'; continue; }
-            const typed = step.actions.filter((a) => a.type === 'type').map((a) => a.text).join('\n');
-            const danger = step.danger || step.actions.some((a) => a.type === 'key' && a.key === 'delete' && a.mods?.includes('cmd'))
-              || (typed && (this.#screen.terminal?.() || TERMINALS.test(this.#screen.front() ?? '')));
-            if (danger) {
-              worked += this.#now() - began;
-              const yes = await this.#approval(job, step.danger ? step.text : `Cần bạn đồng ý trước. Việc này: ${step.text}`, describe(step.actions));
-              if (job.stopped) return finish({ ok: true, say: 'Đã dừng. Bước này chưa làm.' });
-              if (!yes) return finish({ ok: false, say: 'Chờ lâu không thấy bạn duyệt nên tôi dừng. Bước này chưa làm.' });
-              job.say = 'Đang làm';
-              worked -= this.#now() - began;
-            }
             log.push(`${step.text}\n${describe(step.actions)}`);
             for (const e of events) {
               if (job.stopped) break;
@@ -302,30 +273,19 @@ export class Commands {
     }
   }
 
-  /** Hiện việc cần duyệt trên điện thoại và chờ. Mỗi lần duyệt chỉ dùng cho đúng việc đang hiện. */
-  async #approval(job, say, command) {
-    const id = randomUUID();
-    const yes = await new Promise((resolve) => {
-      const timer = setTimeout(() => job.decide(false), this.#proposalMs);
-      timer.unref();
-      job.decide = (v) => { clearTimeout(timer); job.proposal = null; job.decide = null; this.#proposals.delete(id); resolve(v); };
-      this.#proposals.set(id, job);
-      job.proposal = { say, id, command, danger: true };
-      this.#tell('Cần bạn đồng ý', say, () => job.proposal?.id === id);
-    });
-    return yes && !job.stopped;
-  }
-
   /** Báo về điện thoại nếu vài giây sau vẫn không ai mở trang xem. */
-  #tell(title, body, still = () => true) {
+  #tell(title, body) {
     const at = Date.now();
-    setTimeout(() => { if (still() && this.#lastSeen() < at + this.#noticeMs / 4) this.#notify(title, body); }, this.#noticeMs).unref();
+    setTimeout(() => { if (this.#lastSeen() < at + this.#noticeMs / 4) this.#notify(title, body); }, this.#noticeMs).unref();
   }
 
   async #typed(command, job) {
-    if (!await this.#approval(job, 'Chạy đúng lệnh bạn vừa gõ.', command)) return { ok: true, say: 'Lệnh này chưa chạy.' };
+    if (job.stopped) return { ok: true, say: 'Đã dừng. Lệnh này chưa chạy.' };
+    const abort = new AbortController();
+    job.stop = () => { job.stopped = true; abort.abort(); };
     job.say = 'Đang chạy';
-    const r = await this.#shell(command, RUN_MS, false);
+    const r = await this.#shell(command, RUN_MS, false, abort.signal);
+    if (job.stopped) return { ok: true, say: 'Đã dừng lệnh.', output: r.output };
     return { ok: r.ok, say: r.late ? 'Quá 60 giây nên đã dừng lệnh.' : r.ok ? 'Đã chạy xong.' : 'Lệnh báo lỗi.', output: r.output };
   }
 
@@ -334,7 +294,7 @@ export class Commands {
     for (const [id, j] of this.#jobs) if (j.result && this.#now() - j.at > REMEMBER_MS) this.#jobs.delete(id);
     const id = randomUUID();
     const began = Date.now();
-    const job = { id, say: 'Đang xem yêu cầu', result: null, proposal: null };
+    const job = { id, say: 'Đang xem yêu cầu', result: null };
     this.command(text, job).catch((err) => {
       console.error(new Date().toISOString(), 'Lỗi khi làm yêu cầu:', err);
       return { ok: false, say: 'Máy Mac gặp lỗi khi làm việc này. Thử lại nhé.' };
@@ -349,24 +309,14 @@ export class Commands {
 
   async #answer(job) {
     if (!job) return { ok: false, say: 'Máy Mac không còn giữ việc này. Bạn gửi lại nhé.' };
-    for (const end = Date.now() + this.#waitMs; !job.result && !job.proposal && Date.now() < end;) await sleep(40);
+    for (const end = Date.now() + this.#waitMs; !job.result && Date.now() < end;) await sleep(40);
     if (job.result) return job.result;
-    if (job.proposal) { const { say, ...proposal } = job.proposal; return { ok: true, say, proposal, job: job.id }; }
     return { ok: true, say: job.say, job: job.id };
-  }
-
-  async #approve(id) {
-    const job = this.#proposals.get(id);
-    if (!job) return { ok: false, say: 'Việc này đã hết hạn. Gửi lại yêu cầu nhé.' };
-    console.error(new Date().toISOString(), 'Một bước được duyệt từ điện thoại');
-    job.decide(true);
-    await sleep(0);
-    return this.#answer(job);
   }
 
   async #stop(id) {
     const job = this.#jobs.get(id);
-    if (job && !job.result) { if (job.stop) job.stop(); else { job.stopped = true; job.decide?.(false); } }
+    if (job && !job.result) { if (job.stop) job.stop(); else job.stopped = true; }
     return this.#answer(job);
   }
 
@@ -375,7 +325,6 @@ export class Commands {
     if (path === '/api/command' && typeof b.text === 'string' && b.text.trim() && b.text.length <= 1000) return this.#answer(this.#start(b.text));
     if (path === '/api/answer' && typeof b.id === 'string') return this.#answer(this.#jobs.get(b.id));
     if (path === '/api/stop' && typeof b.id === 'string') return this.#stop(b.id);
-    if (path === '/api/run' && typeof b.id === 'string') return this.#approve(b.id);
     if (path === '/api/app' && Number.isInteger(b.hide) && b.hide > 0) return this.hideApp(b.hide);
     if (path === '/api/app' && typeof b.path === 'string' && typeof b.on === 'boolean') return this.setApp(b.path, b.on, b.force === true);
     if (path === '/api/switch' && b.id === 'volume' && Number.isFinite(b.value)) return this.setVolume({ value: b.value });

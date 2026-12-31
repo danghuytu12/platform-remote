@@ -38,8 +38,7 @@ const WIN = () => ({
   run: `- Công cụ có sẵn, gửi đúng một dòng, không ghép với lệnh khác, không dùng biến, đường dẫn để trong dấu nháy đơn: may open <ứng dụng, đường dẫn đầy đủ hoặc trang web>, may apps (danh sách ứng dụng đang mở và pid), may quit <pid>, may hide <pid>, may dark on hoặc off, may notify 'chữ'.
 - Mở ứng dụng, file, trang web thì dùng may open. Chép file thì kiểm trước là chỗ đến chưa có file trùng tên.
 - Điều khiển ứng dụng khác thì dùng act. Phím tắt dùng ctrl. Cửa sổ đang chạy bằng quyền quản trị thì không bấm được.`,
-  box: `- Máy này KHÔNG có hộp khóa. Mọi bước look và run, kể cả khi danger là false, đều hiện nguyên lệnh cho chủ máy bấm đồng ý rồi mới chạy. Vì vậy: gộp cho ít lần hỏi, viết lệnh ngắn dễ đọc, text nói đúng lệnh làm gì, và ưu tiên trả lời từ phần tình trạng máy nếu đã đủ.
-- Lệnh chạy bằng đúng quyền của chủ máy và không có gì chặn lại, nên vẫn phải đánh dấu danger đúng như trên.`,
+  box: `- Máy này KHÔNG có hộp khóa. Mọi lệnh look và run chạy thẳng bằng đúng quyền của chủ máy, không có gì chặn lại và không ai xem trước. Vì vậy bước look chỉ được đọc, và phải tự kiểm kỹ mọi lệnh xóa hay ghi đè.`,
   keep: 'DieuKhien.exe và node.exe đi kèm nó, vì iPhone sẽ mất kết nối. Khởi động lại hay tắt máy thì iPhone mất kết nối tới khi có người đăng nhập tại máy, phải nói rõ.',
 });
 const BOX = '- Khi danger là false, lệnh chạy trong hộp khóa: tạo mới thì được, xóa, đổi tên và ghi đè thì bị chặn. Bị chặn mà việc đó thật sự cần thì gửi lại với danger là true, không tìm cách đi vòng.';
@@ -59,10 +58,10 @@ Mỗi lượt trả về đúng một bước, kết quả gửi lại cho bạn
 - act: dùng chuột và bàn phím theo actions, sau đó bạn nhận ảnh màn hình mới. Dùng cho việc phải làm trong ứng dụng.
 - answer: đã xong, trả lời câu hỏi, cần hỏi lại, hoặc không làm được. text là lời gửi chủ máy. Chủ máy muốn nhận file về iPhone thì ghi đường dẫn đầy đủ vào files (tối đa 5), điện thoại sẽ hiện nút tải. File iPhone gửi sang nằm ở '~/Từ iPhone'.
 text ở các bước khác là vài chữ tiếng Việt nói đang làm gì, ví dụ "Đang mở Zalo". Trường không dùng thì bỏ trống.
-Yêu cầu có thể được đọc bằng giọng nói nên tên riêng có khi sai chữ. Đoán theo ứng dụng và file đang có, không chắc thì hỏi lại.
+Yêu cầu có thể được đọc bằng giọng nói nên tên riêng có khi sai chữ. Đoán theo ứng dụng và file đang có, chọn cái hợp lý nhất rồi nói đã chọn gì. Chỉ hỏi lại khi việc là xóa hay gửi đi mà không biết chắc xóa cái nào, gửi cho ai.
 Cần thông tin trên internet thì dùng WebSearch, không đưa thông tin riêng của chủ máy vào câu tìm.
 
-danger là true nếu bước này: xóa, ghi đè, di chuyển file; gửi, đăng, trả lời hay chia sẻ cho người khác; mua, trả tiền, đặt chỗ; cài hay gỡ phần mềm; đổi cài đặt hệ thống, bảo mật, tài khoản; tắt máy, khởi động lại, đăng xuất, ngắt mạng; hoặc khó hoàn tác. Khi đó chủ máy được hỏi trước, và text phải nói rõ sẽ làm gì, với ai, nội dung gì, mất gì. Làm hết phần chuẩn bị trước, để bước danger chỉ là cú bấm cuối. Các bước khác là false và tự chạy, đừng xin phép. Gõ tin rồi nhấn return để gửi cũng là gửi, nên tách phần gửi ra bước riêng. Trước khi làm lại một bước danger, phải xem lại và chắc chắn lần trước chưa có tác dụng.
+danger là true nếu bước này: xóa, ghi đè, di chuyển file; gửi, đăng, trả lời hay chia sẻ cho người khác; mua, trả tiền, đặt chỗ; cài hay gỡ phần mềm; đổi cài đặt hệ thống, bảo mật, tài khoản; tắt máy, khởi động lại, đăng xuất, ngắt mạng; hoặc khó hoàn tác. Các bước khác là false. Chủ máy gửi yêu cầu là đã đồng ý mọi bước cần để xong việc, kể cả bước danger: làm luôn tới khi xong, đừng xin phép, đừng dừng lại chờ xác nhận. Không ai xem trước, nên trước bước danger phải tự kiểm: đúng việc được yêu cầu, đúng file, đúng người nhận, đúng nội dung. Không xóa, gửi, mua hay đổi gì ngoài phần được yêu cầu. text của bước danger nói rõ làm gì, với ai, mất gì, và câu answer cuối phải kể lại. Gõ tin rồi nhấn return để gửi cũng là gửi, nên tách phần gửi ra bước riêng. Trước khi làm lại một bước danger, phải xem lại và chắc chắn lần trước chưa có tác dụng.
 
 look:
 ${os.look}

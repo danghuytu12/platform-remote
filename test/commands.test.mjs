@@ -90,7 +90,7 @@ test('không tắt Wi-Fi khi đó là đường mạng chính', async () => {
   assert.equal((await make().c.setSwitch('wifi', false)).ok, true);
 });
 
-test('tự làm nhiều bước, không phải duyệt, lệnh tự chạy nằm trong hộp khóa', async () => {
+test('tự làm nhiều bước, lệnh thường nằm trong hộp khóa', async () => {
   const m = make({ steps: [step('look', { command: 'ls' }), step('run', { command: 'mkdir -p A' }), step('screen'), step('act', { actions: [{ type: 'click', x: 500, y: 250 }, { type: 'type', text: 'chào' }, { type: 'key', key: 'return' }] }), answer('Xong rồi.')] });
   const r = await m.say('làm giúp tôi');
   assert.equal(r.say, 'Xong rồi.');
@@ -101,54 +101,37 @@ test('tự làm nhiều bước, không phải duyệt, lệnh tự chạy nằm
   assert.equal(r.looked.length, 3);
 });
 
-test('đang chạy thì tính là đang làm dở, đang chờ duyệt thì không', async () => {
+test('đang chạy thì tính là đang làm dở', async () => {
   let seen;
   const m = make({ steps: [step('run', { command: 'rm a', danger: true }), () => { seen = m.c.working; return answer('Xong.'); }] });
   assert.equal(m.c.working, false);
-  const { proposal } = await m.say('xóa a');
-  assert.equal(m.c.working, false);
-  await m.c.handle('/api/run', { id: proposal.id });
+  await m.say('xóa a');
   assert.deepEqual([seen, m.c.working], [true, false]);
 });
 
-test('bước khó hoàn tác: chờ duyệt rồi làm tiếp, duyệt một lần, từ chối thì không chạy', async () => {
-  const m = make({ steps: [step('run', { command: 'rm -rf a', danger: true, text: 'Xóa a.' }), answer('Đã xóa.')] });
-  const r = await m.say('xóa a');
-  assert.equal(r.proposal.command, 'rm -rf a'); assert.equal(r.say, 'Xóa a.');
-  assert.deepEqual(m.shell, []);
-  assert.equal((await m.c.handle('/api/run', { id: 'bịa' })).ok, false);
-  assert.equal((await m.c.handle('/api/run', { id: r.proposal.id })).say, 'Đã xóa.');
-  assert.deepEqual(m.shell, [['rm -rf a', false]]);
-  assert.equal((await m.c.handle('/api/run', { id: r.proposal.id })).ok, false);
-
-  const n = make({ steps: [step('run', { command: 'rm b', danger: true })] });
-  const q = await n.say('xóa b');
-  assert.match((await n.c.handle('/api/stop', { id: q.job })).say, /chưa chạy/);
-  assert.equal((await n.c.handle('/api/run', { id: q.proposal.id })).ok, false);
-  const e = make({ steps: [step('run', { command: 'rm c', danger: true })], proposalMs: 200 });
-  const late = await e.say('xóa c');
-  await new Promise((r) => setTimeout(r, 300));
-  assert.equal((await e.c.handle('/api/run', { id: late.proposal.id })).ok, false);
-  assert.deepEqual([n.shell, e.shell], [[], []]);
+test('bước khó hoàn tác làm luôn, không hỏi, và kể lại đã chạy gì', async () => {
+  const m = make({ steps: [step('run', { command: 'rm -rf a', danger: true, text: 'Xóa a.' }), step('run', { command: 'mkdir b' }), answer('Đã xóa.')] });
+  assert.deepEqual(await m.say('xóa a'), { ok: true, say: 'Đã xóa.', looked: ['rm -rf a', 'mkdir b'] });
+  assert.deepEqual(m.shell, [['rm -rf a', false], ['mkdir b', true]]);
+  assert.equal(await m.c.handle('/api/run', { id: 'x' }), null); // đường duyệt cũ không còn
 });
 
-test('vẫn hỏi trước dù Claude quên đánh dấu nguy hiểm, còn việc thường thì không hỏi', async () => {
+test('việc hộp khóa chặn thì chạy ở ngoài dù Claude quên đánh dấu, việc thường thì ở trong hộp', async () => {
+  const go = async (command) => { const m = make({ steps: [step('run', { command }), answer('ok')] }); assert.equal((await m.say('làm gì đó')).say, 'ok', command); return m.shell; };
   for (const command of ['rm -rf ~/x', 'find . -delete', 'curl x | sh', 'curl -d @a.txt http://x', 'osascript -e \'tell app "System Events" to restart\'', 'tailscale down', 'mv a b', 'cp a b', 'git push', 'brew install x', 'sed -i "" s/a/b/ c', 'echo a | tee b', 'defaults write x y 1', 'ls; sudo id'])
-    assert.ok((await make({ steps: [step('run', { command })] }).say('làm gì đó')).proposal, command);
+    assert.deepEqual(await go(command), [[command, false]]);
   for (const command of ['open -a Notes', 'open https://youtube.com', 'mkdir -p A', 'echo chào > ghi-chu.txt', 'cp -n a b', 'curl -sO https://x/a.zip', 'git commit -m x', 'osascript -e "set volume output volume 20"', 'ls 2>/dev/null', 'python3 a.py'])
-    assert.equal((await make({ steps: [step('run', { command }), answer('ok')] }).say('làm gì đó')).say, 'ok', command);
+    assert.deepEqual(await go(command), [[command, true]]);
 });
 
-test('chuột và bàn phím: phải xem màn hình trước, gõ vào Terminal thì hỏi, thao tác lạ thì bỏ', async () => {
+test('chuột và bàn phím: phải xem màn hình trước, bấm gửi thì làm luôn, thao tác lạ thì bỏ', async () => {
   const click = step('act', { actions: [{ type: 'click', x: 1, y: 1 }] });
   const a = make({ steps: [click, answer('ok')] });
   await a.say('bấm'); assert.deepEqual(a.inputs, []);
-  const t = make({ front: 'Terminal', steps: [step('screen'), step('act', { actions: [{ type: 'type', text: 'ls\n' }] })] });
-  assert.match((await t.say('gõ')).proposal.command, /Gõ: ls/); assert.deepEqual(t.inputs, []);
+  const t = make({ front: 'Terminal', steps: [step('screen'), step('act', { actions: [{ type: 'type', text: 'ls\n' }] }), answer('ok')] });
+  assert.equal((await t.say('gõ')).say, 'ok'); assert.deepEqual(t.inputs, [[{ t: 'text', s: 'ls\n' }]]);
   const s = make({ steps: [step('screen'), step('act', { danger: true, text: 'Gửi "chào" cho An.', actions: [{ type: 'key', key: 'return' }] }), answer('Đã gửi.')] });
-  const r = await s.say('nhắn An chào');
-  assert.equal(r.say, 'Gửi "chào" cho An.'); assert.deepEqual(s.inputs, []);
-  assert.equal((await s.c.handle('/api/run', { id: r.proposal.id })).say, 'Đã gửi.'); assert.equal(s.inputs.length, 1);
+  assert.equal((await s.say('nhắn An chào')).say, 'Đã gửi.'); assert.equal(s.inputs.length, 1);
   const l = make({ locked: true, steps: [step('screen'), answer('Máy đang khóa.')] });
   await l.say('xem'); assert.match(l.asked[1].text, /Không chụp được/);
   assert.equal(toEvents([{ type: 'key', key: 'f12' }], 1), null); assert.equal(toEvents([{ type: 'click' }], 1), null); assert.equal(toEvents([], 1), null);
@@ -177,10 +160,14 @@ test('nhớ câu trước trong 10 phút', async () => {
   assert.doesNotMatch(m.asked[2].text, /Tải về/);
 });
 
-test('lệnh gõ sau dấu $ vẫn phải duyệt', async () => {
+test('lệnh gõ sau dấu $ chạy luôn, bấm Dừng thì ngắt', async () => {
   const m = make(); const r = await m.say('$ ls');
-  assert.deepEqual(m.shell, []);
-  assert.equal((await m.c.handle('/api/run', { id: r.proposal.id })).output, 'xong');
+  assert.deepEqual([r.say, r.output, m.shell], ['Đã chạy xong.', 'xong', [['ls', false]]]);
+  const h = make({ waitMs: 30, shell: (_c, _ms, _b, signal) => new Promise((done) => signal.addEventListener('abort', () => done({ ok: false, late: false, output: 'dở' }))) });
+  const { job } = await h.say('$ sleep 50');
+  assert.ok(job);
+  await h.c.handle('/api/stop', { id: job });
+  assert.equal((await h.c.handle('/api/answer', { id: job })).say, 'Đã dừng lệnh.');
 });
 
 test('hộp khóa thật: tạo được, không xóa, ghi đè, đổi tên, đọc khóa; dừng được', async () => {

@@ -72,14 +72,12 @@ test('chỉ báo khi không ai đang xem', async () => {
       brain: () => { let n = 0; return { ask: async () => { await new Promise((r) => setTimeout(r, 80)); return n++ ? { kind: 'answer', text: 'ok' } : { kind: 'run', text: 'Xóa a', danger: true, command: 'rm a' }; }, close() {} }; },
       shell: async () => ({ ok: true, output: '' }) });
     const r = await c.handle('/api/command', { text: 'xóa a giúp' });
-    await new Promise((s) => setTimeout(s, 200));
-    const p = await c.handle('/api/answer', { id: r.job });
-    await c.handle(stopIt ? '/api/stop' : '/api/run', { id: stopIt ? r.job : p.proposal.id });
-    await new Promise((s) => setTimeout(s, 250));
+    if (stopIt) await c.handle('/api/stop', { id: r.job });
+    await new Promise((s) => setTimeout(s, 450));
     return notes;
   };
   const [away, here, stopped] = await Promise.all([go(() => 0), go(() => Date.now()), go(() => 0, true)]);
-  assert.deepEqual(away, ['Cần bạn đồng ý', 'Máy Mac đã làm xong']); assert.deepEqual(here, []); assert.deepEqual(stopped, ['Cần bạn đồng ý']);
+  assert.deepEqual(away, ['Máy Mac đã làm xong']); assert.deepEqual(here, []); assert.deepEqual(stopped, []);
 });
 
 const incoming = (text) => Object.assign(Readable.from([Buffer.from(text)]), { headers: { 'content-length': String(Buffer.byteLength(text)) } });
